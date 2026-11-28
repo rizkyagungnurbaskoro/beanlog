@@ -1,0 +1,58 @@
+# BeanLog — Claude Code project guide
+
+BeanLog is a single-user personal coffee journal / "Coffee OS" for specialty coffee enthusiasts. Modular monolith: FastAPI backend + React SPA, later deployed via Atlas v0.2.1.
+
+## Stack
+- Backend: Python 3.10, FastAPI, SQLAlchemy 2.x (sync), Alembic, Pydantic settings, SQLite — `backend/`
+- Frontend: React 19, TypeScript, Vite 8, plain CSS — `frontend/`
+- Platform placeholders: `Dockerfile`, `.dockerignore`, `deploy/` (empty until the platform phase)
+
+## Commands
+```bash
+# backend (venv at backend/.venv)
+cd backend && .venv/bin/python -m uvicorn app.main:app --reload
+cd backend && .venv/bin/python -m pytest -q
+# frontend
+cd frontend && npm run dev | npm run lint | npm run build
+```
+
+## Current phase
+See `docs/progress.md` (read it first when resuming). Roadmap: `docs/roadmap.md`.
+
+## Approval boundaries (owner approval required)
+- New or changed dependencies (`requirements.txt`, `package.json`).
+- Database schema, public API shape, new infrastructure or services.
+- Visual direction and design tokens (none approved yet — `docs/design/directions.md`).
+- Any commit, push, branch publication or PR.
+- Out of scope until their phase: product UI, Coffee Library, auth, Docker/CI/CD, Atlas deployment.
+
+## Git ownership and attribution policy (permanent)
+The owner is the sole Git contributor. Claude is a tool, not a contributor.
+- Preserve the owner's existing author and committer identity; never modify global or local Git config.
+- Never add `Co-authored-by` trailers, AI signatures or AI footers to commits or PRs (project `attribution` setting is empty for commit and pr).
+- Never commit without separate explicit owner approval. Never commit to `main`, push, force-push, rewrite history, create remotes, or open/merge PRs.
+- Conventional Commits. Feature work on branches (`feat/...`, `chore/...`).
+- Before an approved commit: show author/committer name+email and the message. After: `git log -1 --format=fuller`.
+- Audit: `git log --all --format='%an <%ae> | %cn <%ce>' | sort -u` and `git log --all --format=%B | grep -i 'co-authored-by'`.
+- Report unexpected identities immediately; do not rewrite history without approval.
+- Keep third-party license notices intact (`docs/third-party/`).
+
+## Working style
+- Main session orchestrates. Choose an operating mode (Quick Fix / Standard / Complex / Release) — skill `beanlog-context-efficiency`.
+- Feature process — skill `beanlog-feature-workflow`. Handover — skill `beanlog-session-handover`.
+- Search before reading; never browse `node_modules/`, `.venv/`, `dist/`, `coverage/`.
+- Delegate to an agent only when it adds clear value; never invoke every agent.
+- Never skip required verification. Report only checks actually run; claim visual verification only after real browser inspection.
+- Mark unapproved decisions as **Proposed**. Do not invent requirements, research findings, metrics or tokens.
+
+## Agents (`.claude/agents/`)
+architect (opus) · backend-engineer · frontend-engineer · platform-engineer · coffee-domain-specialist · ux-researcher · ui-designer (opus) · design-systems-engineer · test-engineer · reviewer (opus) · code-simplifier. Others use sonnet.
+
+## Skills (`.claude/skills/`)
+BeanLog: system-design, backend-engineering, frontend-engineering, coffee-domain, test-engineering, design-language, ux-patterns, context-efficiency, code-quality, feature-workflow, session-handover (all prefixed `beanlog-`).
+External (pinned in `skills-lock.json`, provenance in `docs/development.md`): frontend-design, vercel-react-best-practices, vercel-composition-patterns, web-design-guidelines. Apply React guidance client-side only — no Next.js/RSC.
+
+Path-scoped rules: `.claude/rules/` (backend, frontend, database, design, testing).
+
+## Compaction
+Preserve: current phase, branch, pending approvals, uncommitted-change status, and the Git policy above.
