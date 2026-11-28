@@ -73,3 +73,10 @@ uploads/
 # Atlas local configuration
 # ==============================
 .atlas-local/
+
+# ==============================
+# Claude Code (machine-specific)
+# ==============================
+.claude/settings.local.json
+# skills CLI restore target; reviewed copies are committed in .claude/skills/
+.agents
