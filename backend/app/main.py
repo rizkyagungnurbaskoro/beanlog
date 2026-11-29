@@ -1,10 +1,35 @@
-from fastapi import FastAPI
+from typing import Callable, Union
 
-app = FastAPI(title="BeanLog API", version="0.1.0")
+from fastapi import Depends, FastAPI
+from fastapi.responses import JSONResponse
+
+from app.core.config import APP_NAME, APP_VERSION
+from app.db.session import check_database
+
+app = FastAPI(title=APP_NAME, version=APP_VERSION)
+
+
+def get_readiness_check() -> Callable[[], bool]:
+    """Dependency returning the readiness probe (overridable in tests)."""
+    return check_database
+
 
 @app.get("/health")
 def health():
     return {"status": "ok", "service": "beanlog"}
+
+
+@app.get("/health/ready", response_model=None)
+def ready(
+    check: Callable[[], bool] = Depends(get_readiness_check),
+) -> Union[dict, JSONResponse]:
+    """Readiness: database connectivity only (SELECT 1), not migration state."""
+    if check():
+        return {"status": "ok", "database": "ok"}
+    return JSONResponse(
+        status_code=503, content={"status": "unavailable", "database": "error"}
+    )
+
 
 @app.get("/api/v1")
 def welcome():

@@ -6,12 +6,14 @@ BeanLog is a single-user personal coffee journal / "Coffee OS" for specialty cof
 - Backend: Python 3.10, FastAPI, SQLAlchemy 2.x (sync), Alembic, Pydantic settings, SQLite — `backend/`
 - Frontend: React 19, TypeScript, Vite 8, plain CSS — `frontend/`
 - Platform placeholders: `Dockerfile`, `.dockerignore`, `deploy/` (empty until the platform phase)
+- Config: `BEANLOG_ENV`, `BEANLOG_DATA_DIR`, `BEANLOG_DATABASE_URL` (see `docs/architecture.md`)
 
 ## Commands
 ```bash
 # backend (venv at backend/.venv)
 cd backend && .venv/bin/python -m uvicorn app.main:app --reload
-cd backend && .venv/bin/python -m pytest -q
+cd backend && .venv/bin/python -m pytest
+cd backend && .venv/bin/python -m alembic upgrade head   # see docs/development.md
 # frontend
 cd frontend && npm run dev | npm run lint | npm run build
 ```
