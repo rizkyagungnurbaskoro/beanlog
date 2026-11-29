@@ -1,0 +1,58 @@
+from logging.config import fileConfig
+
+from alembic import context
+from sqlalchemy.pool import NullPool
+
+# Importing Base is the only model-discovery hook. Import future model
+# modules here (e.g. `from app.models import bean  # noqa: F401`).
+from app.core.config import get_settings
+from app.db.base import Base
+from app.db.session import create_db_engine
+
+config = context.config
+# Callers running migrations in-process (e.g. tests) can set
+# config.attributes["configure_logger"] = False to keep their logging setup.
+if config.config_file_name is not None and config.attributes.get(
+    "configure_logger", True
+):
+    fileConfig(config.config_file_name, disable_existing_loggers=False)
+
+target_metadata = Base.metadata
+
+
+def get_url() -> str:
+    # Precedence: a URL already set on the Config (e.g. by tests via
+    # Config.set_main_option) wins; otherwise use app settings.
+    return config.get_main_option("sqlalchemy.url") or get_settings().resolved_database_url
+
+
+def run_migrations_offline() -> None:
+    context.configure(
+        url=get_url(),
+        target_metadata=target_metadata,
+        literal_binds=True,
+        render_as_batch=True,
+        dialect_opts={"paramstyle": "named"},
+    )
+    with context.begin_transaction():
+        context.run_migrations()
+
+
+def run_migrations_online() -> None:
+    # Same engine factory as the app, so PRAGMA foreign_keys=ON stays on.
+    engine = create_db_engine(get_url(), poolclass=NullPool)
+    with engine.connect() as connection:
+        context.configure(
+            connection=connection,
+            target_metadata=target_metadata,
+            render_as_batch=True,
+        )
+        with context.begin_transaction():
+            context.run_migrations()
+    engine.dispose()
+
+
+if context.is_offline_mode():
+    run_migrations_offline()
+else:
+    run_migrations_online()

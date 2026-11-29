@@ -7,10 +7,30 @@ See README. Python venv lives in `backend/.venv`; Node deps in `frontend/node_mo
 | Area | Command |
 |---|---|
 | Backend deps | `backend/.venv/bin/python -m pip check` |
-| Backend compile | `backend/.venv/bin/python -m compileall -q backend/app` |
-| Backend tests | `cd backend && .venv/bin/python -m pytest -q` (no tests yet) |
+| Backend compile | `backend/.venv/bin/python -m compileall -q backend/app backend/alembic backend/tests` |
+| Backend tests | `cd backend && .venv/bin/python -m pytest` |
 | Frontend | `cd frontend && npm run lint && npm run build` |
 | Repo | `git diff --check`, `git status --short` |
+
+## Database and migrations
+Configuration names and defaults: `docs/architecture.md`. Copy `backend/.env.example` to `backend/.env` (ignored) only to override defaults; paths must be absolute.
+
+```bash
+cd backend
+.venv/bin/python -m alembic upgrade head     # apply migrations
+.venv/bin/python -m alembic current          # show current revision
+.venv/bin/python -m alembic downgrade base   # revert everything
+# from another directory:
+backend/.venv/bin/python -m alembic -c backend/alembic.ini upgrade head
+```
+The default database is `backend/data/beanlog.db` (ignored by Git). Alembic and the app share one settings source, so `BEANLOG_DATABASE_URL`/`BEANLOG_DATA_DIR` apply to both. Migrations never run at app startup. `alembic.ini` contains no database URL.
+
+`alembic/env.py` configures logging from `alembic.ini` only for CLI runs; in-process callers set `config.attributes["configure_logger"] = False` to keep their own logging.
+
+Foreign keys stay enforced during migrations. If a future SQLite batch migration needs them off, scope it to the migration connection, change the pragma outside a transaction, restore it, and run `PRAGMA foreign_key_check` — not needed for the empty baseline. `/health/ready` does not check migration state.
+
+### Tests
+`cd backend && .venv/bin/python -m pytest`. Every test runs against a temporary file-backed SQLite database; an autouse fixture sets the environment, resets settings/engine caches (disposing engines first) and asserts the default `backend/data/beanlog.db` is never created or modified. Tests run in file order; no randomisation plugin is installed.
 
 ## Claude Code configuration
 - `CLAUDE.md` — project guide (<150 lines).

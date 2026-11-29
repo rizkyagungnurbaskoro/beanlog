@@ -42,6 +42,7 @@ yarn-error.log*
 # ==============================
 # Local database
 # ==============================
+backend/data/
 *.db
 *.db-journal
 *.db-wal

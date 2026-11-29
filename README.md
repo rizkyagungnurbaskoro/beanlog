@@ -20,6 +20,9 @@ npm ci
 npm run dev                                         # http://localhost:5173
 ```
 
+## Configuration and database
+Defaults need no setup (SQLite at `backend/data/beanlog.db`, ignored by Git). To override, see `backend/.env.example`. Migrations and tests: [docs/development.md](docs/development.md).
+
 ## Docs
 - [Architecture](docs/architecture.md) · [Development](docs/development.md) · [Roadmap](docs/roadmap.md)
 - Design: [directions](docs/design/directions.md) · [design system](docs/design/design-system.md) · [user flows](docs/design/user-flows.md)
