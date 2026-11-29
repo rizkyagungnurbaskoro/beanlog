@@ -73,7 +73,7 @@ def _norm(sql):
 
 
 def test_empty_to_head(cfg, db_path):
-    command.upgrade(cfg, "head")
+    command.upgrade(cfg, INVENTORY)
     assert version(db_path) == [INVENTORY]
     assert names(db_path, "table") == LIBRARY_TABLES | INVENTORY_TABLES | {"alembic_version"}
 
@@ -84,7 +84,7 @@ def test_baseline_library_head_and_back(cfg, db_path):
     command.upgrade(cfg, LIBRARY)
     assert version(db_path) == [LIBRARY]
     assert not (names(db_path, "table") & INVENTORY_TABLES)
-    command.upgrade(cfg, "head")
+    command.upgrade(cfg, INVENTORY)
     assert version(db_path) == [INVENTORY]
     command.downgrade(cfg, LIBRARY)
     assert version(db_path) == [LIBRARY]
@@ -92,17 +92,17 @@ def test_baseline_library_head_and_back(cfg, db_path):
     assert names(db_path, "trigger") == set()
     command.downgrade(cfg, "base")
     assert names(db_path, "table") <= {"alembic_version"}
-    command.upgrade(cfg, "head")
+    command.upgrade(cfg, INVENTORY)
     assert version(db_path) == [INVENTORY]
 
 
 def test_head_to_base_and_reupgrade(cfg, db_path):
-    command.upgrade(cfg, "head")
+    command.upgrade(cfg, INVENTORY)
     command.downgrade(cfg, "base")
     assert names(db_path, "table") <= {"alembic_version"}
     assert names(db_path, "trigger") == set()
     assert not [i for i in names(db_path, "index")]
-    command.upgrade(cfg, "head")
+    command.upgrade(cfg, INVENTORY)
     assert version(db_path) == [INVENTORY]
 
 
@@ -110,7 +110,7 @@ def test_head_to_base_and_reupgrade(cfg, db_path):
 
 
 def test_autoincrement_and_fk_clean(cfg, db_path):
-    command.upgrade(cfg, "head")
+    command.upgrade(cfg, INVENTORY)
     sql = dict(_q(db_path, "SELECT name, sql FROM sqlite_master WHERE type='table'"))
     for table in ("coffee_bag", "inventory_event"):
         assert "PRIMARY KEY AUTOINCREMENT" in sql[table], table
@@ -118,13 +118,13 @@ def test_autoincrement_and_fk_clean(cfg, db_path):
 
 
 def test_required_triggers_and_indexes_exist_and_no_extras(cfg, db_path):
-    command.upgrade(cfg, "head")
+    command.upgrade(cfg, INVENTORY)
     assert names(db_path, "trigger") == set(REQUIRED_TRIGGERS)
     assert set(REQUIRED_INDEXES) <= names(db_path, "index")
 
 
 def test_partial_index_predicates(cfg, db_path):
-    command.upgrade(cfg, "head")
+    command.upgrade(cfg, INVENTORY)
     idx = {n: _norm(s) for n, s in _q(db_path, "SELECT name, sql FROM sqlite_master WHERE type='index' AND sql IS NOT NULL")}
     assert "CREATE UNIQUE INDEX uq_inventory_event_one_purchase" in idx["uq_inventory_event_one_purchase"]
     assert idx["uq_inventory_event_one_purchase"].endswith("WHERE event_type = 'purchase'")
@@ -136,7 +136,7 @@ def test_partial_index_predicates(cfg, db_path):
 def test_trigger_sql_matches_migration_constants(cfg, db_path, migration):
     """A silent edit/rebuild of any trigger (or a stray extra one) fails here."""
     assert set(migration.TRIGGERS) == set(REQUIRED_TRIGGERS)
-    command.upgrade(cfg, "head")
+    command.upgrade(cfg, INVENTORY)
     actual = {n: _norm(s) for n, s in _q(db_path, "SELECT name, sql FROM sqlite_master WHERE type='trigger'")}
     expected = {n: _norm(s) for n, s in migration.TRIGGERS.items()}
     assert actual == expected
@@ -154,9 +154,10 @@ def test_migrated_schema_has_no_metadata_drift_for_inventory(cfg, db_path):
     from app.db.base import Base
     from app.inventory import models  # noqa: F401
     from app.library import models as lib_models  # noqa: F401
+    from app.photos import models as photo_models  # noqa: F401
 
     assert INVENTORY_TABLES <= set(Base.metadata.tables)
-    command.upgrade(cfg, "head")
+    command.upgrade(cfg, "head")  # metadata includes later revisions (photos)
     engine = create_engine(f"sqlite:///{db_path}")
     try:
         with engine.connect() as conn:
@@ -204,7 +205,7 @@ def _seed(db_path):
 
 
 def test_downgrade_with_data_preserves_library_and_reupgrade_is_empty(cfg, db_path):
-    command.upgrade(cfg, "head")
+    command.upgrade(cfg, INVENTORY)
     _seed(db_path)
     assert _q(db_path, "SELECT count(*) FROM inventory_event")[0][0] == 5
     command.downgrade(cfg, LIBRARY)
@@ -215,7 +216,7 @@ def test_downgrade_with_data_preserves_library_and_reupgrade_is_empty(cfg, db_pa
     assert _q(db_path, "SELECT count(*) FROM roaster")[0][0] == 1
     assert _q(db_path, "SELECT name FROM coffee") == [("C",)]
     assert [r[0] for r in _q(db_path, "SELECT note FROM coffee_tasting_note ORDER BY position")] == ["jasmine", "plum"]
-    command.upgrade(cfg, "head")
+    command.upgrade(cfg, INVENTORY)
     for table in INVENTORY_TABLES:
         assert _q(db_path, f"SELECT count(*) FROM {table}")[0][0] == 0, table
     assert _q(db_path, "SELECT count(*) FROM coffee")[0][0] == 1

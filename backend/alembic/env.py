@@ -10,6 +10,7 @@ from app.db.base import Base
 from app.db.session import create_db_engine
 from app.inventory import models as inventory_models  # noqa: F401
 from app.library import models as library_models  # noqa: F401
+from app.photos import models as photo_models  # noqa: F401
 
 config = context.config
 # Callers running migrations in-process (e.g. tests) can set

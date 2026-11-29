@@ -40,6 +40,12 @@ Bags and the ledger: `/api/v1/coffees/{id}/bags`, `/api/v1/bags`, `/api/v1/bags/
 - Downgrading Alembic past `c7e25b94d1a3` deletes all inventory data. Never run downgrades against a real database; tests only use temporary ones.
 - A future migration that rebuilds `coffee_bag` or `inventory_event` must follow the SQLite 12-step procedure in `docs/architecture.md` (the trigger tests fail loudly otherwise).
 
+### Photos quick reference
+Upload with the raw image as the body: `curl -X POST --data-binary @bag.jpg -H 'Content-Type: image/jpeg' 'http://127.0.0.1:8000/api/v1/coffees/1/photos?kind=package&filename=bag.jpg'`. JPEG/PNG/WebP, ≤ 10 MB, ≤ 10 per coffee. Files live in `<BEANLOG_DATA_DIR>/photos/`.
+- **Metadata is not stripped:** phone photos may carry EXIF GPS location. Only header checks are done (not full decoding). HEIC is not supported.
+- **Consistency report:** `cd backend && .venv/bin/python -m app.photos.maintenance` (report only; exit 1 if any file is missing) and `--delete` to remove orphan files and stale partial uploads. It never deletes rows.
+- **Backup:** stop the app, then copy the database file **and** `photos/` together; restore both together.
+
 ### Tests
 `cd backend && .venv/bin/python -m pytest`. Every test runs against a temporary file-backed SQLite database; an autouse fixture sets the environment, resets settings/engine caches (disposing engines first) and asserts the default `backend/data/beanlog.db` is never created or modified. Tests run in file order; no randomisation plugin is installed.
 

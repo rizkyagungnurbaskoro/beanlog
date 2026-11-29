@@ -21,6 +21,8 @@ from app.core.errors import (
 )
 from app.inventory.models import CoffeeBag, InventoryEvent
 from app.library.models import Coffee, CoffeeTastingNote, Roaster
+from app.photos.service import primary_photos, storage_keys_for_coffee
+from app.photos.storage import remove_quietly
 from app.library.schemas import (
     CoffeeCreate,
     CoffeeUpdate,
@@ -280,6 +282,9 @@ def _attach_inventory(db: Session, coffees: list[Coffee]) -> None:
         totals = {cid: (int(n), int(total)) for cid, n, total in rows}
     for coffee in coffees:
         coffee.active_bag_count, coffee.remaining_weight_mg = totals.get(coffee.id, (0, 0))
+    photos = primary_photos(db, ids)
+    for coffee in coffees:
+        coffee.primary_photo_id, coffee.photo_count = photos.get(coffee.id, (None, 0))
 
 
 def get_coffee(db: Session, coffee_id: int) -> Coffee:
@@ -563,5 +568,7 @@ def delete_coffee(db: Session, coffee_id: int) -> None:
             "coffee_has_bags",
             "This coffee has registered bags and cannot be deleted. Archive it instead.",
         )
-    db.delete(coffee)
+    photo_keys = storage_keys_for_coffee(db, coffee_id)
+    db.delete(coffee)  # photo rows go with it (ON DELETE CASCADE)
     commit(db)
+    remove_quietly(photo_keys)  # after commit; failures leave reportable orphans

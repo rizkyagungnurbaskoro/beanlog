@@ -69,6 +69,7 @@ def tables(db_path):
 BASELINE = "3f9c2a7b1d40"
 LIBRARY = "a41d7e9c5b82"
 INVENTORY = "c7e25b94d1a3"
+PHOTOS = "e3a9d7c41f58"
 
 
 def test_baseline_creates_no_application_tables(cfg, db_path):
@@ -126,6 +127,7 @@ def test_cwd_independent(cfg, db_path, tmp_path, monkeypatch):
 
 LIBRARY_TABLES = {"roaster", "coffee", "coffee_tasting_note"}
 INVENTORY_TABLES = {"coffee_bag", "inventory_event", "idempotency_key"}
+PHOTO_TABLES = {"coffee_photo"}
 
 
 def _connect(db_path):
@@ -144,8 +146,9 @@ def test_head_is_library_revision_on_top_of_baseline(cfg):
     script = ScriptDirectory.from_config(cfg)
     assert len(script.get_heads()) == 1
     assert script.get_revision(LIBRARY).down_revision == BASELINE
-    assert head(cfg) == INVENTORY
+    assert head(cfg) == PHOTOS
     assert script.get_revision(INVENTORY).down_revision == LIBRARY
+    assert script.get_revision(PHOTOS).down_revision == INVENTORY
 
 
 def test_empty_to_head_creates_library_schema(cfg, db_path):
@@ -178,7 +181,7 @@ def test_baseline_then_head_then_back(cfg, db_path):
     assert tables(db_path) == LIBRARY_TABLES | {"alembic_version"}
     command.upgrade(cfg, "head")
     _check_head_version(cfg, db_path)
-    assert tables(db_path) == LIBRARY_TABLES | INVENTORY_TABLES | {"alembic_version"}
+    assert tables(db_path) == LIBRARY_TABLES | INVENTORY_TABLES | PHOTO_TABLES | {"alembic_version"}
 
 
 def _sql_by_table(db_path):
