@@ -79,7 +79,7 @@ def is_lock_error(exc: BaseException) -> bool:
 
 # Stable abort tokens raised by the inventory triggers (e.g. inventory_bag_closed).
 # A hit means the service layer let an invalid write through: log, never expose.
-_INVENTORY_TOKEN = re.compile(r"\b(?:inventory|coffee_bag)_[a-z_]+\b(?!\.)")
+_INVENTORY_TOKEN = re.compile(r"\b(?:inventory|coffee_bag|coffee_photo)_[a-z_]+\b(?!\.)")
 
 _CONFLICT_MARKERS = ("FOREIGN KEY constraint failed", "UNIQUE constraint failed")
 
