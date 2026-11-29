@@ -3,6 +3,7 @@
 import logging
 import threading
 from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import Any, Optional
 
 from pydantic import ValidationError
@@ -12,17 +13,23 @@ from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import Pool
 
 from app.core.config import ConfigError, get_settings
+from app.core.errors import DatabaseBusyError, LedgerTransactionError, is_lock_error
 
 logger = logging.getLogger(__name__)
 
 
-def create_db_engine(url: str, poolclass: Optional[type[Pool]] = None) -> Engine:
-    """Create a SQLite engine with foreign keys enforced on every connection."""
+def create_db_engine(
+    url: str, poolclass: Optional[type[Pool]] = None, busy_timeout_s: float = 5.0
+) -> Engine:
+    """Create a SQLite engine with foreign keys enforced on every connection.
+
+    ``busy_timeout_s`` is how long a connection waits for the write lock.
+    """
     kwargs: dict[str, Any] = {}
     if poolclass is not None:
         kwargs["poolclass"] = poolclass
     engine = create_engine(
-        url, connect_args={"check_same_thread": False, "timeout": 5}, **kwargs
+        url, connect_args={"check_same_thread": False, "timeout": busy_timeout_s}, **kwargs
     )
 
     @event.listens_for(engine, "connect")
@@ -101,3 +108,46 @@ def check_database() -> bool:
         logger.exception("Database readiness check failed")
         return False
     return True
+
+
+_WRITE_TX_KEY = "write_tx"
+
+
+@contextmanager
+def write_transaction(db: Session) -> Iterator[None]:
+    """Run a ledger write under SQLite's write lock (``BEGIN IMMEDIATE``).
+
+    Must be the first database access of the session's transaction, so every
+    read that guards the write happens under the lock. Commits on success and
+    rolls back on any exception. Lock timeouts become ``DatabaseBusyError``.
+    Code inside (services, ledger helpers) must never commit or roll back.
+    """
+    if db.in_transaction():
+        raise LedgerTransactionError(
+            "write_transaction must be the first database access of the transaction."
+        )
+    try:
+        db.connection().exec_driver_sql("BEGIN IMMEDIATE")
+    except BaseException as exc:
+        db.rollback()
+        if is_lock_error(exc):
+            raise DatabaseBusyError() from exc
+        raise
+    db.info[_WRITE_TX_KEY] = db.get_transaction()
+    try:
+        yield
+        db.commit()
+    except BaseException as exc:
+        db.rollback()
+        if is_lock_error(exc):
+            raise DatabaseBusyError() from exc
+        raise
+    finally:
+        db.info.pop(_WRITE_TX_KEY, None)
+
+
+def require_write(db: Session) -> None:
+    """Raise unless ``db`` is inside the active ``write_transaction``."""
+    tx = db.info.get(_WRITE_TX_KEY)
+    if tx is None or tx is not db.get_transaction() or not tx.is_active:
+        raise LedgerTransactionError("Ledger writes require write_transaction().")

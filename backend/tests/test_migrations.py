@@ -67,6 +67,8 @@ def tables(db_path):
 
 
 BASELINE = "3f9c2a7b1d40"
+LIBRARY = "a41d7e9c5b82"
+INVENTORY = "c7e25b94d1a3"
 
 
 def test_baseline_creates_no_application_tables(cfg, db_path):
@@ -123,6 +125,7 @@ def test_cwd_independent(cfg, db_path, tmp_path, monkeypatch):
 # --- library revision (roaster / coffee / coffee_tasting_note) ---------------
 
 LIBRARY_TABLES = {"roaster", "coffee", "coffee_tasting_note"}
+INVENTORY_TABLES = {"coffee_bag", "inventory_event", "idempotency_key"}
 
 
 def _connect(db_path):
@@ -133,15 +136,21 @@ def _check_head_version(cfg, db_path):
     assert versions(db_path) == [head(cfg)]
 
 
+def _check_library_version(db_path):
+    assert versions(db_path) == [LIBRARY]
+
+
 def test_head_is_library_revision_on_top_of_baseline(cfg):
     script = ScriptDirectory.from_config(cfg)
     assert len(script.get_heads()) == 1
-    assert script.get_revision(head(cfg)).down_revision == BASELINE
+    assert script.get_revision(LIBRARY).down_revision == BASELINE
+    assert head(cfg) == INVENTORY
+    assert script.get_revision(INVENTORY).down_revision == LIBRARY
 
 
 def test_empty_to_head_creates_library_schema(cfg, db_path):
-    command.upgrade(cfg, "head")
-    _check_head_version(cfg, db_path)
+    command.upgrade(cfg, LIBRARY)
+    _check_library_version(db_path)
     assert tables(db_path) == LIBRARY_TABLES | {"alembic_version"}
     con = _connect(db_path)
     try:
@@ -155,18 +164,21 @@ def test_baseline_then_head_then_back(cfg, db_path):
     command.upgrade(cfg, BASELINE)
     assert versions(db_path) == [BASELINE]
     assert tables(db_path) == {"alembic_version"}
-    command.upgrade(cfg, "head")
-    _check_head_version(cfg, db_path)
-    assert LIBRARY_TABLES <= tables(db_path)
+    command.upgrade(cfg, LIBRARY)
+    _check_library_version(db_path)
+    assert tables(db_path) == LIBRARY_TABLES | {"alembic_version"}
     command.downgrade(cfg, BASELINE)
     assert versions(db_path) == [BASELINE]
     assert tables(db_path) == {"alembic_version"}
     command.downgrade(cfg, "base")
     assert versions(db_path) in ([], None)
     assert tables(db_path) <= {"alembic_version"}
+    command.upgrade(cfg, LIBRARY)
+    _check_library_version(db_path)
+    assert tables(db_path) == LIBRARY_TABLES | {"alembic_version"}
     command.upgrade(cfg, "head")
     _check_head_version(cfg, db_path)
-    assert tables(db_path) == LIBRARY_TABLES | {"alembic_version"}
+    assert tables(db_path) == LIBRARY_TABLES | INVENTORY_TABLES | {"alembic_version"}
 
 
 def _sql_by_table(db_path):
@@ -239,6 +251,7 @@ def test_no_metadata_drift(cfg, db_path):
     from sqlalchemy import create_engine
 
     from app.db.base import Base
+    from app.inventory import models as inv_models  # noqa: F401
     from app.library import models  # noqa: F401
 
     command.upgrade(cfg, "head")
@@ -257,7 +270,7 @@ def _schema_snapshot(db_path):
     con = _connect(db_path)
     try:
         snap = {}
-        for table in sorted(LIBRARY_TABLES):
+        for table in sorted(LIBRARY_TABLES | INVENTORY_TABLES):
             cols = [
                 (r[1], r[2].upper(), r[3], r[5])
                 for r in con.execute(f"PRAGMA table_info({table})")
@@ -274,7 +287,18 @@ def _schema_snapshot(db_path):
                     depth += {"(": 1, ")": -1}.get(sql[i], 0)
                     i += 1
                 checks.add((m.group(1), " ".join(sql[m.end() : i - 1].split())))
-            snap[table] = {"cols": cols, "fks": fks, "idx": idx, "checks": checks}
+            # Index SQL incl. partial predicates (WHERE ...), whitespace-normalized.
+            idx_sql = sorted(
+                " ".join(r[0].split())
+                for r in con.execute(
+                    "SELECT sql FROM sqlite_master WHERE type='index' AND tbl_name=? "
+                    "AND sql IS NOT NULL",
+                    (table,),
+                )
+            )
+            snap[table] = {
+                "cols": cols, "fks": fks, "idx": idx, "idx_sql": idx_sql, "checks": checks,
+            }  # fmt: skip
         return snap
     finally:
         con.close()
@@ -285,6 +309,7 @@ def test_migrated_schema_matches_create_all(cfg, db_path, tmp_path):
     from sqlalchemy import create_engine
 
     from app.db.base import Base
+    from app.inventory import models as inv_models  # noqa: F401
     from app.library import models  # noqa: F401
 
     command.upgrade(cfg, "head")
@@ -295,6 +320,7 @@ def test_migrated_schema_matches_create_all(cfg, db_path, tmp_path):
     finally:
         engine.dispose()
     migrated, created = _schema_snapshot(db_path), _schema_snapshot(scratch)
-    for table in LIBRARY_TABLES:
+    assert set(migrated) == LIBRARY_TABLES | INVENTORY_TABLES
+    for table in LIBRARY_TABLES | INVENTORY_TABLES:
         assert migrated[table]["checks"], table
         assert migrated[table] == created[table], table

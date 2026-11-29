@@ -106,6 +106,7 @@ def list_coffees(
     wishlisted: Optional[bool] = None,
     repurchase: Optional[Repurchase] = None,
     min_rating: Annotated[Optional[int], Query(ge=1, le=10)] = None,
+    in_stock: Optional[bool] = None,
     status: StatusFilter = "active",
     sort: CoffeeSort = "name",
     limit: Limit = 50,
@@ -114,7 +115,7 @@ def list_coffees(
     query = service.CoffeeQuery(
         q=q, roaster_id=roaster_id, country=country, process=process, variety=variety,
         roast_level=roast_level, is_favorite=is_favorite, wishlisted=wishlisted,
-        repurchase=repurchase, min_rating=min_rating, status=status, sort=sort,
+        repurchase=repurchase, min_rating=min_rating, in_stock=in_stock, status=status, sort=sort,
         limit=limit, offset=offset,
     )  # fmt: skip
     items, total = service.list_coffees(db, query)

@@ -12,7 +12,9 @@ import os
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal, Optional
+from zoneinfo import ZoneInfo
 
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import URL, make_url
 from sqlalchemy.exc import ArgumentError
@@ -39,6 +41,16 @@ class Settings(BaseSettings):
     env: Literal["development", "test", "production"] = "development"
     data_dir: Optional[Path] = None
     database_url: Optional[str] = None
+    # IANA timezone deciding what "today" means for date validation, e.g.
+    # Asia/Jakarta, Asia/Kuala_Lumpur or UTC. Containers need OS tzdata
+    # (e.g. the tzdata package in slim images); no Python dependency is added.
+    timezone: str = "UTC"
+
+    @field_validator("timezone")
+    @classmethod
+    def _validate_timezone(cls, value: str) -> str:
+        _load_zone(value)
+        return value
 
     @property
     def resolved_data_dir(self) -> Path:
@@ -77,6 +89,17 @@ class Settings(BaseSettings):
         )
 
 
+def _load_zone(name: str) -> ZoneInfo:
+    try:
+        return ZoneInfo(name)
+    except (KeyError, ValueError, OSError):
+        raise ValueError(
+            "BEANLOG_TIMEZONE must be a valid IANA timezone name "
+            "(e.g. Asia/Jakarta, Asia/Kuala_Lumpur, UTC); "
+            "the container may be missing OS tzdata."
+        ) from None
+
+
 def _validate_sqlite_url(raw: str) -> URL:
     try:
         url = make_url(raw)
@@ -103,3 +126,8 @@ def _validate_sqlite_url(raw: str) -> URL:
 def get_settings() -> Settings:
     """Cached settings. Tests that change env must call ``get_settings.cache_clear()``."""
     return Settings()
+
+
+def get_timezone() -> ZoneInfo:
+    """The configured local timezone (``BEANLOG_TIMEZONE``)."""
+    return _load_zone(get_settings().timezone)

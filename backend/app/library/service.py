@@ -19,6 +19,7 @@ from app.core.errors import (
     commit,
     guarded,
 )
+from app.inventory.models import CoffeeBag, InventoryEvent
 from app.library.models import Coffee, CoffeeTastingNote, Roaster
 from app.library.schemas import (
     CoffeeCreate,
@@ -243,6 +244,7 @@ class CoffeeQuery:
     wishlisted: Optional[bool] = None
     repurchase: Optional[str] = None
     min_rating: Optional[int] = None
+    in_stock: Optional[bool] = None
     status: str = "active"
     sort: str = "name"
     limit: int = 50
@@ -253,10 +255,38 @@ def _coffee_select() -> Any:
     return select(Coffee).options(joinedload(Coffee.roaster), selectinload(Coffee.tasting_notes))
 
 
+def _attach_inventory(db: Session, coffees: list[Coffee]) -> None:
+    """Set active_bag_count / remaining_weight_mg on each coffee with ONE grouped query.
+
+    Only lifecycle-active bags count (finished_at and cancelled_at both NULL).
+    """
+    ids = [c.id for c in coffees]
+    totals: dict[int, tuple[int, int]] = {}
+    if ids:
+        rows = db.execute(
+            select(
+                CoffeeBag.coffee_id,
+                func.count(func.distinct(CoffeeBag.id)),
+                func.coalesce(func.sum(InventoryEvent.delta_mg), 0),
+            )
+            .outerjoin(InventoryEvent, InventoryEvent.bag_id == CoffeeBag.id)
+            .where(
+                CoffeeBag.coffee_id.in_(ids),
+                CoffeeBag.finished_at.is_(None),
+                CoffeeBag.cancelled_at.is_(None),
+            )
+            .group_by(CoffeeBag.coffee_id)
+        ).all()
+        totals = {cid: (int(n), int(total)) for cid, n, total in rows}
+    for coffee in coffees:
+        coffee.active_bag_count, coffee.remaining_weight_mg = totals.get(coffee.id, (0, 0))
+
+
 def get_coffee(db: Session, coffee_id: int) -> Coffee:
     coffee = db.scalars(_coffee_select().where(Coffee.id == coffee_id)).first()
     if coffee is None:
         raise NotFoundError("Coffee")
+    _attach_inventory(db, [coffee])
     return coffee
 
 
@@ -298,6 +328,20 @@ def _coffee_conditions(query: CoffeeQuery) -> list[ColumnElement[bool]]:
         conditions.append(Coffee.repurchase == query.repurchase)
     if query.min_rating is not None:
         conditions.append(Coffee.enjoyment_rating >= query.min_rating)
+    if query.in_stock is not None:
+        stock = (
+            select(func.coalesce(func.sum(InventoryEvent.delta_mg), 0))
+            .select_from(CoffeeBag)
+            .join(InventoryEvent, InventoryEvent.bag_id == CoffeeBag.id)
+            .where(
+                CoffeeBag.coffee_id == Coffee.id,
+                CoffeeBag.finished_at.is_(None),
+                CoffeeBag.cancelled_at.is_(None),
+            )
+            .correlate(Coffee)
+            .scalar_subquery()
+        )
+        conditions.append(stock > 0 if query.in_stock else stock <= 0)
     return conditions
 
 
@@ -321,7 +365,9 @@ def list_coffees(db: Session, query: CoffeeQuery) -> tuple[list[Coffee], int]:
         .limit(query.limit)
         .offset(query.offset)
     )
-    return list(db.scalars(stmt).all()), total
+    items = list(db.scalars(stmt).all())
+    _attach_inventory(db, items)
+    return items, total
 
 
 def _validate_coffee(db: Session, coffee: Coffee, fields: dict[str, Any]) -> None:
@@ -512,5 +558,10 @@ def restore_coffee(db: Session, coffee_id: int) -> Coffee:
 
 def delete_coffee(db: Session, coffee_id: int) -> None:
     coffee = get_coffee(db, coffee_id)
+    if db.scalar(select(exists().where(CoffeeBag.coffee_id == coffee_id))):
+        raise ConflictError(
+            "coffee_has_bags",
+            "This coffee has registered bags and cannot be deleted. Archive it instead.",
+        )
     db.delete(coffee)
     commit(db)

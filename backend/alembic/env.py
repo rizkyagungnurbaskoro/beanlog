@@ -8,6 +8,7 @@ from sqlalchemy.pool import NullPool
 from app.core.config import get_settings
 from app.db.base import Base
 from app.db.session import create_db_engine
+from app.inventory import models as inventory_models  # noqa: F401
 from app.library import models as library_models  # noqa: F401
 
 config = context.config

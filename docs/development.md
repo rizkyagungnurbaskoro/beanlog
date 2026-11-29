@@ -32,6 +32,14 @@ Foreign keys stay enforced during migrations. If a future SQLite batch migration
 ### Catalog API quick reference
 Interactive docs: `/docs`. Resources: `/api/v1/roasters`, `/api/v1/coffees` (list/create/get/PATCH/delete, `POST .../archive`, `POST .../restore`). Contract, PATCH semantics, error shape and search limitations: `docs/architecture.md` ("Coffee catalog"). Apply the schema with `alembic upgrade head` before using the API against a real database; the app never creates tables itself.
 
+### Inventory API quick reference
+Bags and the ledger: `/api/v1/coffees/{id}/bags`, `/api/v1/bags`, `/api/v1/bags/{id}` and its `open`, `consumption`, `discard`, `adjustment`, `finish`, `reopen`, `cancel`, `events` and `events/{event_id}/correction` actions (see `/docs` and `docs/architecture.md`, "Inventory and freshness"). Weights are integer **milligrams**; prices are decimal **strings** with an ISO currency code.
+- **Idempotency-Key header is required** on bag creation and every ledger-changing POST (8–64 chars of letters, digits, `_`, `-`; generate a UUID). Retrying with the same key and payload returns the original response (`Idempotency-Replayed: true`); the same key with a different payload returns 422 `idempotency_key_mismatch`. Keys are kept indefinitely.
+- **503 `database_busy`** (`Retry-After: 1`) means SQLite stayed locked for the 5 s busy timeout; retry with the same key.
+- Set `BEANLOG_TIMEZONE` (e.g. `Asia/Jakarta`, `Asia/Kuala_Lumpur`; default `UTC`) so "today" matches your calendar. Containers need OS tzdata.
+- Downgrading Alembic past `c7e25b94d1a3` deletes all inventory data. Never run downgrades against a real database; tests only use temporary ones.
+- A future migration that rebuilds `coffee_bag` or `inventory_event` must follow the SQLite 12-step procedure in `docs/architecture.md` (the trigger tests fail loudly otherwise).
+
 ### Tests
 `cd backend && .venv/bin/python -m pytest`. Every test runs against a temporary file-backed SQLite database; an autouse fixture sets the environment, resets settings/engine caches (disposing engines first) and asserts the default `backend/data/beanlog.db` is never created or modified. Tests run in file order; no randomisation plugin is installed.
 
