@@ -4,9 +4,13 @@ from fastapi import Depends, FastAPI
 from fastapi.responses import JSONResponse
 
 from app.core.config import APP_NAME, APP_VERSION
+from app.core.errors import register_exception_handlers
 from app.db.session import check_database
+from app.library.router import router as library_router
 
 app = FastAPI(title=APP_NAME, version=APP_VERSION)
+register_exception_handlers(app)
+app.include_router(library_router)
 
 
 def get_readiness_check() -> Callable[[], bool]:
