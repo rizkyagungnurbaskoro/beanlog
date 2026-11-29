@@ -69,3 +69,74 @@ def client():
     with TestClient(app) as c:
         yield c
     app.dependency_overrides.clear()
+
+
+# --- library fixtures --------------------------------------------------------
+
+from datetime import datetime, timedelta, timezone  # noqa: E402
+from pathlib import Path as _Path  # noqa: E402
+
+
+@pytest.fixture
+def migrated_db(isolated_db):
+    """Run `alembic upgrade head` on the isolated temp DB (URL from the env var)."""
+    from alembic import command
+    from alembic.config import Config
+
+    cfg = Config(str(_Path(__file__).resolve().parents[1] / "alembic.ini"))
+    cfg.attributes["configure_logger"] = False
+    command.upgrade(cfg, "head")
+    reset_db_state()  # fresh engine for the app under test
+    return get_engine()
+
+
+@pytest.fixture
+def api(migrated_db):
+    with TestClient(app) as c:
+        yield c
+    app.dependency_overrides.clear()
+
+
+@pytest.fixture
+def api_no_raise(migrated_db):
+    """Client that returns 500 responses instead of re-raising server exceptions."""
+    with TestClient(app, raise_server_exceptions=False) as c:
+        yield c
+    app.dependency_overrides.clear()
+
+
+class FakeClock:
+    def __init__(self, start: datetime) -> None:
+        self.now = start
+
+    def __call__(self) -> datetime:
+        return self.now
+
+    def set(self, value: datetime) -> None:
+        self.now = value
+
+    def tick(self, **kwargs) -> datetime:
+        self.now = self.now + timedelta(**kwargs)
+        return self.now
+
+
+@pytest.fixture
+def clock(monkeypatch: pytest.MonkeyPatch):
+    """Fixed, advanceable clock patched into every `utcnow` binding."""
+    import app.core.clock as clock_mod
+    import app.library.models as models_mod
+    import app.library.service as service_mod
+
+    fake = FakeClock(datetime(2025, 6, 15, 12, 0, 0, tzinfo=timezone.utc))
+    monkeypatch.setattr(clock_mod, "utcnow", fake)
+    monkeypatch.setattr(service_mod, "utcnow", fake)
+    monkeypatch.setattr(models_mod, "utcnow", fake)
+    # Column defaults/onupdate captured the original function at class definition.
+    for model in (models_mod.Roaster, models_mod.Coffee):
+        for name in ("created_at", "updated_at"):
+            col = model.__table__.c[name]
+            for attr in ("default", "onupdate"):
+                d = getattr(col, attr)
+                if d is not None:
+                    monkeypatch.setattr(d, "arg", lambda _ctx, _f=fake: _f(), raising=True)
+    return fake

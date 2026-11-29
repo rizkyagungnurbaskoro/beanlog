@@ -29,6 +29,9 @@ The default database is `backend/data/beanlog.db` (ignored by Git). Alembic and 
 
 Foreign keys stay enforced during migrations. If a future SQLite batch migration needs them off, scope it to the migration connection, change the pragma outside a transaction, restore it, and run `PRAGMA foreign_key_check` — not needed for the empty baseline. `/health/ready` does not check migration state.
 
+### Catalog API quick reference
+Interactive docs: `/docs`. Resources: `/api/v1/roasters`, `/api/v1/coffees` (list/create/get/PATCH/delete, `POST .../archive`, `POST .../restore`). Contract, PATCH semantics, error shape and search limitations: `docs/architecture.md` ("Coffee catalog"). Apply the schema with `alembic upgrade head` before using the API against a real database; the app never creates tables itself.
+
 ### Tests
 `cd backend && .venv/bin/python -m pytest`. Every test runs against a temporary file-backed SQLite database; an autouse fixture sets the environment, resets settings/engine caches (disposing engines first) and asserts the default `backend/data/beanlog.db` is never created or modified. Tests run in file order; no randomisation plugin is installed.
 

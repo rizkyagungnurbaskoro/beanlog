@@ -1,32 +1,28 @@
 # Progress
 
-**Phase:** 2 — Database foundation (implemented on branch; awaiting review and commit approval)
-**Branch:** `feat/database-foundation` (uncommitted, created from `main` @ `5826c69`)
+**Phase:** 3B — Coffee catalog API (implemented on branch; awaiting owner review and commit approval)
+**Branch:** `feat/coffee-catalog` (uncommitted, created from `main` @ `d7018f9`)
 
 ## Completed
-- Phase 1 engineering bootstrap committed (`24eb6b9`) and merged into `main` (`5826c69`, local only, not pushed).
-- Phase 2: settings (`BEANLOG_ENV`, `BEANLOG_DATA_DIR`, `BEANLOG_DATABASE_URL`), lazy SQLAlchemy engine/session, `get_db`, `/health/ready`, Alembic with an empty baseline revision, pytest suite on temporary SQLite databases.
-- Removed six untracked Finder duplicate files (verified byte-identical to tracked originals).
+- Phase 1 bootstrap and Phase 2 database foundation merged into `main` (`5826c69`, `d7018f9`; local only, not pushed).
+- Phase 3B: `roaster`, `coffee`, `coffee_tasting_note` models; migration `a41d7e9c5b82`; roaster and coffee REST API (CRUD, archive/restore, favorites, wishlist, rating/repurchase, search, filters, sorting, pagination); normalized errors; stable-id tasting-note reconciliation.
+- ADR-3 and the approved domain decisions are recorded in `docs/architecture.md`.
 
-## Decisions
-- 2026-11-28: ADR-2 approved (see `docs/architecture.md`): FK enforcement, no WAL, no auto-commit in `get_db`, `/health/ready`, empty baseline revision.
-- Deferred: WAL, migrate-on-deploy, Atlas mount verification, `requirements.txt` cleanup (it is a full `pip freeze`).
+## Decisions (see ADR-3)
+- Wishlist and archive are states on Coffee; roaster is optional; provenance as columns with a free-text blend description; integer milligrams for inventory (3C); enjoyment rating 1–10; duplicate warnings instead of uniqueness; named collections and shipping cost deferred.
+- Accepted limitation: SQLite search and case-insensitive matching are ASCII-only.
 
-## Verified
-2026-11-28, on `feat/database-foundation` (uncommitted):
-- `pytest`: 53 passed, run twice (file order; no randomisation plugin) · `pip check` ✓ · `compileall` app/alembic/tests ✓
-- Alembic on temp DBs: upgrade → current → upgrade → current → downgrade base → current (empty) → upgrade, revision `3f9c2a7b1d40` asserted at each step; also via `-c` from repo root
-- `/health`, `/api/v1`, `/docs` unchanged; `/health/ready` 200 / sanitized 503 (incl. invalid settings)
-- `npm run lint` ✓ · `npm run build` ✓ · manifests unchanged · `git diff --check` clean (project files)
-- Independent review: no blocking findings. Should-fix (invalid settings → 500 on `/health/ready`) fixed. Hardening pass: portable tmp_path-based tests, behavioural rollback/baseline tests, lock-guarded engine creation, Alembic logging no longer reset in-process (`configure_logger` attribute); new tests mutation-checked.
+## Verified (2026-11-29)
+`pytest` 427 passed (run twice) · `pip check` ✓ · compile ✓ · Alembic on temp DBs: head → baseline → base → head, revisions asserted · `/health`, `/health/ready`, `/api/v1`, `/docs` unchanged · lint ✓ · build ✓ · manifests unchanged. Reviewer: no blocking findings; should-fix items (offset overflow 500, stale docs) fixed. Final hardening: AUTOINCREMENT on all catalog tables, sanitized unknown-field names, invisible-only names/notes rejected (API) with a stronger DB CHECK; each regression test fails when its fix is removed.
 
 ## Known issues
-- `requirements.txt` carries many transitive/unused pins (cleanup is a separate task).
-- Palette contrast values in `docs/design/directions.md` are unchecked estimates.
-- Placeholder page rendered in the owner's browser; console errors unconfirmed.
+- `service.py` is ~500 lines; split roasters/coffees/tasting notes if it grows further.
+- Remaining differences: the DB blank-text CHECK covers a fixed character list; the API rule is broader (see architecture.md). Braille blank / Hangul filler are accepted by both.
+- `requirements.txt` cleanup and the over-broad `.env.*` deny rule are deferred maintenance.
+- Placeholder frontend page not inspected in a browser.
 
 ## Pending approvals
-1. Commit of Phase 2. 2. Visual direction choice (before Phase 3 UI).
+1. Commit of Phase 3B. 2. Visual direction (before the Coffee Library UI).
 
 ## Next step
-Owner reviews Phase 2, then approves the commit; next phase is Coffee Library (Phase 3), which needs schema and visual-direction decisions.
+After 3B is committed and merged: 3C purchased bags and inventory ledger. First settle the ledger-vs-deletion policy (docs/architecture.md, "ADR-3 deferred requirements").
