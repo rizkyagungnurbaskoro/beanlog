@@ -1,0 +1,109 @@
+import { useState, type FormEvent } from 'react'
+import { NavLink, Outlet, ScrollRestoration, useLocation, useNavigate, useSearchParams } from 'react-router'
+import { ButtonLink } from '../components/Button'
+import { Icon } from '../components/Layout'
+import './shell.css'
+
+const NAV = [
+  { to: '/', label: 'Overview', icon: 'overview', end: true },
+  { to: '/library', label: 'Library', icon: 'library', end: false },
+  { to: '/inventory', label: 'Inventory', icon: 'inventory', end: false },
+  { to: '/roasters', label: 'Roasters', icon: 'roasters', end: false },
+  { to: '/wishlist', label: 'Wishlist', icon: 'wishlist', end: false },
+] as const
+
+const PREVIEW = import.meta.env.VITE_BEANLOG_PREVIEW === '1'
+
+function SearchForm({ id }: { id: string }) {
+  const navigate = useNavigate()
+  const [params] = useSearchParams()
+  const location = useLocation()
+  const current = location.pathname === '/search' ? (params.get('q') ?? '') : ''
+  const [value, setValue] = useState(current)
+  const [lastCurrent, setLastCurrent] = useState(current)
+  if (current !== lastCurrent) {
+    setLastCurrent(current)
+    setValue(current)
+  }
+  function submit(event: FormEvent) {
+    event.preventDefault()
+    const q = value.trim()
+    if (q) navigate(`/search?q=${encodeURIComponent(q)}`)
+  }
+  return (
+    <form role="search" className="shell-search" onSubmit={submit}>
+      <label htmlFor={id} className="visually-hidden">
+        Search coffees and roasters
+      </label>
+      <Icon name="search" size={16} />
+      <input
+        id={id}
+        className="shell-search__input"
+        type="search"
+        placeholder="Search coffees, roasters, notes"
+        value={value}
+        maxLength={100}
+        onChange={(e) => setValue(e.target.value)}
+      />
+    </form>
+  )
+}
+
+export function AppShell() {
+  return (
+    <div className="shell">
+      <a href="#main" className="skip-link">
+        Skip to content
+      </a>
+      <aside className="rail" aria-label="Primary">
+        <NavLink to="/" className="wordmark" aria-label="BeanLog, overview">
+          <span className="wordmark__name">BeanLog</span>
+          <span className="wordmark__sub">Coffee archive</span>
+        </NavLink>
+        <SearchForm id="rail-search" />
+        <ButtonLink to="/library/new" variant="primary" className="rail__add">
+          <Icon name="plus" size={16} /> Add coffee
+        </ButtonLink>
+        <nav className="rail__nav" aria-label="Sections">
+          {NAV.map((item) => (
+            <NavLink key={item.to} to={item.to} end={item.end} className="rail__link">
+              <Icon name={item.icon} size={17} />
+              {item.label}
+            </NavLink>
+          ))}
+        </nav>
+        {PREVIEW && (
+          <p className="rail__preview">
+            Preview environment. All records are fictional demonstration data in an isolated database.
+          </p>
+        )}
+      </aside>
+
+      <header className="topbar">
+        <NavLink to="/" className="wordmark wordmark--compact" aria-label="BeanLog, overview">
+          <span className="wordmark__name">BeanLog</span>
+        </NavLink>
+        <SearchForm id="top-search" />
+        <ButtonLink to="/library/new" variant="primary" size="sm" aria-label="Add coffee">
+          <Icon name="plus" size={16} />
+          <span className="topbar__add-label">Add</span>
+        </ButtonLink>
+      </header>
+
+      <main id="main" className="main" tabIndex={-1}>
+        {PREVIEW && <p className="preview-strip">Preview · demonstration data</p>}
+        <Outlet />
+      </main>
+
+      <nav className="tabbar" aria-label="Sections">
+        {NAV.map((item) => (
+          <NavLink key={item.to} to={item.to} end={item.end} className="tabbar__link">
+            <Icon name={item.icon} size={20} />
+            <span>{item.label}</span>
+          </NavLink>
+        ))}
+      </nav>
+      <ScrollRestoration />
+    </div>
+  )
+}

@@ -6,7 +6,7 @@
 ## Completed
 - Phases 1, 2, 3B merged (`5826c69`, `d7018f9`, `7f25b8d`). 3C merged as `fa50a01`. 3D photos merged as `2ce6689` (migration head `e3a9d7c41f58`).
 - 3E design direction decided and documented (`docs/design/directions.md`, `design-system.md`): Modern Coffee Archive lead, editorial prose, precision ledger.
-- 3F frontend on `feat/coffee-library-ui`: Overview, Library (grid/list, search, filters, sort, pagination, archive), coffee detail/edit/registration, Inventory + bag ledger (all ledger operations), Roasters, Wishlist, Search, Photos. Backend additions: `/inventory/summary`, `/coffees/facets`, bag coffee `roaster_name`/`country`/`primary_photo_id` (ADR-6).
+- 3E–3G merged to `main` as `5cfdf13` (`feat/coffee-library-ui`: `6463a67`, `8429293`). 3F frontend: Overview, Library (grid/list, search, filters, sort, pagination, archive), coffee detail/edit/registration, Inventory + bag ledger (all ledger operations), Roasters, Wishlist, Search, Photos. Backend additions: `/inventory/summary`, `/coffees/facets`, bag coffee `roaster_name`/`country`/`primary_photo_id` (ADR-6).
 - 3G: opt-in isolated preview data (`app/devtools/preview.py`, `scripts/preview.sh`) and real-browser journey verification.
 
 ## Verified (2026-11-29)
