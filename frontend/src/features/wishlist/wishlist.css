@@ -1,0 +1,55 @@
+.wish-list {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--color-border);
+}
+.wish {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr) auto;
+  gap: var(--space-5);
+  align-items: start;
+  padding: var(--space-5) 0;
+  border-bottom: 1px solid var(--color-border);
+}
+.wish__art {
+  width: 96px;
+}
+.wish__body {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+.wish__name {
+  font-size: var(--text-md);
+  font-weight: 600;
+}
+.wish__meta {
+  font-size: var(--text-sm);
+}
+.wish__note {
+  font-size: var(--text-md);
+  line-height: var(--leading-prose);
+  max-width: 60ch;
+  margin-top: 4px;
+}
+.wish__actions {
+  display: grid;
+  gap: var(--space-2);
+  justify-items: stretch;
+}
+@media (max-width: 700px) {
+  .wish {
+    grid-template-columns: 64px minmax(0, 1fr);
+    gap: var(--space-3);
+  }
+  .wish__art {
+    width: 64px;
+  }
+  .wish__actions {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-wrap: wrap;
+  }
+}

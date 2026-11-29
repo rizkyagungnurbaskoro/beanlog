@@ -151,6 +151,9 @@ class CoffeeSummary(BaseModel):
     name: str
     roaster_id: Optional[int]
     is_archived: bool
+    roaster_name: Optional[str] = None
+    country: Optional[str] = None
+    primary_photo_id: Optional[int] = None
 
 
 class FreshnessRead(BaseModel):
@@ -206,3 +209,18 @@ class BagOperationResult(BagWriteResult):
 
 class BagCreateResult(BagOperationResult):
     wishlist_cleared: bool = False
+
+
+class InventorySummary(BaseModel):
+    """Overview aggregates over lifecycle-active bags (no spending figures)."""
+
+    active_bag_count: int
+    coffees_in_stock: int
+    remaining_weight_mg: int
+    resting_bag_count: int
+    ready_bag_count: int
+    unknown_freshness_count: int
+    low_stock_bag_count: int
+    low_stock_fraction: float
+    low_stock: list[BagRead]
+    resting: list[BagRead]
