@@ -319,6 +319,9 @@ class CoffeeRead(ReadModel):
     archived_at: Optional[datetime]
     is_archived: bool
     tasting_notes: list[TastingNoteRead]
+    # Lifecycle-active bags only (not finished, not cancelled), attached by the service.
+    active_bag_count: int = 0
+    remaining_weight_mg: int = 0
     created_at: datetime
     updated_at: datetime
 
