@@ -9,7 +9,7 @@ See README. Python venv lives in `backend/.venv`; Node deps in `frontend/node_mo
 | Backend deps | `backend/.venv/bin/python -m pip check` |
 | Backend compile | `backend/.venv/bin/python -m compileall -q backend/app backend/alembic backend/tests` |
 | Backend tests | `cd backend && .venv/bin/python -m pytest` |
-| Frontend | `cd frontend && npm run lint && npm run build` |
+| Frontend | `cd frontend && npm run lint && npm run typecheck && npm test && npm run build` |
 | Repo | `git diff --check`, `git status --short` |
 
 ## Database and migrations
@@ -45,6 +45,19 @@ Upload with the raw image as the body: `curl -X POST --data-binary @bag.jpg -H '
 - **Metadata is not stripped:** phone photos may carry EXIF GPS location. Only header checks are done (not full decoding). HEIC is not supported.
 - **Consistency report:** `cd backend && .venv/bin/python -m app.photos.maintenance` (report only; exit 1 if any file is missing) and `--delete` to remove orphan files and stale partial uploads. It never deletes rows. Prefer running it with the app stopped; while the app runs it ignores files younger than `--min-age` seconds (default 3600) so an in-flight upload is never treated as an orphan.
 - **Backup:** stop the app, then copy the database file **and** `photos/` together; restore both together.
+
+### Local product preview (demo data, isolated)
+```bash
+scripts/preview.sh setup     # backend/preview-data: marker, alembic upgrade head, demo seed (once)
+scripts/preview.sh start     # backend 127.0.0.1:8000 + built frontend 127.0.0.1:5173
+scripts/preview.sh status | stop | reset
+# if 8000/5173 are taken (e.g. your own dev servers):
+BEANLOG_PREVIEW_API_PORT=8001 BEANLOG_PREVIEW_WEB_PORT=5174 scripts/preview.sh start
+```
+`backend/preview-data/` is git-ignored and separate from `backend/data/` (personal). `reset` deletes only the preview database and preview photos. The frontend is served as a production build (`vite preview`), because Vite 8 allows one dev server per project; logs are in `backend/preview-data/run/`.
+
+### Frontend development
+`cd frontend && npm run dev` (http://127.0.0.1:5173, proxies `/api` to `BEANLOG_API_ORIGIN`, default `http://127.0.0.1:8000`). Unit tests: `npm test` (vitest; exact unit conversion, money, freshness copy, idempotency key lifecycle). Browser journeys were verified with Playwright (`playwright-core`, system Chrome) from a scratch directory; that tooling is not a project dependency.
 
 ### Tests
 `cd backend && .venv/bin/python -m pytest`. Every test runs against a temporary file-backed SQLite database; an autouse fixture sets the environment, resets settings/engine caches (disposing engines first) and asserts the default `backend/data/beanlog.db` is never created or modified. Tests run in file order; no randomisation plugin is installed.

@@ -43,6 +43,8 @@ yarn-error.log*
 # Local database
 # ==============================
 backend/data/
+# Isolated demonstration environment (scripts/preview.sh)
+backend/preview-data/
 *.db
 *.db-journal
 *.db-wal
