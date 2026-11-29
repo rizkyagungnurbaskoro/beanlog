@@ -19,7 +19,9 @@ from typing import Any, Optional
 from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session
 
-from app.core.errors import AppError, ConflictError, DomainValidationError, NotFoundError, commit
+from app.core.errors import (
+    AppError, ConflictError, DomainValidationError, NotFoundError, commit, guarded,
+)  # fmt: skip
 from app.db.session import write_transaction
 from app.inventory.models import CoffeeBag
 from app.library.models import Coffee
@@ -103,7 +105,7 @@ def _set_primary(db: Session, photo: CoffeePhoto) -> None:
 def create_photo(db: Session, coffee_id: int, meta: UploadMeta, temp_path: Path) -> CoffeePhoto:
     final_path: Optional[Path] = None
     try:
-        with write_transaction(db):
+        with write_transaction(db), guarded(db):
             _require_coffee(db, coffee_id)
             _check_bag(db, coffee_id, meta.bag_id, "query")
             count = db.scalar(
@@ -177,13 +179,15 @@ def update_photo(db: Session, photo_id: int, data: PhotoUpdate) -> CoffeePhoto:
     fields = data.model_dump(exclude_unset=True)
     if "bag_id" in fields:
         _check_bag(db, photo.coffee_id, fields["bag_id"], "body")
-        photo.bag_id = fields["bag_id"]
-    if "kind" in fields:
-        photo.kind = fields["kind"]
-    if "caption" in fields:
-        photo.caption = fields["caption"]
-    if fields.get("is_primary"):
-        _set_primary(db, photo)
+    with guarded(db):  # flushes map FK/UNIQUE to 409 and lock timeouts to 503
+        if "bag_id" in fields:
+            photo.bag_id = fields["bag_id"]
+        if "kind" in fields:
+            photo.kind = fields["kind"]
+        if "caption" in fields:
+            photo.caption = fields["caption"]
+        if fields.get("is_primary"):
+            _set_primary(db, photo)
     commit(db)
     db.refresh(photo)
     return photo
@@ -192,19 +196,23 @@ def update_photo(db: Session, photo_id: int, data: PhotoUpdate) -> CoffeePhoto:
 def delete_photo(db: Session, photo_id: int) -> None:
     photo = get_photo(db, photo_id)
     key, coffee_id, was_primary = photo.storage_key, photo.coffee_id, photo.is_primary
-    db.delete(photo)
-    db.flush()
-    if was_primary:
-        successor = db.scalars(_ordered(coffee_id).limit(1)).first()
-        if successor is not None:
-            successor.is_primary = True
+    with guarded(db):
+        db.delete(photo)
+        db.flush()
+        if was_primary:
+            successor = db.scalars(_ordered(coffee_id).limit(1)).first()
+            if successor is not None:
+                successor.is_primary = True
     commit(db)
     storage.remove_quietly([key])
 
 
 def file_path(db: Session, photo_id: int) -> tuple[Path, str]:
     photo = get_photo(db, photo_id)
-    path = storage.path_for_key(photo.storage_key)
+    try:
+        path = storage.path_for_key(photo.storage_key)
+    except ValueError:  # only reachable if the database was edited by hand
+        raise NotFoundError("Photo file") from None
     if not path.is_file():
         raise NotFoundError("Photo file")
     return path, photo.content_type

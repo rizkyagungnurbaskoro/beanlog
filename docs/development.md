@@ -43,7 +43,7 @@ Bags and the ledger: `/api/v1/coffees/{id}/bags`, `/api/v1/bags`, `/api/v1/bags/
 ### Photos quick reference
 Upload with the raw image as the body: `curl -X POST --data-binary @bag.jpg -H 'Content-Type: image/jpeg' 'http://127.0.0.1:8000/api/v1/coffees/1/photos?kind=package&filename=bag.jpg'`. JPEG/PNG/WebP, ≤ 10 MB, ≤ 10 per coffee. Files live in `<BEANLOG_DATA_DIR>/photos/`.
 - **Metadata is not stripped:** phone photos may carry EXIF GPS location. Only header checks are done (not full decoding). HEIC is not supported.
-- **Consistency report:** `cd backend && .venv/bin/python -m app.photos.maintenance` (report only; exit 1 if any file is missing) and `--delete` to remove orphan files and stale partial uploads. It never deletes rows.
+- **Consistency report:** `cd backend && .venv/bin/python -m app.photos.maintenance` (report only; exit 1 if any file is missing) and `--delete` to remove orphan files and stale partial uploads. It never deletes rows. Prefer running it with the app stopped; while the app runs it ignores files younger than `--min-age` seconds (default 3600) so an in-flight upload is never treated as an orphan.
 - **Backup:** stop the app, then copy the database file **and** `photos/` together; restore both together.
 
 ### Tests

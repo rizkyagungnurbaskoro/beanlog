@@ -125,6 +125,11 @@ def test_ordering_set_primary_and_delete_promotes(api):
 # --- validation -------------------------------------------------------------------
 
 
+def test_invisible_caption_is_dropped_not_500(api):
+    r = upload(api, make_coffee(api)["id"], png(), caption="\u200b\u2060")
+    assert r.status_code == 201 and r.json()["caption"] is None
+
+
 def test_rejects_unsupported_and_mismatched_content(api):
     cid = make_coffee(api)["id"]
     assert upload(api, cid, b"GIF89a....", "image/gif").status_code == 415
@@ -245,9 +250,10 @@ def test_missing_file_is_404_and_maintenance_reports(api, capsys):
     orphan = storage.photo_root() / "ab" / ("ab" + "0" * 30 + ".png")
     orphan.parent.mkdir(exist_ok=True)
     orphan.write_bytes(png())
-    orphans, missing, _ = maintenance.check()
+    assert maintenance.check()[0] == set()  # young files are inside the grace period
+    orphans, missing, _ = maintenance.check(min_age_s=0)
     assert orphans == {orphan.name} and missing == {key_a.name}
-    assert maintenance.main(["--delete"]) == 1  # missing files keep a non-zero status
+    assert maintenance.main(["--delete", "--min-age", "0"]) == 1  # missing files keep a non-zero status
     assert not orphan.exists() and len(photo_files()) == 1
     assert "missing" in capsys.readouterr().out
 

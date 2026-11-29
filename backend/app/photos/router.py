@@ -7,6 +7,7 @@ reading, before the whole body is accepted.
 """
 
 import hashlib
+import os
 import secrets
 from typing import Annotated, Optional
 
@@ -17,7 +18,7 @@ from sqlalchemy.orm import Session
 from starlette.requests import ClientDisconnect
 
 from app.db.session import get_db
-from app.library.schemas import MAX_ID
+from app.library.schemas import MAX_ID, _single_line
 from app.photos import service, storage
 from app.photos.models import CONTENT_TYPES, MAX_PHOTO_BYTES, MAX_PHOTOS_PER_COFFEE
 from app.photos.schemas import PhotoKind, PhotoList, PhotoRead, PhotoUpdate
@@ -85,6 +86,8 @@ async def upload_photo(
                     header += chunk[: storage.HEADER_BYTES - len(header)]
                 digest.update(chunk)
                 out.write(chunk)
+            out.flush()
+            os.fsync(out.fileno())  # durable before the row that points at it commits
         if size == 0:
             raise field_error("body", "empty_upload", "The upload is empty.", "body")
         try:
@@ -106,7 +109,7 @@ async def upload_photo(
         meta = service.UploadMeta(
             kind=kind,
             bag_id=bag_id,
-            caption=" ".join(caption.split()) or None if caption else None,
+            caption=_single_line(caption),  # invisible-only text becomes None, as in PATCH
             original_filename=original_filename,
             make_primary=primary,
             info=info,

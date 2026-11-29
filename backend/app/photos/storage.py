@@ -186,16 +186,25 @@ def _webp(b: bytes, total_size: int) -> ImageInfo:
 # --- maintenance --------------------------------------------------------------
 
 
-def stale_incoming(max_age_s: float = 3600) -> list[Path]:
+def _older_than(path: Path, cutoff: float) -> bool:
+    try:
+        return path.stat().st_mtime < cutoff
+    except FileNotFoundError:  # removed concurrently (e.g. an upload finished)
+        return False
+
+
+def stale_incoming(min_age_s: float = 3600) -> list[Path]:
     """Partial uploads left by a crash or killed process."""
-    cutoff = time.time() - max_age_s
-    return [p for p in incoming_dir().glob("*.part") if p.stat().st_mtime < cutoff]
+    cutoff = time.time() - min_age_s
+    return [p for p in incoming_dir().glob("*.part") if _older_than(p, cutoff)]
 
 
-def stored_keys() -> set[str]:
-    root = photo_root()
+def stored_keys(min_age_s: float = 0) -> set[str]:
+    """Keys of stored files older than ``min_age_s`` (a renamed upload keeps the
+    temp file's recent mtime, so a grace period skips uploads still committing)."""
+    cutoff = time.time() - min_age_s
     return {
         p.name
-        for p in root.glob("??/*")
-        if p.is_file() and _KEY.fullmatch(p.name) and p.parent.name == p.name[:2]
+        for p in photo_root().glob("??/*")
+        if _KEY.fullmatch(p.name) and p.parent.name == p.name[:2] and _older_than(p, cutoff)
     }
