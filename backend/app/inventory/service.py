@@ -9,7 +9,7 @@ from typing import Any, Optional
 
 from fastapi.responses import Response
 from sqlalchemy import Select, case, func, select
-from sqlalchemy.orm import Session, aliased
+from sqlalchemy.orm import Session, aliased, joinedload
 
 from app.core import clock
 from app.core.errors import ConflictError, DomainValidationError, NotFoundError, guarded
@@ -19,6 +19,7 @@ from app.inventory.idempotency import run_idempotent
 from app.inventory.models import CoffeeBag, InventoryEvent
 from app.inventory.money import CURRENCIES, MoneyError, format_price, parse_price
 from app.inventory.schemas import (
+    InventorySummary,
     AdjustmentCreate,
     BagCancel,
     BagCreate,
@@ -38,6 +39,7 @@ from app.inventory.schemas import (
     FreshnessRead,
 )
 from app.library.models import Coffee
+from app.photos.models import CoffeePhoto
 from app.library.schemas import ResponseWarning
 
 _CORRECTABLE = ("consumption", "discard", "adjustment")
@@ -71,13 +73,24 @@ def _bag_select() -> Select[Any]:
         .correlate(CoffeeBag)
         .scalar_subquery()
     )
-    return select(CoffeeBag, Coffee, remaining.label("remaining"), others.label("others")).join(
-        Coffee, Coffee.id == CoffeeBag.coffee_id
+    photo = (
+        select(CoffeePhoto.id)
+        .where(CoffeePhoto.coffee_id == CoffeeBag.coffee_id, CoffeePhoto.is_primary.is_(True))
+        .correlate(CoffeeBag)
+        .scalar_subquery()
     )
+    return (
+        select(
+            CoffeeBag, Coffee, remaining.label("remaining"), others.label("others"),
+            photo.label("photo"),
+        )
+        .join(Coffee, Coffee.id == CoffeeBag.coffee_id)
+        .options(joinedload(Coffee.roaster))
+    )  # fmt: skip
 
 
 def _to_read(row: Any) -> BagRead:
-    bag, coffee, remaining, others = row
+    bag, coffee, remaining, others, photo = row
     fresh = freshness.derive_freshness(
         bag.roast_date, bag.rest_days, coffee.default_rest_days, clock.local_today()
     )
@@ -86,6 +99,9 @@ def _to_read(row: Any) -> BagRead:
         coffee=CoffeeSummary(
             id=coffee.id, name=coffee.name, roaster_id=coffee.roaster_id,
             is_archived=coffee.archived_at is not None,
+            roaster_name=coffee.roaster.name if coffee.roaster is not None else None,
+            primary_photo_id=photo,
+            country=coffee.country,
         ),
         purchased_weight_mg=bag.purchased_weight_mg,
         remaining_weight_mg=int(remaining),
@@ -431,6 +447,46 @@ def list_bags(db: Session, query: BagQuery) -> tuple[list[BagRead], int]:
         stmt.where(*conditions).order_by(*order).limit(query.limit).offset(query.offset)
     ).all()
     return [_to_read(r) for r in rows], total
+
+
+LOW_STOCK_FRACTION = 0.25  # Proposed: "low" = at most a quarter of the purchased weight left
+SUMMARY_LIST = 6
+
+
+def inventory_summary(db: Session) -> InventorySummary:
+    """Aggregates over lifecycle-active bags for the overview.
+
+    Freshness is derived in Python (it depends on the configured local date),
+    so this reads every active bag once; a personal collection keeps that small.
+    """
+    rows = db.execute(
+        _bag_select()
+        .where(CoffeeBag.finished_at.is_(None), CoffeeBag.cancelled_at.is_(None))
+        .order_by(CoffeeBag.id)
+    ).all()
+    bags = [_to_read(r) for r in rows]
+    low = sorted(
+        (b for b in bags
+         if 0 < b.remaining_weight_mg <= b.purchased_weight_mg * LOW_STOCK_FRACTION),
+        key=lambda b: (b.remaining_weight_mg / b.purchased_weight_mg, b.id),
+    )  # fmt: skip
+    stocked = [b for b in bags if b.remaining_weight_mg > 0]  # an empty bag is not "resting"
+    resting = sorted(
+        (b for b in stocked if b.freshness.rest_period_reached is False),
+        key=lambda b: (b.freshness.ready_from, b.id),
+    )
+    return InventorySummary(
+        active_bag_count=len(bags),
+        coffees_in_stock=len({b.coffee.id for b in bags if b.remaining_weight_mg > 0}),
+        remaining_weight_mg=sum(b.remaining_weight_mg for b in bags),
+        resting_bag_count=len(resting),
+        ready_bag_count=sum(1 for b in stocked if b.freshness.rest_period_reached is True),
+        unknown_freshness_count=sum(1 for b in stocked if b.freshness.rest_period_reached is None),
+        low_stock_bag_count=len(low),
+        low_stock_fraction=LOW_STOCK_FRACTION,
+        low_stock=low[:SUMMARY_LIST],
+        resting=resting[:SUMMARY_LIST],
+    )
 
 
 def ensure_coffee_exists(db: Session, coffee_id: int) -> None:

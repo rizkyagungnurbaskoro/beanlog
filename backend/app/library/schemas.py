@@ -329,6 +329,13 @@ class CoffeeRead(ReadModel):
     updated_at: datetime
 
 
+class CoffeeFacets(BaseModel):
+    countries: list[str]
+    processes: list[str]
+    roast_levels: list[str]
+    varieties: list[str]
+
+
 class CoffeeWriteResult(CoffeeRead):
     warnings: list[ResponseWarning] = []
 

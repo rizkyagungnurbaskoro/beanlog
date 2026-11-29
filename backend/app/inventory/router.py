@@ -28,6 +28,7 @@ from app.inventory.schemas import (
     EventRead,
     EventSort,
     EventType,
+    InventorySummary,
     StatusFilter,
 )
 from app.library.schemas import MAX_ID, Page
@@ -43,6 +44,11 @@ Offset = Annotated[int, Query(ge=0, le=MAX_ID)]
 
 def _page(items: list, total: int, limit: int, offset: int) -> dict:
     return {"items": items, "total": total, "limit": limit, "offset": offset}
+
+
+@router.get("/inventory/summary", response_model=InventorySummary)
+def inventory_summary(db: DB) -> InventorySummary:
+    return service.inventory_summary(db)
 
 
 @router.post("/coffees/{coffee_id}/bags", response_model=BagCreateResult, status_code=201)

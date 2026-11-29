@@ -10,6 +10,7 @@ from app.library import service
 from app.library.schemas import (
     MAX_ID,
     CoffeeCreate,
+    CoffeeFacets,
     CoffeeRead,
     CoffeeSort,
     CoffeeUpdate,
@@ -123,6 +124,12 @@ def list_coffees(
         items=[CoffeeRead.model_validate(i) for i in items],
         total=total, limit=limit, offset=offset,
     )  # fmt: skip
+
+
+@router.get("/coffees/facets", response_model=CoffeeFacets)
+def coffee_facets(db: DB) -> CoffeeFacets:
+    """Registered before /coffees/{coffee_id} so "facets" is not parsed as an id."""
+    return CoffeeFacets(**service.coffee_facets(db))
 
 
 @router.post("/coffees", response_model=CoffeeWriteResult, status_code=201)

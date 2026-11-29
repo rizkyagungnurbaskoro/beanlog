@@ -6,12 +6,12 @@
 - Configuration from environment variables; `/health` for liveness/readiness.
 - Target deployment: Atlas v0.2.1 (later phase). No microservices, Kubernetes, Redis or distributed databases.
 
-## Current state (Phase 3D — photos; 3C inventory, 3B catalog and Phase 2 foundation below)
+## Current state (Phase 3E/3F — Coffee Library frontend; 3D photos, 3C inventory, 3B catalog, Phase 2 foundation below)
 - `backend/app/main.py`: `GET /health` (liveness), `GET /health/ready` (database connectivity), `GET /api/v1`, FastAPI `/docs`.
 - `backend/app/core/config.py`: environment-based settings. `backend/app/db/`: declarative `Base`, lazy engine/session wiring, `get_db` dependency.
 - `backend/alembic/`: revisions `3f9c2a7b1d40` (empty baseline) → `a41d7e9c5b82` (catalog) → `c7e25b94d1a3` (inventory) → `e3a9d7c41f58` (photos, head).
 - Product tables: `roaster`, `coffee`, `coffee_tasting_note`, `coffee_bag`, `inventory_event`, `idempotency_key`, `coffee_photo`. No brewing yet.
-- `frontend/`: Vite + React placeholder page.
+- `frontend/`: the Coffee Library SPA (see "Frontend (Phase 3F)").
 
 ### Configuration (`BEANLOG_` prefix)
 | Variable | Default | Notes |
@@ -101,12 +101,27 @@ Package `backend/app/photos/` (`models`, `storage`, `schemas`, `service`, `route
 - **Consistency:** upload = stream to temp → insert + flush under `write_transaction` → atomic rename to the key path → commit; on any failure after the rename the file is unlinked and the temp file is always removed. Deletion (photo or coffee) commits first, then unlinks. A crash can therefore leave only an orphan *file*, never a row without its file (except storage loss). `python -m app.photos.maintenance` reports orphan files, missing files and stale partial uploads; `--delete` removes orphans and stale partials only; files younger than `--min-age` (default 1 h) are skipped and files are listed before rows, so an upload between rename and commit is never deleted. The file is fsynced before its row commits.
 - **Backups:** the database and `photos/` must be backed up together from one consistent point: stop the app (or pause writes), then copy both. Restoring only one of them yields missing or orphan files (reported by the maintenance command). Downgrading past `e3a9d7c41f58` drops photo metadata but leaves files as orphans.
 
+### Overview and filter support (Phase 3F, additive)
+- `GET /api/v1/inventory/summary`: aggregates over lifecycle-active bags — `active_bag_count`, `coffees_in_stock`, `remaining_weight_mg`, `resting_bag_count`, `ready_bag_count`, `unknown_freshness_count`, `low_stock_bag_count`, `low_stock_fraction` (0.25, **Proposed** threshold: at most a quarter of the purchased weight left) and up to six `low_stock` / `resting` bags. Freshness depends on the local date, so it reads every active bag once in Python (bounded by a personal shelf). No spending figures.
+- `GET /api/v1/coffees/facets`: distinct `countries`, `processes`, `roast_levels`, `varieties` (case-insensitive, first spelling, ≤ 200 each) for filter menus; registered before `/coffees/{id}`.
+- Bag responses' `coffee` summary gains `roaster_name`, `country` and `primary_photo_id` (joined load + correlated subquery, no N+1).
+
+### Frontend (Phase 3F)
+React 19 + TypeScript (strict) + Vite 8; `react-router` 8.5.1 (routing), `@tanstack/react-query` 5.107.1 (server state, cache invalidation, read retries only), `@fontsource-variable/instrument-sans` and `source-serif-4` (OFL, self-hosted; no font CDN), `vitest` 5.1.0 (dev). Exact versions pinned, each at least 14 days old when added.
+- `src/api/` typed client: same-origin `/api` (Vite proxy in development; no CORS), `ApiError` with `kind` (network/not_found/conflict/validation/busy/…), field errors, raw-body XHR photo upload with progress.
+- `src/lib/idempotency.ts`: one `Idempotency-Key` per logical operation, reused for every retry (network error, 503) until success or the user abandons it; mutations never retry automatically. A 422 `idempotency_key_mismatch` means an earlier attempt was recorded, so the UI refreshes instead of retrying.
+- `src/lib/format.ts`: grams ↔ integer milligrams and money strings without floating-point arithmetic; dates without timezone shifts.
+- Features (`src/features/`): overview, library (grid/list, filters in the URL), coffee detail/edit, registration (separate saves shown step by step, a saved coffee is never rolled back; retry resumes), inventory and bag ledger (open, use, discard, adjust, correct, finish, reopen, cancel), roasters, wishlist, search, photos.
+- Design system: `docs/design/directions.md`, `docs/design/design-system.md`.
+
+### Preview data (developer tooling)
+`app/devtools/preview.py` (`init` / `seed` / `reset`) and `scripts/preview.sh`. Seeds only a directory carrying the `.beanlog-preview` marker (created only in an empty directory), never the default data dir, only an empty migrated database, once (re-running is a no-op). Records go through the real API in-process. Roasters, farms and producers are fictional; photos are generated geometric artwork captioned "Synthetic demo artwork, not a photograph". Never runs at application startup.
+
 ### Atlas persistence (future)
 Mount the persistent volume and set `BEANLOG_DATA_DIR` to its absolute path. The existence check does not prove the path is a real mounted volume: an unmounted path may be ephemeral container storage. Mount verification, WAL and migrate-on-deploy are deferred to the platform phase.
 
 ## Proposed (not approved)
 - Backend layout: `app/core` (config), `app/db` (engine/session), `app/<feature>/` (router, schemas, service, models), `alembic/`.
-- Frontend layout: `src/api/` (typed fetch), `src/features/<feature>/`, `src/components/`.
 - Serving: SPA built by Vite and served as static files by FastAPI in a single container (decide in platform phase).
 
 ## Decision records
@@ -115,6 +130,7 @@ Mount the persistent volume and set `BEANLOG_DATA_DIR` to its absolute path. The
 | 1 | 2026-11-28 | Modular monolith, SQLite, sync SQLAlchemy, React+Vite SPA | Approved |
 | 2 | 2026-11-28 | SQLite file under `BEANLOG_DATA_DIR` (override: `BEANLOG_DATABASE_URL`); FK enforcement, no WAL; sessions never auto-commit; Alembic reads the same settings; empty baseline revision; `/health/ready` | Approved (owner, Phase 2) |
 | 3 | 2026-11-29 | Coffee catalog: Roaster / Coffee / CoffeeTastingNote; provenance columns + free-text blend description; wishlist and archive as states on Coffee; nullable `roaster_id`; integer milligrams for inventory weights (3C); `enjoyment_rating` 1–10; no uniqueness on names (duplicate warnings); named collections deferred; limit/offset pagination; typeof-aware CHECKs; AUTOINCREMENT on all three catalog tables | Approved (owner, Phase 3A/3B) |
+| 6 | 2026-11-29 | Frontend: react-router + TanStack Query + self-hosted OFL fonts, plain-CSS tokens (Modern Coffee Archive direction), Vite proxy for local integration, additive summary/facets endpoints, opt-in isolated preview data | Approved (owner mission brief, Phase 3E/3F) |
 | 5 | 2026-11-29 | Photos: `coffee_photo` with generated storage keys under `BEANLOG_DATA_DIR/photos`, raw-body bounded streaming upload (10 MB, JPEG/PNG/WebP, header sniffing only, no image-processing dependency), 10 per coffee, primary flag, rename-before-commit + orphan report | Approved (owner mission brief, Phase 3D) |
 | 4 | 2026-11-29 | Inventory ledger: append-only integer-mg events (no `finish` event), `SUM(delta_mg)` as the only stock, bags never deleted, permanent cancellation, correction/finish/reopen rules, 50 kg bounds, DB triggers as backstop, `BEGIN IMMEDIATE` write transactions opened only by the outermost use case, persistent required idempotency keys (no pruning), `BEANLOG_TIMEZONE`, ISO 4217 money table, additive coffee stock fields | Approved (owner, Phase 3C) |
 

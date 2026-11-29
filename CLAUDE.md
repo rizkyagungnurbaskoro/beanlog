@@ -24,9 +24,9 @@ See `docs/progress.md` (read it first when resuming). Roadmap: `docs/roadmap.md`
 ## Approval boundaries (owner approval required)
 - New or changed dependencies (`requirements.txt`, `package.json`).
 - Database schema, public API shape, new infrastructure or services.
-- Visual direction and design tokens (none approved yet — `docs/design/directions.md`).
+- Changes to the visual direction and design tokens (decided in Phase 3E — `docs/design/directions.md`).
 - Any commit, push, branch publication or PR.
-- Out of scope until their phase: product UI, Coffee Library, auth, Docker/CI/CD, Atlas deployment.
+- Out of scope until their phase: brewing, sensory journal and later product phases, auth, Docker/CI/CD, Atlas deployment.
 
 ## Git ownership and attribution policy (permanent)
 The owner is the sole Git contributor. Claude is a tool, not a contributor.

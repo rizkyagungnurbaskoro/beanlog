@@ -350,6 +350,31 @@ def _coffee_conditions(query: CoffeeQuery) -> list[ColumnElement[bool]]:
     return conditions
 
 
+FACET_LIMIT = 200
+
+
+def coffee_facets(db: Session) -> dict[str, list[str]]:
+    """Distinct filter values for filter menus: grouped by ASCII-lowercase, showing the
+    alphabetically lowest spelling of each group (SQLite lower() folds ASCII only)."""
+
+    def distinct(column: Any) -> list[str]:
+        rows = db.execute(
+            select(func.min(column))
+            .where(column.is_not(None))
+            .group_by(func.lower(column))
+            .order_by(func.lower(column))
+            .limit(FACET_LIMIT)
+        ).all()
+        return [value for (value,) in rows]
+
+    return {
+        "countries": distinct(Coffee.country),
+        "processes": distinct(Coffee.process),
+        "roast_levels": distinct(Coffee.roast_level),
+        "varieties": distinct(Coffee.variety),
+    }
+
+
 def list_coffees(db: Session, query: CoffeeQuery) -> tuple[list[Coffee], int]:
     conditions = _coffee_conditions(query)
     ids = select(Coffee.id).outerjoin(Coffee.roaster).where(*conditions)

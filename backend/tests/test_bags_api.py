@@ -27,6 +27,7 @@ def test_create_bag_writes_purchase_event(api, clock):
     assert (bag["price"], bag["price_minor"], bag["currency"]) == ("150000.00", 15000000, "IDR")
     assert bag["coffee"] == {
         "id": coffee["id"], "name": coffee["name"], "roaster_id": None, "is_archived": False,
+        "roaster_name": None, "primary_photo_id": None, "country": None,
     }
     assert bag["freshness"] == {
         "days_since_roast": 5, "effective_rest_days": 14, "rest_source": "coffee",

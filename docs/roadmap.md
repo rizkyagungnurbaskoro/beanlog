@@ -6,10 +6,10 @@
 | 2 | Database foundation: config, SQLAlchemy engine/session, Alembic, test harness | Done (merged to main, `d7018f9`) |
 | 3B | Coffee catalog API: roasters, coffees, roaster tasting notes, favorites, wishlist, archive, search/filter/sort/pagination | Done (merged to main, `7f25b8d`) |
 | 3C | Purchased bags, append-only inventory ledger, lifecycle, idempotency, freshness, money | Done (merged to main, `fa50a01`) |
-| 3D | Coffee photography | Done (`feat/coffee-photography`) |
-| 3E | Visual identity and design system | In progress |
-| 3F | Functional frontend: Overview, Library, Inventory, Roasters, Wishlist | Planned |
-| 3G | Integration, browser verification, preview data, local launch | Planned |
+| 3D | Coffee photography | Done (merged to main, `2ce6689`) |
+| 3E | Visual identity and design system | Done (`feat/coffee-library-ui`) |
+| 3F | Functional frontend: Overview, Library, Inventory, Roasters, Wishlist | Done (`feat/coffee-library-ui`) |
+| 3G | Integration, browser verification, preview data, local launch | In progress |
 | 4 | Brewing sessions, recipes, tasting notes | Planned |
 | 5 | Personal insights from real data | Planned |
 | 6 | Platform: Docker, persistent volume, CI, Atlas v0.2.1 deployment | Planned |

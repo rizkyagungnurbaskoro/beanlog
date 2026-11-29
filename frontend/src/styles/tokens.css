@@ -1,0 +1,100 @@
+/* BeanLog design tokens — see docs/design/design-system.md */
+:root {
+  color-scheme: light dark;
+
+  --color-bg: #efeeea;
+  --color-surface: #faf9f6;
+  --color-surface-sunken: #e6e4de;
+  --color-text: #1b1c1a;
+  --color-text-muted: #5a5b56;
+  --color-border: #d9d7d0;
+  --color-border-strong: #b9b6ad;
+  --color-accent: #2f5d4f;
+  --color-accent-ink: #ffffff;
+  --color-accent-soft: #dfe8e3;
+  --color-cherry: #8e2a24;
+  --color-resting: #7d5800;
+  --color-ready: #2e6b4a;
+  --color-danger: #a12b2b;
+  --color-danger-soft: #f4e2df;
+  --color-focus: #2f5d4f;
+  --color-overlay: rgb(27 28 26 / 0.42);
+
+  /* Typographic artwork fields (muted, derived per coffee) */
+  --art-1: #d8d2c4;
+  --art-2: #c9d1c8;
+  --art-3: #d6c9c1;
+  --art-4: #cdd0d4;
+  --art-5: #dccfb5;
+  --art-ink: #24251f;
+
+  --font-sans: "Instrument Sans Variable", "Instrument Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-serif: "Source Serif 4 Variable", "Source Serif 4", ui-serif, Georgia, serif;
+
+  --text-xs: 0.75rem;
+  --text-sm: 0.8125rem;
+  --text-base: 0.9375rem;
+  --text-md: 1.0625rem;
+  --text-lg: 1.25rem;
+  --text-xl: 1.5rem;
+  --text-2xl: 2rem;
+  --text-3xl: 2.5rem;
+  --leading-tight: 1.15;
+  --leading-normal: 1.45;
+  --leading-prose: 1.65;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-7: 32px;
+  --space-8: 40px;
+  --space-9: 56px;
+  --space-10: 72px;
+
+  --radius-sm: 3px;
+  --radius-md: 6px;
+  --shadow-dialog: 0 18px 50px rgb(20 20 18 / 0.22);
+
+  --motion-fast: 120ms;
+  --rail-width: 236px;
+  --content-max: 1180px;
+  --tap: 44px;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --color-bg: #151614;
+    --color-surface: #1d1f1c;
+    --color-surface-sunken: #121311;
+    --color-text: #e9e8e3;
+    --color-text-muted: #a5a69f;
+    --color-border: #33352f;
+    --color-border-strong: #4b4e46;
+    --color-accent: #7fb5a3;
+    --color-accent-ink: #0f1a16;
+    --color-accent-soft: #23332d;
+    --color-cherry: #e08a7f;
+    --color-resting: #e0b455;
+    --color-ready: #86c29e;
+    --color-danger: #f08c84;
+    --color-danger-soft: #3a2220;
+    --color-focus: #7fb5a3;
+    --color-overlay: rgb(0 0 0 / 0.6);
+    --art-1: #3a362d;
+    --art-2: #2f3a33;
+    --art-3: #3d322c;
+    --art-4: #31353b;
+    --art-5: #40382a;
+    --art-ink: #ece8dc;
+    --shadow-dialog: 0 18px 50px rgb(0 0 0 / 0.55);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --motion-fast: 0ms;
+  }
+}
