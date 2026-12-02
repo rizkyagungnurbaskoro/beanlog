@@ -257,7 +257,8 @@ export function ExperimentPage() {
   const navigate = useNavigate()
   const { notify } = useToast()
   const invalidate = useInvalidateBrewing()
-  const exp = useQuery({ queryKey: ['experiment', id], queryFn: () => experiments.get(id) })
+  const valid = Number.isInteger(id) && id > 0
+  const exp = useQuery({ queryKey: ['experiment', id], queryFn: () => experiments.get(id), enabled: valid })
   const [dialog, setDialog] = useState<'variant' | 'conclude' | null>(null)
   const [showIdeas, setShowIdeas] = useState(false)
   const ideas = useQuery({ queryKey: ['experiment', id, 'suggestions'], queryFn: () => experiments.suggestions(id), enabled: showIdeas })
@@ -267,6 +268,7 @@ export function ExperimentPage() {
     onSuccess: () => { invalidate(); navigate('/lab/experiments') },
     onError: (e) => notify(errorMessage(e), 'error'),
   })
+  if (!valid) return <EmptyState title="This experiment does not exist" action={<ButtonLink to="/lab/experiments">All experiments</ButtonLink>} />
   if (exp.isPending) return <LoadingRows rows={6} label="Loading experiment" />
   if (exp.isError) return <ErrorState error={exp.error} onRetry={() => void exp.refetch()} />
   const e = exp.data

@@ -128,7 +128,7 @@ export function StartBrewPage() {
   function submit(event: FormEvent) {
     event.preventDefault()
     const e: Errors = versionId ? {} : validateParams(manual.d)
-    if (!chosenBag) e.bag = 'Choose the bag you are brewing from.'
+    if (!chosenBag) e.bag = bagList.data?.items.length === 0 ? 'Register a bag for this coffee before preparing a brew.' : 'Choose the bag you are brewing from.'
     if ((objective === 'tasting_note' || objective === 'custom') && !objectiveText.trim()) e.objective = 'Describe the objective.'
     setErrors(e)
     if (Object.values(e).some(Boolean)) return
@@ -156,6 +156,7 @@ export function StartBrewPage() {
           {coffeeId && (bagList.isPending ? <LoadingRows rows={2} label="Loading bags" /> : bagList.isError ? <ErrorState error={bagList.error} onRetry={() => void bagList.refetch()} /> : bagList.data.items.length === 0 ? (
             <EmptyState title="No active bag for this coffee" action={<ButtonLink to={`/coffees/${coffeeId}`}>Register a bag</ButtonLink>}>
               Brews deduct from a physical bag, so register the bag first.
+              {errors.bag && <span className="field__error" role="alert"> {errors.bag}</span>}
             </EmptyState>
           ) : (
             <fieldset className="bag-pick">
@@ -614,10 +615,12 @@ function NotesEditor({ s }: { s: Session }) {
 
 export function SessionPage() {
   const id = Number(useParams().sessionId)
-  const session = useQuery({ queryKey: ['brew', id], queryFn: () => brews.get(id) })
+  const valid = Number.isInteger(id) && id > 0
+  const session = useQuery({ queryKey: ['brew', id], queryFn: () => brews.get(id), enabled: valid })
   const [dialog, setDialog] = useState<'dose' | 'void' | null>(null)
   // Shown only from the server's confirmed completion response, never optimistically.
   const [confirmed, setConfirmed] = useState<SessionResult | null>(null)
+  if (!valid) return <EmptyState title="This brew does not exist" action={<ButtonLink to="/lab/brews">Brew history</ButtonLink>} />
   if (session.isPending) return <LoadingRows rows={6} label="Loading brew" />
   if (session.isError) return <ErrorState error={session.error} onRetry={() => void session.refetch()} />
   const s = session.data

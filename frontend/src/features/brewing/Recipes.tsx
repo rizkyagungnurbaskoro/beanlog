@@ -136,8 +136,9 @@ export interface RecipePrefill {
 export function RecipeFormPage() {
   const { recipeId } = useParams()
   const editingId = recipeId ? Number(recipeId) : null
-  const existing = useQuery({ queryKey: ['recipe', editingId], queryFn: () => recipes.get(editingId!), enabled: editingId !== null })
+  const existing = useQuery({ queryKey: ['recipe', editingId], queryFn: () => recipes.get(editingId!), enabled: editingId !== null && Number.isInteger(editingId) && editingId > 0 })
   if (editingId !== null) {
+    if (!(Number.isInteger(editingId) && editingId > 0)) return <EmptyState title="This recipe does not exist" action={<ButtonLink to="/lab/recipes">All recipes</ButtonLink>} />
     if (existing.isPending) return <LoadingRows rows={6} label="Loading recipe" />
     if (existing.isError) return <ErrorState error={existing.error} onRetry={() => void existing.refetch()} />
     return <RecipeForm key={existing.data.id} recipe={existing.data} />
@@ -306,8 +307,9 @@ export function RecipeDetailPage() {
   const navigate = useNavigate()
   const { notify } = useToast()
   const invalidate = useInvalidateBrewing()
-  const recipe = useQuery({ queryKey: ['recipe', id], queryFn: () => recipes.get(id) })
-  const versions = useQuery({ queryKey: ['versions', id], queryFn: () => recipes.versions(id) })
+  const valid = Number.isInteger(id) && id > 0
+  const recipe = useQuery({ queryKey: ['recipe', id], queryFn: () => recipes.get(id), enabled: valid })
+  const versions = useQuery({ queryKey: ['versions', id], queryFn: () => recipes.versions(id), enabled: valid })
   const [dialog, setDialog] = useState<'duplicate' | 'prefer' | null>(null)
   const [selected, setSelected] = useState<number[]>([])
   const archive = useMutation({
@@ -321,6 +323,7 @@ export function RecipeDetailPage() {
     onError: (e) => notify(errorMessage(e), 'error'),
   })
 
+  if (!valid) return <EmptyState title="This recipe does not exist" action={<ButtonLink to="/lab/recipes">All recipes</ButtonLink>} />
   if (recipe.isPending) return <LoadingRows rows={6} label="Loading recipe" />
   if (recipe.isError) return <ErrorState error={recipe.error} onRetry={() => void recipe.refetch()} />
   const r = recipe.data
