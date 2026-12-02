@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState, type ReactNode } from 'react'
+import { Suspense, lazy, useState, type ReactNode } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 import { ApiError, errorMessage } from '../../api/client'
 import { bags, coffees } from '../../api/endpoints'
@@ -19,6 +19,9 @@ import { RegisterBagDialog } from '../inventory/BagDialogs'
 import { PhotoManager } from '../photos/PhotoManager'
 import { FavoriteButton } from './CoffeeCard'
 import './library.css'
+
+// The Sensory Journal code loads with the first coffee page that shows it.
+const CoffeeSensorySection = lazy(() => import('../sensory/CoffeeSensory').then((m) => ({ default: m.CoffeeSensorySection })))
 
 function Item({ label, children }: { label: string; children: ReactNode }) {
   const empty = children === null || children === undefined || children === ''
@@ -279,6 +282,9 @@ export function CoffeeDetailPage() {
           {bagList.isError ? <ErrorState error={bagList.error} onRetry={() => void bagList.refetch()} title="Could not load bags" /> : <Inventory coffee={c} allBags={allBags} />}
 
           <CoffeeBrewingSection coffee={c} />
+          <Suspense fallback={<LoadingRows rows={2} label="Loading tastings" />}>
+            <CoffeeSensorySection coffee={c} />
+          </Suspense>
 
           <section className="record-block" aria-labelledby="photos-h">
             <div className="record-block__head"><h2 id="photos-h">Photos</h2><span className="muted num">{c.photo_count} of 10</span></div>

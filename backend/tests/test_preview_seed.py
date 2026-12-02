@@ -93,6 +93,15 @@ def test_seed_once_then_reset(tmp_path, monkeypatch):
             assert [e["id"] for e in owned] == [b["consumption_event_id"]] and owned[0]["delta_mg"] == -b["dose_mg"]
         overview = api.get("/api/v1/brewing/overview").json()
         assert len(overview["preferred"]) == 1 and len(overview["active_experiments"]) == 1
+        # Sensory demo: brew reviews appear in the journal once, read in place.
+        summary = api.get("/api/v1/journal/summary").json()
+        assert summary["brew_reviews"] == 5 and summary["tastings"] == 6 + 5 and summary["unidentified"] >= 2
+        assert api.get("/api/v1/cupping").json()["total"] == 2 and api.get("/api/v1/visits").json()["total"] == 2
+        blind = next(c for c in api.get("/api/v1/cupping").json()["items"] if c["blind"])
+        assert all(t["identity_hidden"] and t["coffee"] is None for t in api.get(f"/api/v1/cupping/{blind['id']}").json()["samples"])
+        visit = api.get("/api/v1/visits", params={"q": "Harbor"}).json()["items"][0]
+        photos = api.get(f"/api/v1/visits/{visit['id']}").json()["photos"]
+        assert len(photos) == 2 and all(p["caption"].startswith("Synthetic demo artwork") for p in photos)
     reset_db_state()
     assert "beanlog.db" in preview.reset()
     assert not (target / "beanlog.db").exists() and not (target / "photos").exists()
@@ -156,3 +165,33 @@ def test_seed_adds_brewing_demo_to_an_older_preview(tmp_path, monkeypatch):
     with TestClient(app) as api:
         assert api.get("/api/v1/coffees", params={"status": "all", "limit": 200}).json()["total"] == before
         assert api.get("/api/v1/brews", params={"limit": 100}).json()["total"] == 5
+
+
+def test_seed_adds_sensory_demo_to_a_phase4_preview(tmp_path, monkeypatch):
+    """A preview seeded before Phase 5 gets only the sensory demo: nothing reset, no brew copied."""
+    target = tmp_path / "preview"
+    target.mkdir()
+    _point_at(monkeypatch, target)
+    preview.init()
+    _migrate()
+    real = preview._seed_sensory
+    monkeypatch.setattr(preview, "_seed_sensory", lambda api, data_dir: "skipped")
+    preview.seed()
+    marker = (target / preview.MARKER).read_text()
+    assert "brewing-seed-complete" in marker and "sensory-seed-complete" not in marker
+    reset_db_state()
+    monkeypatch.setattr(preview, "_seed_sensory", real)
+    from fastapi.testclient import TestClient
+    from app.main import app
+
+    with TestClient(app) as api:
+        brews_before = api.get("/api/v1/brews", params={"status": "all", "limit": 100}).json()["total"]
+        stock_before = api.get("/api/v1/inventory/summary").json()
+    reset_db_state()
+    assert "Sensory demo" in preview.seed()
+    reset_db_state()
+    assert "nothing was added" in preview.seed()
+    with TestClient(app) as api:
+        assert api.get("/api/v1/brews", params={"status": "all", "limit": 100}).json()["total"] == brews_before
+        assert api.get("/api/v1/inventory/summary").json() == stock_before  # tastings never touch stock
+        assert api.get("/api/v1/journal", params={"origin": "brew"}).json()["total"] == 5

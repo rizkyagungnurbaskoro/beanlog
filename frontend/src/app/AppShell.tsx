@@ -5,12 +5,14 @@ import { Icon } from '../components/Layout'
 import './shell.css'
 
 const NAV = [
-  { to: '/', label: 'Overview', icon: 'overview', end: true },
-  { to: '/library', label: 'Library', icon: 'library', end: false },
-  { to: '/inventory', label: 'Inventory', icon: 'inventory', end: false },
-  { to: '/lab', label: 'Brewing Lab', icon: 'lab', end: false },
-  { to: '/roasters', label: 'Roasters', icon: 'roasters', end: false },
-  { to: '/wishlist', label: 'Wishlist', icon: 'wishlist', end: false },
+  { to: '/', label: 'Overview', short: 'Home', icon: 'overview', end: true },
+  { to: '/library', label: 'Library', short: 'Library', icon: 'library', end: false },
+  { to: '/inventory', label: 'Inventory', short: 'Stock', icon: 'inventory', end: false },
+  { to: '/lab', label: 'Brewing Lab', short: 'Lab', icon: 'lab', end: false },
+  { to: '/journal', label: 'Sensory Journal', short: 'Journal', icon: 'journal', end: false },
+  { to: '/explore', label: 'Exploration', short: 'Explore', icon: 'explore', end: false },
+  { to: '/roasters', label: 'Roasters', short: 'Roasters', icon: 'roasters', end: false },
+  { to: '/wishlist', label: 'Wishlist', short: 'Wishlist', icon: 'wishlist', end: false },
 ] as const
 
 const PREVIEW = import.meta.env.VITE_BEANLOG_PREVIEW === '1'
@@ -100,7 +102,8 @@ export function AppShell() {
         {NAV.map((item) => (
           <NavLink key={item.to} to={item.to} end={item.end} className="tabbar__link">
             <Icon name={item.icon} size={20} />
-            <span>{item.label}</span>
+            <span aria-hidden="true">{item.short}</span>
+            <span className="visually-hidden">{item.label}</span>
           </NavLink>
         ))}
       </nav>
