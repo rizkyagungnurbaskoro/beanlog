@@ -19,6 +19,7 @@ import { RegisterBagDialog } from '../inventory/BagDialogs'
 import { PhotoManager } from '../photos/PhotoManager'
 import { FavoriteButton } from './CoffeeCard'
 import './library.css'
+import { CoffeeIntelCard } from '../intelligence/Contextual'
 
 // The Sensory Journal code loads with the first coffee page that shows it.
 const CoffeeSensorySection = lazy(() => import('../sensory/CoffeeSensory').then((m) => ({ default: m.CoffeeSensorySection })))
@@ -234,6 +235,7 @@ export function CoffeeDetailPage() {
         </aside>
 
         <div className="record-main">
+          <CoffeeIntelCard coffeeId={c.id} />
           {c.is_wishlisted && (
             <div className="form-banner form-banner--info">
               <strong>On your wishlist</strong> since {formatDateTime(c.wishlisted_at)}.

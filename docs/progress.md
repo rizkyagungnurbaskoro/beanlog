@@ -1,7 +1,7 @@
 # Progress
 
-**Mission:** Autonomous Phase 4 Brewing Lab delivery (owner brief; resumed 2026-12-02 after a crash, from checkpoint `main@40ee0a3`). Local commits and `--no-ff` merges are authorized; never push. Do not begin Phase 5.
-**Current milestone:** Phase 4 Brewing Lab delivered to `main`; isolated preview on 127.0.0.1:5174 / 8001 for owner review.
+**Mission:** Autonomous Phase 6 Coffee Intelligence (owner brief 2026-12-02, from `main@20b44e2`). Local commits and `--no-ff` merges are authorized; never push. Do not begin Phase 7 or Atlas deployment.
+**Current milestone:** Phase 6 delivered and merged to `main`; isolated preview on 127.0.0.1:5174 / 8001 for owner review.
 
 ## Completed (Phase 4)
 - Phase 3 acceptance (15/15 journeys, real browser) — one material defect fixed: more than one primary action per screen (`e646ecf`, merged `3ec2eb9`).
@@ -24,16 +24,16 @@
 - Timer is client-side and not persisted across reloads (optional by design). Idempotency keys live in memory per operation; a reload before retrying relies on the server's business uniqueness (second completion → 409).
 - Recommendations cannot account for water chemistry or grinder calibration across grinders; brew comparison flags differences only, not causes.
 
-## Phase 5 checkpoint (in progress, 2026-12-02)
-- Owner authorized Phase 5 (Sensory Journal and Exploration). Branches: `fix/brewing-ledger-guard` (83a2a47 ledger guard, 0bdb295 acceptance fixes) → `feat/sensory-journal` (5450401 backend). Not yet merged.
-- 5A acceptance (agent, frozen worktree at ca892f1): 23/23 scripted journeys pass; exploratory: no material defects; 3 minor fixed in 0bdb295.
-- 5.1 ledger guard: migration d5c1e8f3a274 (single-use `brew_correction_grant` + triggers).
-- Backend: `app/sensory/` (models, migration f8a3c6e2d915, service, journal read model, router), shared `app/photos/upload.py`. 1066 backend tests pass.
-- d4d1ea8 frontend + idempotent sensory preview seed; latest commit: review fixes (opus review: no blind leaks; 2 must-fix + 6 should-fix all fixed). 1076 backend tests, 26 vitest, tsc/lint/build pass.
-- E2E: `docs/qa/sensory-acceptance.mjs` 27/27 (plus keyboard/error, console and network checks); Phase 4 script still 23/23. Failures along the way were script timing, not product defects; one layout tweak (cupping table numbers).
-- §36 (2026-12-02): 1076 pytest, pip check clean, compileall, alembic up→down(d5c1e8f3a274)→base→head + `alembic check` clean, FK/integrity checks clean (scratch + seeded acceptance DB), all required triggers/indexes present, tsc/lint/26 vitest/build pass, git audit: one identity, 0 trailers, no remote.
-- Docs: ADR-8 in architecture.md, backup procedure + personal-DB migration note in development.md, roadmap row.
-- Remaining: merge both branches into main (--no-ff, keep branches), migrate + top-up seed of the preview via scripts/preview.sh, restart on 5174/8001, §39 report.
+## Phase 6 (delivered 2026-12-02)
+- Branch `feat/coffee-intelligence`: backend `app/intelligence/` (read-only, no migration; head stays `f8a3c6e2d915`), frontend Intelligence destination (7 subviews) + contextual strips, ADR-9, `docs/atlas-readiness.md`, `docs/qa/intelligence-acceptance.mjs`.
+- Verified: pytest 1095 (19 new known-result tests), pip check, compileall, alembic up/down/up + `alembic check`, FK/integrity clean, 40 triggers, lint, tsc, vitest 33, build. Browser: Intelligence 31/31 (desktop+mobile, light+dark, filters, evidence links, update-after-mutation, error/empty states, blind protection); Phase 4 script 23/23 and Phase 5 script 27/27 re-run unchanged (6A: no regression defects).
+- Defects found during acceptance and fixed: SQLite booleans read as ints (`would_repeat`/`would_return` undercounted), figure tile order, table row-header casing, chart table captions.
+
+## Known limitations (Phase 6)
+- Analytics are computed per request from all records (fine for a personal collection; no caching). Range filters apply to Overview, Taste DNA, Brewing, Spending, Inventory trends and Exploration; Recommendations and stock status describe the present.
+- Free-text attributes (country, process, variety, roast level) group by case/space-insensitive text, not a controlled vocabulary: "Washed" and "Fully washed" are different groups.
+- Depletion estimates need 3+ consumption events over 14+ days; recommendations cannot weigh water, grinder calibration or mood.
+- Personal database remains at an older revision; upgrading it is an owner task (docs/development.md).
 
 ## Next step
-Merge, preview launch and final report (see checkpoint). Personal DB migration is an owner task (docs/development.md). Do not begin Phase 6.
+Owner review of Phase 6 and the preview. Then Phase 7 (platform / private Atlas alpha) per `docs/atlas-readiness.md`; do not begin without owner go-ahead.

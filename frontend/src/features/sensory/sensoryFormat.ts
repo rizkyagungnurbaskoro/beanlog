@@ -58,7 +58,7 @@ export function contextOptions(includeCupping = false): Context[] {
 export type Assessment = Record<IntensityKey | 'balance' | 'enjoyment', number | null>
 
 export function invalidateSensory(qc: QueryClient) {
-  for (const key of ['journal', 'journal-summary', 'tasting', 'cupping', 'cuppings', 'visit', 'visits', 'coffee-sensory', 'descriptors', 'compare']) {
+  for (const key of ['journal', 'journal-summary', 'tasting', 'cupping', 'cuppings', 'visit', 'visits', 'coffee-sensory', 'descriptors', 'compare', 'intel']) {
     void qc.invalidateQueries({ queryKey: [key] })
   }
 }

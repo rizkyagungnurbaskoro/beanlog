@@ -11,6 +11,7 @@ const NAV = [
   { to: '/lab', label: 'Brewing Lab', short: 'Lab', icon: 'lab', end: false },
   { to: '/journal', label: 'Sensory Journal', short: 'Journal', icon: 'journal', end: false },
   { to: '/explore', label: 'Exploration', short: 'Explore', icon: 'explore', end: false },
+  { to: '/intelligence', label: 'Intelligence', short: 'Insights', icon: 'intel', end: false },
   { to: '/roasters', label: 'Roasters', short: 'Roasters', icon: 'roasters', end: false },
   { to: '/wishlist', label: 'Wishlist', short: 'Wishlist', icon: 'wishlist', end: false },
 ] as const

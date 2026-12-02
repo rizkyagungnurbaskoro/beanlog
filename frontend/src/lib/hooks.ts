@@ -5,13 +5,13 @@ import { KEY_MISMATCH, OperationKey } from './idempotency'
 
 /** Everything a stock change can affect. */
 export function invalidateInventory(qc: QueryClient) {
-  for (const key of ['bags', 'bag', 'events', 'coffees', 'coffee', 'summary']) {
+  for (const key of ['bags', 'bag', 'events', 'coffees', 'coffee', 'summary', 'intel']) {
     void qc.invalidateQueries({ queryKey: [key] })
   }
 }
 
 export function invalidateCatalog(qc: QueryClient) {
-  for (const key of ['coffees', 'coffee', 'roasters', 'roaster', 'summary', 'bags', 'bag']) {
+  for (const key of ['coffees', 'coffee', 'roasters', 'roaster', 'summary', 'bags', 'bag', 'intel']) {
     void qc.invalidateQueries({ queryKey: [key] })
   }
 }

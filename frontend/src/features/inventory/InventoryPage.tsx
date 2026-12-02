@@ -9,6 +9,7 @@ import { EmptyState, ErrorState, LoadingRows } from '../../components/States'
 import { formatGrams } from '../../lib/format'
 import { LedgerDialog } from './BagDialogs'
 import { BagRow } from './BagRow'
+import { StockStrip } from '../intelligence/Contextual'
 
 const PAGE = 30
 const TABS: { value: BagStatusFilter; label: string }[] = [
@@ -64,6 +65,7 @@ export function InventoryPage() {
           'Physical bags you bought, and what is left in each.'
         )}
       </PageHeader>
+      <StockStrip />
 
       <div className="filters__meta" style={{ marginBottom: 20 }}>
         <div className="segmented" role="group" aria-label="Bag status">
