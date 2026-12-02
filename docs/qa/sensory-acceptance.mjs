@@ -176,12 +176,12 @@ await step('11-12-assess-sample-with-stages', async () => {
   await card.getByLabel(/^Measured temperature/).fill('70')
   await addNote(card.locator('fieldset.sx-stage-edit'), 'tomato')
   await shot('cupping_assess')
-  await card.getByRole('button', { name: /Save sample A/ }).click(); await settle()
+  await card.getByRole('button', { name: /Save sample A/ }).click(); await page.getByText('Sample A saved').waitFor(); await settle()
   const a = (await j(`/cupping/${sessionId}`)).samples[0]
   // second sample, quickly
   const card2 = page.locator('article.cup-sample').nth(1)
   await card2.getByRole('button', { name: 'Assess' }).click(); await scale(card2, 'Enjoyment', 8, 1); await card2.getByLabel(/Worth exploring/).check()
-  await card2.getByRole('button', { name: /Save sample B/ }).click(); await settle()
+  await card2.getByRole('button', { name: /Save sample B/ }).click(); await page.getByText('Sample B saved').waitFor(); await settle()
   return { ok: a.acidity === 5 && a.enjoyment === 7 && a.stages[0]?.label === 'hot' && a.stages[0]?.temperature_c === 70 && a.stages[0]?.observed_notes[0] === 'tomato', msg: JSON.stringify(a.stages) }
 })
 
@@ -194,6 +194,7 @@ await step('13-compare-samples', async () => {
 await step('14-reveal-keeps-assessments', async () => {
   await page.getByRole('button', { name: 'Reveal samples' }).click()
   await dlg().getByRole('button', { name: 'Reveal' }).click()
+  await page.getByRole('button', { name: 'Samples', exact: true }).click()
   await page.locator('article.cup-sample h3', { hasText: 'Nyeri Karindundu AA' }).waitFor(); await shot('cupping_revealed')
   const t = await main(); const s = await j(`/cupping/${sessionId}`)
   return { ok: t.includes('Nyeri Karindundu AA') && s.samples[0].coffee?.id === nyeri.id && s.samples[0].enjoyment === 7 && s.samples[0].acidity === 5, msg: 'identities visible, scores unchanged' }
@@ -235,7 +236,8 @@ await step('18-visit-linked-tasting', async () => {
   await page.getByRole('link', { name: 'Add a tasting' }).click(); await page.waitForURL(/journal\/new\?visit=/); await settle()
   await page.getByLabel(/^Coffee from your catalogue/).selectOption(String(rwanda.id))
   await scale(page, 'Enjoyment', 7, 1); await addNote(page, 'red apple')
-  await page.getByLabel(/I bought a bag/).check()
+  const bought = page.getByLabel(/I bought a bag/); await bought.click(); await page.waitForTimeout(200)
+  if (!(await bought.isChecked())) { await shot('visit_tasting_checkbox'); throw new Error('purchased checkbox did not stay checked') }
   await page.getByRole('button', { name: 'Add to journal' }).click(); await page.waitForURL(/\/journal\/tastings\/\d+$/); await settle()
   visitTastingId = idFrom(/tastings\/(\d+)/)
   const t = await j(`/tastings/${visitTastingId}`)
@@ -246,7 +248,7 @@ await step('19-same-assessment-once-in-journal', async () => {
   const all = (await j('/journal?limit=100&include_archived=true')).items.filter((e) => e.source === 'tasting' && e.id === visitTastingId)
   await go(`/explore/${visitId}`); const v = await main()
   await go('/journal?origin=visit'); const t = await main()
-  return { ok: all.length === 1 && all[0].origin === 'visit' && /Nyamasheke Red Bourbon/.test(v) && /Brought home/.test(v) && /Visit tasting/.test(t), msg: 'one journal row, shown on the visit' }
+  return { ok: all.length === 1 && all[0].origin === 'visit' && /Nyamasheke Red Bourbon/.test(v) && /Brought home/i.test(v) && /Visit tasting/.test(t), msg: 'one journal row, shown on the visit' }
 })
 
 await step('20-compare-coffees', async () => {
@@ -257,16 +259,24 @@ await step('20-compare-coffees', async () => {
 })
 
 await step('22-filter-journal', async () => {
+  // Wait until the page shows the same total the API returns for the URL's filters.
+  const shown = async (query) => {
+    const total = (await j(`/journal?${query}&limit=1`)).total
+    await page.getByText(new RegExp(`^${total} entr(y|ies)$`)).waitFor()
+    return total
+  }
   await go('/journal')
-  await page.getByLabel(/^Context/).selectOption('cafe'); await settle()
-  const cafe = await page.locator('.sx-entry').count(); const ctxOk = (await j('/journal?context=cafe&limit=100')).items.every((e) => e.context === 'cafe')
-  await page.getByLabel(/^Coffee/).first().selectOption(String(sidama.id)); await settle()
-  const one = await page.locator('.sx-entry').count()
+  await page.getByLabel(/^Context/).selectOption('cafe'); await page.waitForURL(/context=cafe/)
+  const cafe = await shown('context=cafe')
+  const ctxOk = (await j('/journal?context=cafe&limit=100')).items.every((e) => e.context === 'cafe')
+  await page.getByLabel(/^Coffee/).first().selectOption(String(sidama.id)); await page.waitForURL(new RegExp(`coffee=${sidama.id}`))
+  const one = await shown(`context=cafe&coffee_id=${sidama.id}`)
   const today = new Date().toISOString().slice(0, 10)
-  await go(`/journal?from=2000-01-01&to=2000-12-31`); const none = await main()
+  await go('/journal?from=2000-01-01&to=2000-12-31'); await page.getByText('Nothing matches these filters').waitFor()
   await go(`/journal?from=${today}&to=${today}&coffee=${sidama.id}`)
+  const dated = await shown(`date_from=${today}&date_to=${today}&coffee_id=${sidama.id}`)
   await shot('journal_filtered')
-  return { ok: cafe >= 2 && ctxOk && one === 1 && /Nothing matches/.test(none) && page.url().includes(`coffee=${sidama.id}`), msg: `cafe=${cafe} cafe+sidama=${one}` }
+  return { ok: cafe >= 2 && ctxOk && one === 1 && dated === 1, msg: `cafe=${cafe} cafe+sidama=${one} today+sidama=${dated}` }
 })
 
 await step('23-no-inventory-deduction', async () => {
@@ -314,13 +324,15 @@ await step('27-library-and-lab-intact', async () => {
 
 await step('extra-keyboard-and-errors', async () => {
   await go('/journal/new')
-  await page.getByLabel(/^Date/).focus(); await page.keyboard.press('Tab'); const f1 = await page.evaluate(() => document.activeElement?.tagName)
+  await page.getByLabel(/^Context/).focus(); await page.keyboard.press('Tab')
+  const f1 = await page.evaluate(() => document.activeElement?.closest('.field')?.querySelector('label')?.textContent ?? '')
+  const ring = await page.evaluate(() => getComputedStyle(document.activeElement).outlineStyle !== 'none' || getComputedStyle(document.activeElement).boxShadow !== 'none')
   const radio = page.getByRole('radiogroup', { name: 'Aroma', exact: true }).getByRole('radio').first()
   await radio.focus(); await page.keyboard.press('ArrowRight'); const checked = await page.getByRole('radiogroup', { name: 'Aroma', exact: true }).getByRole('radio').nth(1).isChecked()
   await go('/journal/tastings/abc'); const a = await main()
   await go('/journal/cupping/999999'); const b = await main()
   await go('/explore/999999'); const c = await main()
-  return { ok: f1 === 'SELECT' && checked && /does not exist/.test(a) && /Not found/.test(b) && /Not found/.test(c), msg: `tab->${f1} arrow-select=${checked}` }
+  return { ok: /How it was prepared/.test(f1) && ring && checked && /does not exist/.test(a) && /Not found/.test(b) && /Not found/.test(c), msg: `tab->${f1} arrow-select=${checked}` }
 }, false)
 
 // GET ... ERR_ABORTED = a read cancelled because the script navigated on; not an application failure.

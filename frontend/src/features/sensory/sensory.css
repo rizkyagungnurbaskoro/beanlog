@@ -174,7 +174,7 @@
 .cup-table { width: 100%; border-collapse: collapse; font-size: var(--text-sm); }
 .cup-table th, .cup-table td { padding: 6px 10px; border-bottom: 1px solid var(--color-border); text-align: left; vertical-align: top; }
 .cup-table thead th { font-weight: 600; }
-.cup-table td.num, .cup-table th.num { text-align: right; }
+.cup-table td.num { text-align: left; font-variant-numeric: tabular-nums; }
 .cup-table .is-missing { color: var(--color-text-muted); font-style: italic; }
 .cup-blind { display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: center; justify-content: space-between; }
 
