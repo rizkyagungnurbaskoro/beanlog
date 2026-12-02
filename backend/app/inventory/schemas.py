@@ -196,6 +196,7 @@ class EventRead(ReadModel):
     occurred_at: datetime
     created_at: datetime
     effective_delta_mg: Optional[int] = None
+    brew_session_id: Optional[int] = None  # set on a brew's consumption and its corrections
 
 
 class BagWriteResult(BaseModel):

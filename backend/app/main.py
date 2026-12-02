@@ -3,6 +3,7 @@ from typing import Callable, Union
 from fastapi import Depends, FastAPI
 from fastapi.responses import JSONResponse
 
+from app.brewing.router import router as brewing_router
 from app.core.config import APP_NAME, APP_VERSION
 from app.core.errors import register_exception_handlers
 from app.db.session import check_database
@@ -15,6 +16,7 @@ register_exception_handlers(app)
 app.include_router(library_router)
 app.include_router(inventory_router)
 app.include_router(photos_router)
+app.include_router(brewing_router)
 
 
 def get_readiness_check() -> Callable[[], bool]:

@@ -321,7 +321,7 @@ def test_photo_migration_lifecycle(isolated_db):
         finally:
             con.close()
 
-    command.upgrade(cfg, "head")
+    command.upgrade(cfg, "e3a9d7c41f58")  # the photos revision (later revisions add their own triggers)
     assert set(REQUIRED_TRIGGERS) <= schema("trigger") and set(REQUIRED_INDEXES) <= schema("index")
     inventory_triggers = schema("trigger") - set(REQUIRED_TRIGGERS)
     command.downgrade(cfg, "c7e25b94d1a3")
