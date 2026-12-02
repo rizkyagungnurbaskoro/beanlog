@@ -12,7 +12,7 @@
 | 3G | Integration, browser verification, preview data, local launch | Done (merged to main, `5cfdf13`) |
 | 4 | Brewing Lab: equipment, versioned recipes, brew sessions with exactly-once inventory deduction, reviews, experiments, recommendations, comparisons | Done (merged to main) |
 | 5 | Sensory Journal (brew reviews + independent tastings), cupping sessions with blind mode, exploration visits with photos, coffee comparison and descriptive summaries | Done (merged to main) |
-| 5+ | Personal insights from real data | Planned |
-| 6 | Platform: Docker, persistent volume, CI, Atlas v0.2.1 deployment | Planned |
+| 6 | Coffee Intelligence: overview, Taste DNA, recommendations, brewing, spending, inventory and exploration intelligence (ADR-9) | Done (merged to main) |
+| 7 | Platform: Docker, persistent volume, CI, private Atlas alpha (see `docs/atlas-readiness.md`); public auth/tenancy later | Planned |
 
 Order of phases 3–6 is **Proposed**; owner may re-prioritise.

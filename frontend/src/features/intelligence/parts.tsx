@@ -203,7 +203,8 @@ export function TrendChart({ title, series, unit, domain }: { title: string; ser
       <details className="ix-chart__table">
         <summary>Show the data as a table</summary>
         <div className="table-scroll">
-          <table className="table">
+          <table className="table ix-table">
+            <caption className="visually-hidden">{title}, as a table</caption>
             <thead><tr><th scope="col">Month</th>{series.map((s) => <th key={s.name} scope="col">{s.name} ({unit})</th>)}</tr></thead>
             <tbody>
               {xs.map((x) => (

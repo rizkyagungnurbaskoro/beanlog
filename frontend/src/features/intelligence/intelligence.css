@@ -11,11 +11,11 @@
 .ix-foot { margin: var(--space-4) 0 0; max-width: 70ch; }
 
 .ix-figures { display: grid; grid-template-columns: repeat(auto-fit, minmax(10.5rem, 1fr)); margin: 0 0 var(--space-7); border-top: 1px solid var(--color-text); border-bottom: 1px solid var(--color-border); }
-.ix-figure { display: flex; flex-direction: column-reverse; justify-content: flex-end; gap: 2px; padding: var(--space-4) var(--space-4) var(--space-4) 0; margin: 0; }
+.ix-figure { display: flex; flex-direction: column; gap: 2px; padding: var(--space-4) var(--space-4) var(--space-4) 0; margin: 0; }
 .ix-figure + .ix-figure { padding-left: var(--space-4); border-left: 1px solid var(--color-border); }
-.ix-figure__value { margin: 0; font-size: var(--text-2xl); font-weight: 600; letter-spacing: -0.03em; line-height: 1.05; }
-.ix-figure__label { font-size: var(--text-sm); color: var(--color-text-muted); }
-.ix-figure__hint { margin: 0; font-size: var(--text-xs); color: var(--color-text-muted); }
+.ix-figure__value { order: 1; margin: 0; font-size: var(--text-2xl); font-weight: 600; letter-spacing: -0.03em; line-height: 1.05; }
+.ix-figure__label { order: 2; font-size: var(--text-sm); color: var(--color-text-muted); }
+.ix-figure__hint { order: 3; margin: 0; font-size: var(--text-xs); color: var(--color-text-muted); }
 @media (max-width: 560px) { .ix-figure { padding-left: 0 !important; border-left: 0 !important; border-bottom: 1px solid var(--color-border); } .ix-figure__value { font-size: var(--text-xl); } }
 
 .ix-section { margin: 0 0 var(--space-8); }
@@ -65,7 +65,9 @@
 .ix-legend { display: flex; flex-wrap: wrap; gap: var(--space-4); margin: var(--space-1) 0; font-size: var(--text-xs); color: var(--color-text-muted); }
 .ix-chart__table summary, .ix-method summary { cursor: pointer; font-size: var(--text-sm); color: var(--color-accent); margin: var(--space-2) 0; }
 .ix-method { margin-top: var(--space-6); font-size: var(--text-sm); max-width: 70ch; }
-.ix-table th[scope='row'] { font-weight: 500; text-align: left; }
+.ix-table th[scope='row'] { font-size: var(--text-sm); font-weight: 500; text-transform: none; letter-spacing: 0; color: var(--color-text); padding: var(--space-3); border-bottom: 1px solid var(--color-border); vertical-align: top; text-align: left; }
+.ix-table .num { text-align: right; white-space: nowrap; }
+.ix-table td .ix-sample { display: block; }
 
 /* contextual strips inside other pages */
 .ix-context { margin: 0 0 var(--space-6); padding: var(--space-4) var(--space-5); border: 1px solid var(--color-border); border-left: 3px solid var(--color-accent); background: var(--color-surface); display: grid; gap: var(--space-2); }
