@@ -480,6 +480,8 @@ def test_experiment_workflow_variants_sessions_and_conclusion(api):
     assert r.status_code == 422
     r = api.post(f"{X}/{exp['id']}/conclude", json={"conclusion": "Finer was sweeter", "preferred_version_id": variant["version"]["id"]})
     assert r.json()["status"] == "concluded"
+    pref = api.get(f"/api/v1/coffees/{coffee['id']}/brewing").json()["preferred"]
+    assert pref["recipe_version_id"] == variant["version"]["id"]  # the winning arm, pinned
     assert post(api, S, {"bag_id": bag["id"], "experiment_id": exp["id"], "recipe_version_id": variant["version"]["id"]}).json()["code"] == "experiment_concluded"
     assert api.delete(f"{X}/{exp['id']}").json()["code"] == "experiment_has_brews"
     assert api.post(f"{X}/{exp['id']}/reopen").json()["status"] == "active"
