@@ -20,10 +20,11 @@ from datetime import datetime
 from typing import Any, Optional
 
 from fastapi.responses import Response
-from sqlalchemy import exists, func, or_, select
+from sqlalchemy import exists, func, insert, or_, select
 from sqlalchemy.orm import Session
 
 from app.brewing.models import (
+    BrewCorrectionGrant,
     BrewExperiment,
     BrewReview,
     BrewSession,
@@ -439,6 +440,11 @@ def complete_session(db: Session, key: str, session_id: int, data: SessionComple
     )  # fmt: skip
 
 
+def _grant(db: Session, s: BrewSession) -> None:
+    """Allow exactly one correction of this brew's consumption event (database-enforced)."""
+    db.execute(insert(BrewCorrectionGrant).values(event_id=s.consumption_event_id))
+
+
 def _correct(db: Session, session_id: int, data: DoseCorrection) -> SessionResult:
     s = get_session(db, session_id)
     if s.status != "completed":
@@ -448,6 +454,7 @@ def _correct(db: Session, session_id: int, data: DoseCorrection) -> SessionResul
         return _result(
             db, s, [], [ResponseWarning(code="no_change", detail="The dose already has this value; nothing was recorded.")]
         )
+    _grant(db, s)
     event = ledger.record_correction(
         db, s.bag_id, s.consumption_event_id, delta, f"Brew session #{s.id}: {data.reason}"
     )
@@ -468,6 +475,7 @@ def _void(db: Session, session_id: int, data: SessionVoid) -> SessionResult:
     if s.status != "completed":
         raise _state_error(s, "voided")
     reason = f"Brew session #{s.id} voided" + (f": {data.reason}" if data.reason else "")
+    _grant(db, s)
     event = ledger.record_correction(db, s.bag_id, s.consumption_event_id, s.dose_mg, reason)
     now = clock.utcnow()
     s.status = "voided"

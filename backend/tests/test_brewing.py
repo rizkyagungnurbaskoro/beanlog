@@ -644,3 +644,33 @@ def test_coffee_with_recipes_has_specific_delete_conflict(api):
     mk_recipe(api, coffee["id"])
     r = api.delete(f"/api/v1/coffees/{coffee['id']}")
     assert r.status_code == 409 and r.json()["code"] == "coffee_has_brewing_records"
+
+
+def test_raw_correction_of_brew_owned_event_is_refused(api):
+    """ADR-7 gap closed (d5c1e8f3a274): only the brew service, holding a single-use
+    grant, can correct a brew's consumption event."""
+    _, bag = setup_bag(api)
+    s = mk_draft(api, bag["id"])
+    brew_event = complete(api, s["id"]).json()["inventory_event_ids"][0]
+    plain = consume(api, bag["id"], 1_000).json()["events"][0]["id"]
+    template = correct(api, bag["id"], plain, 500).json()["events"][0]["id"]
+    con = raw()
+    cols = [r[1] for r in con.execute("PRAGMA table_info(inventory_event)") if r[1] != "id"]
+    copy = ", ".join("?" if c == "corrects_event_id" else c for c in cols)
+    sql = f"INSERT INTO inventory_event ({', '.join(cols)}) SELECT {copy} FROM inventory_event WHERE id=?"
+    with pytest.raises(sqlite3.IntegrityError, match="brew_owned_event_correction"):
+        con.execute(sql, (brew_event, template))
+    con.execute(sql, (plain, template))  # ordinary corrections are untouched by the guard
+    con.rollback()
+    with pytest.raises(sqlite3.IntegrityError, match="brew_correction_grant_invalid"):
+        con.execute("INSERT INTO brew_correction_grant (event_id) VALUES (?)", (plain,))
+    con.close()
+    # the service path still works, leaves no grant behind, and the brew stays consistent
+    r = post(api, f"{S}/{s['id']}/correct-dose", {"dose_mg": 14_000, "reason": "misread"})
+    assert r.status_code == 200
+    r = post(api, f"{S}/{s['id']}/void", {"reason": None})
+    assert r.status_code == 200 and r.json()["session"]["deducted_mg"] == 0
+    con = raw()
+    assert con.execute("SELECT count(*) FROM brew_correction_grant").fetchone()[0] == 0
+    con.close()
+    assert api.patch(f"{S}/{s['id']}", json={"observations": "still editable"}).status_code == 200
