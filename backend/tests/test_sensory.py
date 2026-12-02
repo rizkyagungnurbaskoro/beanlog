@@ -98,9 +98,11 @@ def test_link_unidentified_tasting_later_keeps_original_labels(api):
     assert linked["coffee_label"] == "the washed one at the bar"  # as recorded, never overwritten
     assert linked["roaster"]["id"] == roaster["id"] and linked["roaster_label"] == "Northern"
     assert api.patch(f"{T}/{t['id']}", json={"coffee_id": 999}).status_code == 422
-    # The catalogue coffee is deleted: the tasting survives with its recorded names.
-    assert api.delete(f"/api/v1/coffees/{coffee['id']}").status_code == 204
-    after = api.get(f"{T}/{t['id']}").json()
+    # A coffee with tastings cannot be deleted (archive instead); the generic message hides blind samples.
+    r = api.delete(f"/api/v1/coffees/{coffee['id']}")
+    assert r.status_code == 409 and "coffee_has_tastings" in r.text and "cupping" not in r.text.lower()
+    # Unlinking keeps the recorded names.
+    after = api.patch(f"{T}/{t['id']}", json={"coffee_id": None}).json()
     assert after["coffee"] is None and after["coffee_label"] == "the washed one at the bar"
 
 
@@ -234,16 +236,18 @@ def test_cupping_lifecycle_samples_and_completion(api):
     assert api.patch(f"{T}/{b['id']}", json={"enjoyment": 6}).status_code == 200
     assert api.delete(f"{C}/{s['id']}").status_code == 409
     assert api.post(f"{C}/{s['id']}/complete", json={}).status_code == 409
-    # Preferred can change, but only to one of its own samples.
-    assert api.patch(f"{C}/{s['id']}", json={"preferred_sample_id": b["id"]}).json()["preferred_sample_id"] == b["id"]
+    # The preferred sample is chosen at completion, then fixed; in a draft it must be one of its own samples.
+    assert api.patch(f"{C}/{s['id']}", json={"preferred_sample_id": b["id"]}).status_code == 409
     other = mk_tasting(api)
-    assert api.patch(f"{C}/{s['id']}", json={"preferred_sample_id": other["id"]}).status_code == 422
+    draft = mk_cupping(api)
+    add_sample(api, draft["id"])
+    assert api.patch(f"{C}/{draft['id']}", json={"preferred_sample_id": other["id"]}).status_code == 422
     # Sample-specific fields stay on the session.
     assert api.patch(f"{T}/{a['id']}", json={"context": "home"}).status_code == 422
     assert api.patch(f"{T}/{other['id']}", json={"sample_label": "Q"}).status_code == 422
     # Cupping samples appear in the journal once each.
-    j = api.get(J, params={"origin": "cupping"}).json()
-    assert j["total"] == 2 and j["items"][0]["detail"].startswith("Sample ")
+    j = [e for e in api.get(J, params={"origin": "cupping"}).json()["items"] if e["cupping"]["id"] == s["id"]]
+    assert len(j) == 2 and j[0]["detail"].startswith("Sample ")
 
 
 def test_cupping_needs_samples_and_draft_delete_cascades(api):
@@ -443,3 +447,103 @@ def test_summary_counts_and_unidentified(api):
     assert s["countries"] == [{"label": "Kenya", "count": 1}] and s["favorite_coffees"][0]["id"] == k["id"]
     assert s["highest_rated"][0]["enjoyment"] == 9 and s["recent_enjoyed"][0]["name"] == k["name"]
     assert codes  # imported helper kept available for future error-code assertions
+
+
+# --- review regressions (Phase 5 integrity review) ---------------------------
+
+
+def test_schema_has_sensory_triggers_and_indexes(api):
+    from app.sensory.schema_checks import REQUIRED_INDEXES, REQUIRED_TRIGGERS
+
+    con = raw()
+    names = {n for (n,) in con.execute("SELECT name FROM sqlite_master WHERE type IN ('trigger','index')")}
+    con.close()
+    assert set(REQUIRED_TRIGGERS) <= names and set(REQUIRED_INDEXES) <= names
+
+
+def test_completed_session_fixes_labels_identity_time_and_preference(api):
+    coffee, other = make_coffee(api), make_coffee(api)
+    s = mk_cupping(api)
+    s = add_sample(api, s["id"], coffee_id=coffee["id"])
+    s = add_sample(api, s["id"], coffee_label="unknown lot")
+    s = add_sample(api, s["id"])
+    a, b, c = s["samples"]
+    post(api, f"{C}/{s['id']}/complete", {"preferred_sample_id": a["id"]})
+    for sid, body in ((a["id"], {"sample_label": "Z"}), (a["id"], {"coffee_id": other["id"]}),
+                      (b["id"], {"coffee_label": "renamed"})):  # fmt: skip
+        r = api.patch(f"{T}/{sid}", json=body)
+        assert r.status_code == 409 and "cupping_completed" in r.text, body
+    assert api.patch(f"{T}/{a['id']}", json={"enjoyment": 3}).status_code == 200  # observations stay editable
+    linked = api.patch(f"{T}/{c['id']}", json={"coffee_id": other["id"]})  # an unidentified sample: link once
+    assert linked.status_code == 200 and linked.json()["coffee"]["id"] == other["id"]
+    assert api.patch(f"{C}/{s['id']}", json={"held_at": "2020-01-01T00:00:00Z"}).status_code == 409
+    assert api.patch(f"{C}/{s['id']}", json={"preferred_sample_id": b["id"]}).status_code == 409
+    assert api.patch(f"{C}/{s['id']}", json={"conclusion": "A wins"}).json()["conclusion"] == "A wins"
+    con = raw()
+    for sql in (f"UPDATE tasting SET sample_label='Q' WHERE id={a['id']}", f"UPDATE tasting SET is_preferred=0 WHERE id={a['id']}",
+                f"UPDATE cupping_session SET held_at='2020-01-01 00:00:00.000000' WHERE id={s['id']}",
+                f"UPDATE cupping_session SET status='draft', completed_at=NULL WHERE id={s['id']}"):  # fmt: skip
+        with pytest.raises(sqlite3.IntegrityError, match="sensory_cupping_completed"):
+            con.execute(sql)
+    con.close()
+
+
+def test_sample_label_unique_ignoring_case_on_rename(api):
+    s = mk_cupping(api)
+    s = add_sample(api, s["id"])
+    s = add_sample(api, s["id"])
+    r = api.patch(f"{T}/{s['samples'][1]['id']}", json={"sample_label": "a"})
+    assert r.status_code == 422 and "label_taken" in r.text
+
+
+def test_revealed_session_cannot_be_hidden_again(api):
+    s = mk_cupping(api, blind=True)
+    add_sample(api, s["id"], coffee_id=make_coffee(api)["id"])
+    api.post(f"{C}/{s['id']}/reveal")
+    r = api.patch(f"{C}/{s['id']}", json={"blind": False})
+    assert r.status_code == 409 and "cupping_blind_fixed" in r.text
+    assert api.get(f"{C}/{s['id']}").json()["identity_hidden"] is False
+
+
+def test_archived_cupping_session_hides_its_samples(api):
+    s = mk_cupping(api)
+    s = add_sample(api, s["id"])
+    api.patch(f"{T}/{s['samples'][0]['id']}", json={"enjoyment": 9})
+    post(api, f"{C}/{s['id']}/complete", {})
+    api.post(f"{C}/{s['id']}/archive")
+    assert api.get(J).json()["total"] == 0
+    summary = api.get(f"{J}/summary").json()
+    assert summary["tastings"] == 0 and summary["highest_rated"] == []
+    assert api.get(J, params={"include_archived": True}).json()["items"][0]["is_archived"] is True
+
+
+def test_compare_rejects_out_of_range_ids(api):
+    r = api.get(f"{J}/compare", params={"tasting": [1, 10**23]})
+    assert r.status_code == 422
+
+
+def test_brew_reviews_searchable_by_roaster(api):
+    roaster = make_roaster(api, "Distinct Roastworks")
+    coffee = make_coffee(api, roaster_id=roaster["id"])
+    brew_with_review(api, coffee["id"], {"enjoyment": 7})
+    items = api.get(J, params={"q": "Roastworks"}).json()["items"]
+    assert [e["source"] for e in items] == ["brew"] and items[0]["roaster_label"] == "Distinct Roastworks"
+
+
+def test_visit_tasting_defaults_to_visit_day_and_kind(api):
+    v = mk_visit(api, kind="festival", visited_on="2026-03-14")
+    t = mk_tasting(api, visit_id=v["id"])
+    assert t["context"] == "event" and t["tasted_at"].startswith("2026-03-1")
+    explicit = mk_tasting(api, visit_id=v["id"], context="cafe", tasted_on="2026-03-15")
+    assert explicit["context"] == "cafe"
+
+
+def test_maintenance_tolerates_missing_visit_photo_table(api):
+    from app.photos import maintenance
+
+    con = raw()
+    con.execute("DROP TABLE visit_photo")
+    con.commit()
+    con.close()
+    orphans, missing, _ = maintenance.check(min_age_s=0)
+    assert orphans == set() and missing == set()

@@ -604,6 +604,14 @@ def delete_coffee(db: Session, coffee_id: int) -> None:
             "coffee_has_brewing_records",
             "This coffee has recipes or experiments and cannot be deleted. Archive it instead.",
         )
+    from app.sensory.models import Tasting  # local: sensory depends on library, not the reverse
+
+    if db.scalar(select(exists().where(Tasting.coffee_id == coffee_id))):
+        # Deliberately generic: it must not hint that a blind cupping sample is this coffee.
+        raise ConflictError(
+            "coffee_has_tastings",
+            "This coffee has journal tastings and cannot be deleted. Archive it instead.",
+        )
     photo_keys = storage_keys_for_coffee(db, coffee_id)
     db.delete(coffee)  # photo rows go with it (ON DELETE CASCADE)
     commit(db)

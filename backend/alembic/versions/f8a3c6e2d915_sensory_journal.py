@@ -248,6 +248,23 @@ TRIGGERS = {
         "trg_tasting_sample_session_fixed", "BEFORE UPDATE OF cupping_session_id ON tasting",
         "NEW.cupping_session_id IS NOT OLD.cupping_session_id", "sensory_sample_session_fixed",
     ),
+    # Completed: labels, identities (link once, never re-link) and the preferred sample are fixed.
+    "trg_tasting_sample_identity_fixed": _trigger(
+        "trg_tasting_sample_identity_fixed",
+        "BEFORE UPDATE OF sample_label, coffee_label, roaster_label, coffee_id, roaster_id, is_preferred ON tasting",
+        "NEW.cupping_session_id IS NOT NULL AND " + _SESSION_DONE.format(ref="NEW") + " AND ("
+        "NEW.sample_label IS NOT OLD.sample_label OR NEW.is_preferred IS NOT OLD.is_preferred"
+        " OR (OLD.coffee_label IS NOT NULL AND NEW.coffee_label IS NOT OLD.coffee_label)"
+        " OR (OLD.roaster_label IS NOT NULL AND NEW.roaster_label IS NOT OLD.roaster_label)"
+        " OR (OLD.coffee_id IS NOT NULL AND NEW.coffee_id IS NOT NULL AND NEW.coffee_id != OLD.coffee_id)"
+        " OR (OLD.roaster_id IS NOT NULL AND NEW.roaster_id IS NOT NULL AND NEW.roaster_id != OLD.roaster_id))",
+        "sensory_cupping_completed",
+    ),
+    "trg_cupping_session_completed_fixed": _trigger(
+        "trg_cupping_session_completed_fixed", "BEFORE UPDATE OF held_at, blind, status ON cupping_session",
+        "OLD.status='completed' AND (NEW.held_at IS NOT OLD.held_at OR NEW.blind IS NOT OLD.blind OR NEW.status IS NOT OLD.status)",
+        "sensory_cupping_completed",
+    ),
     "trg_cupping_session_undeletable": _trigger(
         "trg_cupping_session_undeletable", "BEFORE DELETE ON cupping_session",
         "OLD.status='completed'", "sensory_cupping_undeletable",

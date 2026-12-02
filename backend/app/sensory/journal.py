@@ -71,7 +71,7 @@ def _brew_side():
             literal("brew").label("source"), BrewSession.id.label("id"), literal("brew").label("origin"),
             BrewSession.brewed_at.label("tasted_at"), literal(1).label("time_known"), literal("brew").label("context"),
             BrewSession.coffee_id.label("coffee_id"), roaster.label("roaster_id"),
-            Coffee.name.label("coffee_label"), null().label("roaster_label"), literal(0).label("identity_hidden"),
+            Coffee.name.label("coffee_label"), Roaster.name.label("roaster_label"), literal(0).label("identity_hidden"),
             null().label("visit_id"), null().label("cupping_id"), null().label("sample_label"),
             BrewReview.aroma, BrewReview.sweetness, BrewReview.acidity, BrewReview.body, BrewReview.clarity,
             BrewReview.bitterness, BrewReview.astringency, null().label("aftertaste"), null().label("balance"),
@@ -81,6 +81,7 @@ def _brew_side():
         .select_from(BrewReview)
         .join(BrewSession, BrewSession.id == BrewReview.session_id)
         .join(Coffee, Coffee.id == BrewSession.coffee_id)
+        .outerjoin(Roaster, Roaster.id == Coffee.roaster_id)
         .where(BrewSession.status == "completed")
     )  # fmt: skip
 
@@ -99,7 +100,8 @@ def _tasting_side():
             Tasting.visit_id, Tasting.cupping_session_id.label("cupping_id"), Tasting.sample_label,
             *(getattr(Tasting, f) for f in INTENSITIES), Tasting.balance,
             Tasting.enjoyment, Tasting.observed_notes, Tasting.notes,
-            case((Tasting.archived_at.is_(None), 0), else_=1).label("is_archived"),
+            # A sample of an archived cupping session is archived with it.
+            case((and_(Tasting.archived_at.is_(None), CuppingSession.archived_at.is_(None)), 0), else_=1).label("is_archived"),
         )
         .select_from(Tasting)
         .outerjoin(CuppingSession, CuppingSession.id == Tasting.cupping_session_id)
@@ -379,11 +381,12 @@ def coffee_sensory(db: Session, coffee_id: int) -> CoffeeSensory:
         raise NotFoundError("Coffee")
     entries, _ = list_journal(db, JournalQuery(coffee_id=coffee_id, limit=500))
     non_brew = [e for e in entries if e.source == "tasting"]
+    brew_reviews = db.scalar(select(func.count()).select_from(journal_rows(JournalQuery(coffee_id=coffee_id, origin="brew")))) or 0
     visit_ids = {e.visit.id: e.visit for e in non_brew if e.visit}
     cups = {e.cupping.id: e.cupping for e in non_brew if e.cupping}
     history = sorted((e for e in entries if e.enjoyment is not None), key=lambda e: (e.tasted_at, e.id))
     return CoffeeSensory(
-        coffee_id=coffee_id, entries=non_brew[:8], brew_review_count=len(entries) - len(non_brew),
+        coffee_id=coffee_id, entries=non_brew[:8], brew_review_count=brew_reviews,
         observed_notes=_noted(entries)[:15], enjoyment_history=[_highlight(e) for e in history][-20:],
         visits=list(visit_ids.values()), cupping=list(cups.values()),
     )  # fmt: skip

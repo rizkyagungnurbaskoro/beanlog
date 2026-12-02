@@ -16,7 +16,7 @@ they are reported only and never auto-deleted.
 import argparse
 import sys
 
-from sqlalchemy import select
+from sqlalchemy import inspect, select
 
 from app.db.session import get_session_factory
 from app.photos import storage
@@ -31,7 +31,8 @@ def check(min_age_s: float = 3600) -> tuple[set[str], set[str], list]:
     stale = storage.stale_incoming(min_age_s)
     with get_session_factory()() as db:
         rows = set(db.scalars(select(CoffeePhoto.storage_key)))
-        rows |= set(db.scalars(select(VisitPhoto.storage_key)))  # shared storage (ADR-8)
+        if inspect(db.get_bind()).has_table("visit_photo"):  # absent after a downgrade past ADR-8
+            rows |= set(db.scalars(select(VisitPhoto.storage_key)))  # shared storage (ADR-8)
     return old_files - rows, rows - all_files, stale
 
 

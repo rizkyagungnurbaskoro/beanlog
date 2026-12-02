@@ -4,6 +4,8 @@ REQUIRED_TRIGGERS: tuple[str, ...] = (
     "trg_tasting_sample_insert",
     "trg_tasting_sample_delete",
     "trg_tasting_sample_session_fixed",
+    "trg_tasting_sample_identity_fixed",
+    "trg_cupping_session_completed_fixed",
     "trg_cupping_session_undeletable",
     "trg_visit_photo_limit",
     "trg_visit_photo_immutable",

@@ -209,11 +209,15 @@ def _assess(t: Tasting, values: dict[str, Any]) -> None:
 
 def create_tasting(db: Session, data: TastingCreate) -> TastingRead:
     values = data.model_dump(exclude_unset=True)
-    if data.visit_id is not None and db.get(Visit, data.visit_id) is None:
+    visit = db.get(Visit, data.visit_id) if data.visit_id is not None else None
+    if data.visit_id is not None and visit is None:
         raise _missing("visit_id", "visit")
     now = clock.utcnow()
+    # A visit tasting happened on the visit's day and, unless said otherwise, in the visit's kind of place.
+    context = data.context if "context" in data.model_fields_set or visit is None else VISIT_CONTEXT[visit.kind]
+    day = visit.visited_on if visit is not None else clock.local_today()
     t = Tasting(
-        tasted_at=local_noon(clock.local_today()), time_known=False, context=data.context,
+        tasted_at=local_noon(day), time_known=False, context=context,
         visit_id=data.visit_id, observed_notes="[]", stages="[]", created_at=now, updated_at=now,
     )  # fmt: skip
     _when(t, values)
@@ -231,6 +235,13 @@ def update_tasting(db: Session, tasting_id: int, data: TastingUpdate) -> Tasting
         for f in ("context", "visit_id", "tasted_on", "tasted_at"):
             if f in values:
                 raise DomainValidationError([field_error(f, "sample_field", "Set this on the cupping session, not the sample.")])
+        session = db.get(CuppingSession, t.cupping_session_id)
+        if session is not None and session.status == "completed":
+            _check_completed_identity(t, values)
+        if "sample_label" in values:
+            taken = {(x.sample_label or "").casefold() for x in _samples(db, t.cupping_session_id) if x.id != t.id}
+            if values["sample_label"].casefold() in taken:
+                raise DomainValidationError([field_error("sample_label", "label_taken", "Another sample already uses this label.")])
     else:
         if values.get("context") == "cupping":
             raise DomainValidationError([field_error("context", "cupping_context", "Cupping samples are added to a cupping session.")])
@@ -248,6 +259,19 @@ def update_tasting(db: Session, tasting_id: int, data: TastingUpdate) -> Tasting
         t.updated_at = clock.utcnow()
     commit(db)
     return tasting_read(db, t)
+
+
+def _check_completed_identity(t: Tasting, values: dict[str, Any]) -> None:
+    """A completed session keeps its samples as recorded: labels and identities are fixed,
+    observations stay editable, and an unidentified sample may still be linked once."""
+    if "sample_label" in values and values["sample_label"] != t.sample_label:
+        raise ConflictError("cupping_completed", "Sample labels are fixed once the session is completed.")
+    for f in ("coffee_label", "roaster_label"):
+        if f in values and getattr(t, f) is not None and values[f] != getattr(t, f):
+            raise ConflictError("cupping_completed", "The recorded identity of a completed session's sample is fixed.")
+    for f in ("coffee_id", "roaster_id"):
+        if f in values and getattr(t, f) is not None and values[f] != getattr(t, f):
+            raise ConflictError("cupping_completed", "A completed session's sample can be linked once, not re-linked.")
 
 
 def set_tasting_archived(db: Session, tasting_id: int, archived: bool) -> TastingRead:
@@ -367,6 +391,13 @@ def update_cupping(db: Session, session_id: int, data: CuppingUpdate) -> Cupping
         s = get_cupping(db, session_id)
         if values.get("visit_id") is not None and db.get(Visit, values["visit_id"]) is None:
             raise _missing("visit_id", "visit")
+        if s.status == "completed":
+            if "held_at" in values and values["held_at"] != s.held_at:
+                raise ConflictError("cupping_completed", "The time of a completed session is fixed.")
+            if "preferred_sample_id" in values and values["preferred_sample_id"] != next(
+                (t.id for t in _samples(db, s.id) if t.is_preferred), None
+            ):
+                raise ConflictError("cupping_completed", "The preferred sample is chosen when completing the session.")
         for f in (*_PREP, "title", "visit_id", "conclusion"):
             if f in values:
                 setattr(s, f, values[f])
@@ -374,12 +405,10 @@ def update_cupping(db: Session, session_id: int, data: CuppingUpdate) -> Cupping
             s.held_at = values["held_at"]
             for t in _samples(db, s.id):
                 t.tasted_at = s.held_at
-        if "blind" in values:
-            if s.status == "completed" and bool(values["blind"]) != bool(s.blind):
-                raise ConflictError("cupping_completed", "Blind mode cannot change after the session is completed.")
+        if "blind" in values and bool(values["blind"]) != bool(s.blind):
+            if s.status == "completed" or s.revealed_at is not None:
+                raise ConflictError("cupping_blind_fixed", "Blind mode cannot change after the samples are revealed or the session is completed.")
             s.blind = values["blind"]
-            if not s.blind:
-                s.revealed_at = None
         if "preferred_sample_id" in values:
             _set_preferred(db, s, values["preferred_sample_id"])
         s.updated_at = clock.utcnow()

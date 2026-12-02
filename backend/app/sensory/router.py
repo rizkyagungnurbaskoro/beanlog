@@ -6,6 +6,7 @@ from typing import Annotated, Literal, Optional
 from fastapi import APIRouter, Depends, Path, Query, Request, Response
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse
+from pydantic import Field
 from sqlalchemy.orm import Session
 from starlette.requests import ClientDisconnect
 
@@ -93,8 +94,8 @@ def descriptors(db: DB, q: Annotated[Optional[str], Query(max_length=60)] = None
 @router.get("/journal/compare", response_model=Comparison)
 def compare(
     db: DB,
-    coffee: Annotated[list[int], Query(max_length=4)] = [],  # noqa: B006
-    tasting: Annotated[list[int], Query(max_length=4)] = [],  # noqa: B006
+    coffee: Annotated[list[Annotated[int, Field(ge=1, le=MAX_ID)]], Query(max_length=4)] = [],  # noqa: B006
+    tasting: Annotated[list[Annotated[int, Field(ge=1, le=MAX_ID)]], Query(max_length=4)] = [],  # noqa: B006
 ) -> Comparison:
     return journal.compare(db, coffee, tasting)
 
