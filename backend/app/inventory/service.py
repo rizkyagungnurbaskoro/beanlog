@@ -8,9 +8,10 @@ from datetime import date
 from typing import Any, Optional
 
 from fastapi.responses import Response
-from sqlalchemy import Select, case, func, select
+from sqlalchemy import Select, case, exists, func, select
 from sqlalchemy.orm import Session, aliased, joinedload
 
+from app.brewing.models import BrewSession
 from app.core import clock
 from app.core.errors import ConflictError, DomainValidationError, NotFoundError, guarded
 from app.db.session import write_transaction
@@ -142,12 +143,23 @@ def _event_select() -> Select[Any]:
         (InventoryEvent.event_type.in_(_CORRECTABLE), InventoryEvent.delta_mg + corrections),
         else_=None,
     )
-    return select(InventoryEvent, effective.label("effective"))
+    brew = (
+        select(BrewSession.id)
+        .where(
+            BrewSession.consumption_event_id
+            == func.coalesce(InventoryEvent.corrects_event_id, InventoryEvent.id)
+        )
+        .correlate(InventoryEvent)
+        .scalar_subquery()
+    )
+    return select(InventoryEvent, effective.label("effective"), brew.label("brew"))
 
 
 def _to_event(row: Any) -> EventRead:
-    event, effective = row
-    return EventRead.model_validate(event).model_copy(update={"effective_delta_mg": effective})
+    event, effective, brew = row
+    return EventRead.model_validate(event).model_copy(
+        update={"effective_delta_mg": effective, "brew_session_id": brew}
+    )
 
 
 def _read_events(db: Session, events: list[InventoryEvent]) -> list[EventRead]:
@@ -356,6 +368,11 @@ def correct(
     db: Session, key: str, bag_id: int, event_id: int, data: CorrectionCreate
 ) -> Response:
     def handler() -> BagOperationResult:
+        if db.scalar(select(exists().where(BrewSession.consumption_event_id == event_id))):
+            raise ConflictError(
+                "event_owned_by_brew",
+                "This use was recorded by a brew session; correct or void the brew instead.",
+            )
         event = ledger.record_correction(
             db, bag_id, event_id, data.delta_mg, data.reason, data.occurred_at
         )

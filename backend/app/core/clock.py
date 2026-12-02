@@ -14,3 +14,8 @@ def utcnow() -> datetime:
 def local_today() -> date:
     """Today's calendar date in the configured timezone (BEANLOG_TIMEZONE)."""
     return utcnow().astimezone(get_timezone()).date()
+
+
+def to_local_date(moment: datetime) -> date:
+    """Calendar date of an aware timestamp in the configured timezone."""
+    return moment.astimezone(get_timezone()).date()
