@@ -11,6 +11,7 @@ from typing import Any, Optional
 from sqlalchemy import ColumnElement, exists, func, or_, select
 from sqlalchemy.orm import Session, contains_eager, joinedload, selectinload
 
+from app.brewing.models import BrewExperiment, Recipe
 from app.core.clock import utcnow
 from app.core.errors import (
     ConflictError,
@@ -592,6 +593,16 @@ def delete_coffee(db: Session, coffee_id: int) -> None:
         raise ConflictError(
             "coffee_has_bags",
             "This coffee has registered bags and cannot be deleted. Archive it instead.",
+        )
+    if db.scalar(
+        select(
+            exists().where(Recipe.coffee_id == coffee_id)
+            | exists().where(BrewExperiment.coffee_id == coffee_id)
+        )
+    ):
+        raise ConflictError(
+            "coffee_has_brewing_records",
+            "This coffee has recipes or experiments and cannot be deleted. Archive it instead.",
         )
     photo_keys = storage_keys_for_coffee(db, coffee_id)
     db.delete(coffee)  # photo rows go with it (ON DELETE CASCADE)

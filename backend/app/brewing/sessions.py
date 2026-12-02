@@ -335,6 +335,8 @@ def update_session(db: Session, session_id: int, data: SessionUpdate) -> Session
     changes = data.model_dump(exclude_unset=True)
     with write_transaction(db):
         s = get_session(db, session_id)
+        # A client may resend the whole form: unchanged values are not edits.
+        changes = {k: v for k, v in changes.items() if getattr(s, k) != v}
         if s.status != "draft":
             locked = sorted(set(changes) - set(_ACTUALS))
             if locked:
@@ -364,13 +366,14 @@ def update_session(db: Session, session_id: int, data: SessionUpdate) -> Session
 
 
 def delete_session(db: Session, session_id: int) -> None:
-    s = get_session(db, session_id)
-    if s.status != "draft":
-        raise ConflictError(
-            "session_not_draft", "Only an unfinished draft can be deleted; void a completed brew."
-        )
-    db.delete(s)
-    commit(db)
+    with write_transaction(db):  # the status check and the delete see the same state
+        s = get_session(db, session_id)
+        if s.status != "draft":
+            raise ConflictError(
+                "session_not_draft", "Only an unfinished draft can be deleted; void a completed brew."
+            )
+        db.delete(s)
+        db.flush()
 
 
 # --- ledger-changing use cases ------------------------------------------------
