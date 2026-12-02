@@ -24,5 +24,12 @@
 - Timer is client-side and not persisted across reloads (optional by design). Idempotency keys live in memory per operation; a reload before retrying relies on the server's business uniqueness (second completion → 409).
 - Recommendations cannot account for water chemistry or grinder calibration across grinders; brew comparison flags differences only, not causes.
 
+## Phase 5 checkpoint (in progress, 2026-12-02)
+- Owner authorized Phase 5 (Sensory Journal and Exploration). Branches: `fix/brewing-ledger-guard` (83a2a47 ledger guard, 0bdb295 acceptance fixes) → `feat/sensory-journal` (5450401 backend). Not yet merged.
+- 5A acceptance (agent, frozen worktree at ca892f1): 23/23 scripted journeys pass; exploratory: no material defects; 3 minor fixed in 0bdb295.
+- 5.1 ledger guard: migration d5c1e8f3a274 (single-use `brew_correction_grant` + triggers).
+- Backend: `app/sensory/` (models, migration f8a3c6e2d915, service, journal read model, router), shared `app/photos/upload.py`. 1066 backend tests pass.
+- Remaining: frontend (journal, tasting form, cupping, visits, compare, coffee detail section), preview seed, docs (ADR-8, backup procedure), e2e, §36 verification, merge, preview launch, report.
+
 ## Next step
-Owner review of the Brewing Lab preview. Phase 5 only after approval.
+Continue Phase 5 from the checkpoint above.
