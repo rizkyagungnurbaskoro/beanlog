@@ -7,11 +7,13 @@ interface DialogProps {
   onClose: () => void
   /** Prevent closing (Esc / backdrop) while a request is in flight. */
   busy?: boolean
+  /** Wider panel for dialogs that hold a full parameter form. */
+  size?: 'wide'
   children: ReactNode
 }
 
 /** Native modal <dialog>: the browser traps focus, Esc closes, focus returns to the opener. */
-export function Dialog({ open, title, description, onClose, busy = false, children }: DialogProps) {
+export function Dialog({ open, title, description, onClose, busy = false, size, children }: DialogProps) {
   const ref = useRef<HTMLDialogElement>(null)
   const titleId = useId()
 
@@ -30,7 +32,7 @@ export function Dialog({ open, title, description, onClose, busy = false, childr
   return (
     <dialog
       ref={ref}
-      className="dialog"
+      className={size ? `dialog dialog--${size}` : 'dialog'}
       aria-labelledby={open ? titleId : undefined}
       onCancel={(event) => {
         event.preventDefault()

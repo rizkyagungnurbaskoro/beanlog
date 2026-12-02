@@ -1,0 +1,88 @@
+// Brewing display/parse helpers. Exact: integer mg, whole °C, integer seconds; no floats.
+import type { Basis, Category, Method, Objective, ObjectiveResult, StepKind } from '../../api/brewing'
+
+export const METHOD_LABELS: Record<Method, string> = {
+  pour_over: 'Pour-over', immersion: 'Immersion', aeropress: 'AeroPress',
+  espresso: 'Espresso', cold_brew: 'Cold brew', other: 'Other',
+}
+export const CATEGORY_LABELS: Record<Category, string> = {
+  brewer: 'Brewer', grinder: 'Grinder', filter: 'Filter', scale: 'Scale', kettle: 'Kettle', other: 'Other',
+}
+export const STEP_LABELS: Record<StepKind, string> = {
+  bloom: 'Bloom', pour: 'Pour', stir: 'Stir', swirl: 'Swirl', wait: 'Wait', press: 'Press', drawdown: 'Drawdown', other: 'Step',
+}
+export const OBJECTIVE_LABELS: Record<Objective, string> = {
+  sweetness: 'More sweetness', clarity: 'More clarity', floral: 'Floral expression', acidity: 'Brighter acidity',
+  body: 'Fuller body', less_bitterness: 'Less bitterness', less_astringency: 'Less astringency',
+  tasting_note: 'A roaster tasting note', custom: 'Custom objective',
+}
+export const BASIS_LABELS: Record<Basis, string> = {
+  general_guidance: 'General guidance',
+  coffee_information: 'From this coffee’s record',
+  your_preference: 'Your preference',
+  personal_history: 'Your previous brews',
+  hypothesis: 'Hypothesis to test',
+}
+export const RESULT_LABELS: Record<ObjectiveResult, string> = { yes: 'Achieved', partly: 'Partly', no: 'Not achieved' }
+export const SENSORY = ['aroma', 'sweetness', 'acidity', 'body', 'clarity', 'bitterness', 'astringency'] as const
+export type SensoryKey = (typeof SENSORY)[number]
+export const INTENSITY_WORDS = ['not perceived', 'faint', 'light', 'moderate', 'strong', 'very strong']
+
+export function objectiveLabel(objective: Objective | null, text: string | null): string | null {
+  if (!objective) return null
+  if (objective === 'tasting_note') return `Tasting note: ${text ?? ''}`
+  if (objective === 'custom') return text
+  return OBJECTIVE_LABELS[objective]
+}
+
+/** 185 → "3:05"; 57600 → "16 h 0 min". */
+export function formatDuration(seconds: number | null | undefined): string {
+  if (seconds === null || seconds === undefined) return '—'
+  if (seconds >= 3600) {
+    const h = Math.floor(seconds / 3600)
+    const m = Math.floor((seconds % 3600) / 60)
+    return `${h} h ${m} min`
+  }
+  const m = Math.floor(seconds / 60)
+  const s = seconds % 60
+  return `${m}:${String(s).padStart(2, '0')}`
+}
+
+const CLOCK = /^\s*(?:(\d{1,2}):)?(\d{1,3}):(\d{2})\s*$/
+const PLAIN = /^\s*(\d{1,6})\s*$/
+
+/** "3:05" | "1:00:00" | "185" (seconds) → seconds; null when unparseable. */
+export function parseDuration(input: string): number | null {
+  const plain = PLAIN.exec(input)
+  if (plain) return Number(plain[1])
+  const clock = CLOCK.exec(input)
+  if (!clock) return null
+  const [, h, m, s] = clock
+  if (Number(s) > 59) return null
+  if (h !== undefined && Number(m) > 59) return null
+  return Number(h ?? 0) * 3600 + Number(m) * 60 + Number(s)
+}
+
+/** Whole degrees Celsius 0–100, or null. */
+export function parseTemp(input: string): number | null {
+  if (!/^\s*\d{1,3}\s*$/.test(input)) return null
+  const v = Number(input)
+  return v >= 0 && v <= 100 ? v : null
+}
+
+/** Same rule as the backend: water/dose rounded half-up to one decimal, integer arithmetic. */
+export function ratioText(doseMg: number | null | undefined, waterMg: number | null | undefined): string | null {
+  if (!doseMg || !waterMg) return null
+  const tenths = Math.floor((waterMg * 20 + doseMg) / (2 * doseMg))
+  return `1:${Math.floor(tenths / 10)}.${tenths % 10}`
+}
+
+export function durationInput(seconds: number | null | undefined): string {
+  return seconds === null || seconds === undefined ? '' : formatDuration(seconds).includes('h') ? String(seconds) : formatDuration(seconds)
+}
+
+/** Same wording as the server's changed_variables (experiments.VARIABLE_LABELS). */
+export const VARIABLE_LABELS: Record<string, string> = {
+  dose_mg: 'dose', water_mg: 'water', water_temp_c: 'temperature', grind_setting: 'grind setting', target_time_s: 'target time',
+  brewer_id: 'brewer', grinder_id: 'grinder', filter_id: 'filter', water_note: 'water', steps: 'pouring steps',
+}

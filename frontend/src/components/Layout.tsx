@@ -55,7 +55,7 @@ export function Pagination({
   )
 }
 
-type IconName = 'overview' | 'library' | 'inventory' | 'roasters' | 'wishlist' | 'search' | 'plus' | 'heart' | 'grid' | 'list' | 'close' | 'star'
+type IconName = 'overview' | 'library' | 'inventory' | 'roasters' | 'wishlist' | 'search' | 'plus' | 'heart' | 'grid' | 'list' | 'close' | 'star' | 'lab'
 
 const PATHS: Record<IconName, ReactNode> = {
   overview: <path d="M3 3h6v8H3zM11 3h6v4h-6zM11 9h6v8h-6zM3 13h6v4H3z" />,
@@ -69,6 +69,7 @@ const PATHS: Record<IconName, ReactNode> = {
   grid: <path d="M3 3h6v6H3zM11 3h6v6h-6zM3 11h6v6H3zM11 11h6v6h-6z" />,
   list: <path d="M3 5h14M3 10h14M3 15h14" />,
   close: <path d="M5 5l10 10M15 5 5 15" />,
+  lab: <path d="M7.5 3h5M8.5 3v5L4 15.5A1 1 0 0 0 4.9 17h10.2a1 1 0 0 0 .9-1.5L11.5 8V3M6 12.5h8" />,
   star: <path d="m10 3 2.1 4.4 4.9.6-3.6 3.3.9 4.8L10 13.8 5.7 16.1l.9-4.8L3 8l4.9-.6z" />,
 }
 

@@ -14,6 +14,7 @@ import { EmptyState, ErrorState, LoadingRows } from '../../components/States'
 import { useToast } from '../../components/toast-context'
 import { altitude, catalogueNumber, formatDate, formatDateTime, formatGrams, formatMoney } from '../../lib/format'
 import { invalidateCatalog } from '../../lib/hooks'
+import { CoffeeBrewingSection } from '../brewing/CoffeeBrewing'
 import { RegisterBagDialog } from '../inventory/BagDialogs'
 import { PhotoManager } from '../photos/PhotoManager'
 import { FavoriteButton } from './CoffeeCard'
@@ -159,7 +160,7 @@ function Danger({ coffee, bagCount }: { coffee: Coffee; bagCount: number }) {
       >
         {remove.isError && (
           <p className="form-banner">
-            {remove.error instanceof ApiError && remove.error.code === 'coffee_has_bags' ? 'This coffee has bags, so it can only be archived.' : errorMessage(remove.error)}
+            {remove.error instanceof ApiError && remove.error.code === 'coffee_has_bags' ? 'This coffee has bags, so it can only be archived.' : remove.error instanceof ApiError && remove.error.code === 'coffee_has_brewing_records' ? 'This coffee has recipes or experiments, so it can only be archived.' : errorMessage(remove.error)}
           </p>
         )}
         <div className="dialog__actions">
@@ -276,6 +277,8 @@ export function CoffeeDetailPage() {
           </section>
 
           {bagList.isError ? <ErrorState error={bagList.error} onRetry={() => void bagList.refetch()} title="Could not load bags" /> : <Inventory coffee={c} allBags={allBags} />}
+
+          <CoffeeBrewingSection coffee={c} />
 
           <section className="record-block" aria-labelledby="photos-h">
             <div className="record-block__head"><h2 id="photos-h">Photos</h2><span className="muted num">{c.photo_count} of 10</span></div>
