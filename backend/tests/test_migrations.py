@@ -72,6 +72,8 @@ INVENTORY = "c7e25b94d1a3"
 PHOTOS = "e3a9d7c41f58"
 BREWING = "b7d4e2a9c613"
 LEDGER_GUARD = "d5c1e8f3a274"
+SENSORY = "f8a3c6e2d915"
+SENSORY_TABLES = {"visit", "cupping_session", "tasting", "visit_photo"}
 BREWING_TABLES = {
     "equipment", "recipe", "recipe_version", "recipe_step", "coffee_preferred_recipe",
     "brew_experiment", "experiment_variant", "brew_session", "brew_review", "brew_correction_grant",
@@ -152,11 +154,12 @@ def test_head_is_library_revision_on_top_of_baseline(cfg):
     script = ScriptDirectory.from_config(cfg)
     assert len(script.get_heads()) == 1
     assert script.get_revision(LIBRARY).down_revision == BASELINE
-    assert head(cfg) == LEDGER_GUARD
+    assert head(cfg) == SENSORY
     assert script.get_revision(INVENTORY).down_revision == LIBRARY
     assert script.get_revision(PHOTOS).down_revision == INVENTORY
     assert script.get_revision(BREWING).down_revision == PHOTOS
     assert script.get_revision(LEDGER_GUARD).down_revision == BREWING
+    assert script.get_revision(SENSORY).down_revision == LEDGER_GUARD
 
 
 def test_empty_to_head_creates_library_schema(cfg, db_path):
@@ -190,7 +193,7 @@ def test_baseline_then_head_then_back(cfg, db_path):
     command.upgrade(cfg, "head")
     _check_head_version(cfg, db_path)
     assert tables(db_path) == (
-        LIBRARY_TABLES | INVENTORY_TABLES | PHOTO_TABLES | BREWING_TABLES | {"alembic_version"}
+        LIBRARY_TABLES | INVENTORY_TABLES | PHOTO_TABLES | BREWING_TABLES | SENSORY_TABLES | {"alembic_version"}
     )
 
 

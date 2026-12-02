@@ -11,7 +11,8 @@
 | 3F | Functional frontend: Overview, Library, Inventory, Roasters, Wishlist | Done (merged to main, `5cfdf13`) |
 | 3G | Integration, browser verification, preview data, local launch | Done (merged to main, `5cfdf13`) |
 | 4 | Brewing Lab: equipment, versioned recipes, brew sessions with exactly-once inventory deduction, reviews, experiments, recommendations, comparisons | Done (merged to main) |
-| 5 | Personal insights from real data | Planned |
+| 5 | Sensory Journal (brew reviews + independent tastings), cupping sessions with blind mode, exploration visits with photos, coffee comparison and descriptive summaries | Done (merged to main) |
+| 5+ | Personal insights from real data | Planned |
 | 6 | Platform: Docker, persistent volume, CI, Atlas v0.2.1 deployment | Planned |
 
 Order of phases 3–6 is **Proposed**; owner may re-prioritise.

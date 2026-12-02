@@ -221,10 +221,17 @@ def seed() -> str:
         marker = (data_dir / MARKER).read_text()
         if "seed-complete" not in marker:
             raise PreviewError("A previous seed did not finish; run `reset` and seed again.")
-        if "brewing-seed-complete" in marker:
+        added = []
+        api = _Api()
+        if "brewing-seed-complete" not in marker:
+            # A preview seeded before the Brewing Lab existed: add only the brewing demo.
+            added.append(_seed_brewing(api, data_dir))
+        if "sensory-seed-complete" not in marker:
+            # A preview seeded before the Sensory Journal existed: add only the sensory demo.
+            added.append(_seed_sensory(api, data_dir))
+        if not added:
             return "Preview data already present; nothing was added (use `reset` to start over)."
-        # A preview seeded before the Brewing Lab existed: add only the brewing demo.
-        return _seed_brewing(_Api(), data_dir)
+        return " ".join(added)
     api = _Api()
     today = local_today()
 
@@ -315,7 +322,8 @@ def seed() -> str:
     with (data_dir / MARKER).open("a") as marker:
         marker.write("seed-complete\n")
     _seed_brewing(api, data_dir)
-    return f"Seeded {len(ROASTERS)} roasters, {len(COFFEES)} coffees and the brewing demo into {db_path}"
+    _seed_sensory(api, data_dir)
+    return f"Seeded {len(ROASTERS)} roasters, {len(COFFEES)} coffees, the brewing demo and the sensory demo into {db_path}"
 
 
 def _seed_brewing(api: "_Api", data_dir: Path) -> str:
@@ -414,6 +422,97 @@ def _seed_brewing(api: "_Api", data_dir: Path) -> str:
     with (data_dir / MARKER).open("a") as marker:
         marker.write("brewing-seed-complete\n")
     return "Added the Brewing Lab demo: 5 equipment items, 2 recipes, 1 experiment, 5 brews and 1 draft."
+
+
+def _seed_sensory(api: "_Api", data_dir: Path) -> str:
+    """Sensory Journal demo through the API: independent tastings (one unidentified), two
+    visits with synthetic scene artwork, a completed open cupping and a blind cupping still
+    in preparation. Brew reviews from the brewing demo appear in the journal by themselves,
+    so nothing is duplicated here. Tastings never touch inventory."""
+    from app.core.clock import utcnow
+    from app.devtools.synthetic_art import scene_artwork
+
+    api.key_prefix = "preview-seed-sensory"  # a namespace of its own
+    if api.get("/journal", origin="tasting", include_archived=True)["total"] or api.get("/visits", status="all")["total"]:
+        raise PreviewError("Sensory data already exists in this preview; run `reset` to start over.")
+    by_name = {c["name"]: c["id"] for c in api.get("/coffees", limit=200, status="all")["items"]}
+    roaster = {r["name"]: r["id"] for r in api.get("/roasters", limit=200, status="all")["items"]}
+
+    def day(days: int) -> str:
+        return (utcnow() - timedelta(days=days)).date().isoformat()
+
+    def at(days: int, hour: int) -> str:
+        t = (utcnow() - timedelta(days=days)).replace(hour=hour, minute=0, second=0, microsecond=0)
+        return t.isoformat().replace("+00:00", "Z")
+
+    harbor = api.post("/visits", {
+        "venue_name": "Harbor Lane tasting bar", "kind": "roastery", "roaster_id": roaster["Harbor Lane Roasters"],
+        "visited_on": day(12), "city": "Penang", "country": "Malaysia", "website": "https://example.com/harbor-lane",
+        "notes": f"Fictional roastery bar. Three filters on the menu; bought a bag of the Guji. {DEMO_TAG}.",
+        "enjoyment": 9, "would_return": True, "is_favorite": True,
+    })
+    market = api.post("/visits", {
+        "venue_name": "Night Market Coffee Stall", "kind": "festival", "visited_on": day(20), "city": "Kuala Lumpur",
+        "country": "Malaysia", "notes": f"Fictional pop-up at a weekend market. {DEMO_TAG}.", "enjoyment": 6, "would_return": None,
+    })
+    for visit, seed, wall, counter, ink, caption in (
+        (harbor, 1, (214, 205, 190), (120, 92, 70), (52, 44, 38), "Synthetic demo artwork — the bar"),
+        (harbor, 2, (196, 208, 200), (90, 104, 96), (40, 48, 44), "Synthetic demo artwork — retail shelf"),
+        (market, 3, (60, 58, 72), (150, 110, 80), (230, 200, 120), "Synthetic demo artwork — the stall"),
+    ):
+        r = api.client.post(f"/api/v1/visits/{visit['id']}/photos", content=scene_artwork(seed, wall, counter, ink),
+                            headers={"Content-Type": "image/png"}, params={"caption": caption, "filename": f"visit-{seed}.png"})
+        api._check(r, "visit photo upload")
+
+    tasting = lambda body: api.post("/tastings", {**body, "notes": (body.get("notes", "") + f" {DEMO_TAG}.").strip()})  # noqa: E731
+    tasting({"tasted_on": day(12), "context": "roastery", "visit_id": harbor["id"], "coffee_id": by_name["Guji Hambela Washed"],
+             "method": "V60", "aroma": 4, "sweetness": 4, "acidity": 4, "body": 2, "clarity": 5, "aftertaste": 4, "balance": 5,
+             "enjoyment": 9, "observed_notes": ["jasmine", "peach", "bergamot"], "would_buy": True, "purchased": True,
+             "stages": [{"label": "hot", "observed_notes": ["black tea"]}, {"label": "cool", "temperature_c": 40, "observed_notes": ["peach", "honey"]}],
+             "notes": "Brighter than at home."})
+    tasting({"tasted_on": day(12), "context": "roastery", "visit_id": harbor["id"], "coffee_id": by_name["Cerrado Mineiro Natural"],
+             "method": "Espresso", "sweetness": 3, "acidity": 1, "body": 4, "bitterness": 2, "enjoyment": 6,
+             "observed_notes": ["cocoa", "hazelnut"], "would_buy": False})
+    tasting({"tasted_on": day(20), "context": "event", "visit_id": market["id"], "coffee_label": "Washed Kenyan on the stall menu",
+             "roaster_label": "unknown", "method": "Batch brew", "acidity": 5, "sweetness": 3, "enjoyment": 8,
+             "observed_notes": ["blackcurrant", "tomato"], "notes": "Could not find out which farm."})
+    tasting({"tasted_on": day(9), "context": "cafe", "coffee_id": by_name["Boquete Gesha Natural"], "method": "Pour-over",
+             "aroma": 5, "sweetness": 4, "acidity": 3, "body": 2, "clarity": 4, "astringency": 0, "enjoyment": 10,
+             "observed_notes": ["jasmine", "mango", "bergamot"], "would_repeat": True})
+    tasting({"tasted_on": day(5), "context": "home", "coffee_id": by_name["Aceh Gayo Wet-hulled"], "method": "Moka pot",
+             "body": 5, "bitterness": 3, "enjoyment": 5, "observed_notes": ["cedar", "tobacco"], "notes": "A friend's bag."})
+    tasting({"tasted_on": day(1), "context": "other", "coffee_label": "Hotel breakfast filter", "enjoyment": 3,
+             "notes": "Recorded quickly; no details."})
+
+    open_cup = api.post("/cupping", {
+        "title": "Three East Africans", "held_at": at(7, 3), "location": "Home table", "purpose": "Which washed coffee is sweetest?",
+        "dose_mg": 11 * G, "water_mg": 200 * G, "water_temp_c": 93, "grind_setting": "Medium-coarse", "notes": DEMO_TAG,
+    })
+    samples = {}
+    for name in ("Nyeri Karindundu AA", "Nyamasheke Red Bourbon", "Guji Hambela Washed"):
+        samples[name] = api.post(f"/cupping/{open_cup['id']}/samples", {"coffee_id": by_name[name]})["samples"][-1]["id"]
+    for name, body in {
+        "Nyeri Karindundu AA": {"acidity": 5, "sweetness": 3, "body": 3, "aftertaste": 4, "balance": 3, "enjoyment": 7,
+                                "observed_notes": ["blackcurrant", "grapefruit"],
+                                "stages": [{"label": "hot", "observed_notes": ["tomato"]}, {"label": "warm", "observed_notes": ["blackcurrant"]}]},
+        "Nyamasheke Red Bourbon": {"acidity": 3, "sweetness": 4, "body": 3, "aftertaste": 3, "balance": 4, "enjoyment": 8,
+                                   "observed_notes": ["red apple", "caramel"], "would_buy": True},
+        "Guji Hambela Washed": {"acidity": 4, "sweetness": 4, "clarity": 5, "aftertaste": 4, "balance": 5, "enjoyment": 9,
+                                "observed_notes": ["jasmine", "peach"]},
+    }.items():
+        api.client.patch(f"/api/v1/tastings/{samples[name]}", json=body)
+    api.post(f"/cupping/{open_cup['id']}/complete", {"preferred_sample_id": samples["Guji Hambela Washed"],
+                                                       "conclusion": "The Guji was the sweetest and cleanest; the Rwanda is worth buying."})
+
+    blind = api.post("/cupping", {"title": "Blind naturals", "held_at": at(0, 2), "blind": True, "location": "Harbor Lane tasting bar",
+                                  "visit_id": harbor["id"], "purpose": "Can I tell the naturals apart?", "notes": DEMO_TAG})
+    first = api.post(f"/cupping/{blind['id']}/samples", {"coffee_id": by_name["Kayanza Natural"]})["samples"][-1]["id"]
+    api.post(f"/cupping/{blind['id']}/samples", {"coffee_id": by_name["Haraz Natural"]})
+    api.client.patch(f"/api/v1/tastings/{first}", json={"sweetness": 4, "body": 4, "enjoyment": 7, "observed_notes": ["strawberry", "winey"]})
+
+    with (data_dir / MARKER).open("a") as marker:
+        marker.write("sensory-seed-complete\n")
+    return "Added the Sensory demo: 6 tastings, 2 visits with 3 synthetic photos, 2 cupping sessions (5 samples)."
 
 
 def _art(index: int, bag: tuple[int, int, int], label: tuple[int, int, int], ink: tuple[int, int, int]) -> bytes:

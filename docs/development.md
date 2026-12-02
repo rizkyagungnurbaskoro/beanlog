@@ -98,4 +98,14 @@ Installed at project scope with the `skills` CLI (v1.9.1) as copies in `.claude/
 ## Personal data and sync folders
 - `backend/data/beanlog.db` is personal. Tools, tests, the preview and agents never open, migrate or delete it; upgrade it yourself after a backup (`cd backend && .venv/bin/python -m alembic upgrade head`).
 - A file-sync service has repeatedly created `… 2` copies (files in Phase 3, empty folders since). Check `git status` before staging and never delete them blindly; consider excluding the project folder from sync.
-- Browser acceptance for the Brewing Lab: `docs/qa/brewing-lab-acceptance.mjs` (run against an isolated preview only).
+- Browser acceptance: `docs/qa/brewing-lab-acceptance.mjs` (Phase 4) and `docs/qa/sensory-acceptance.mjs` (Phase 5). Run them against an isolated preview only.
+- **Personal database migration (owner task).** The personal database is still at the schema revision it had before Phase 4. Before using the Brewing Lab or the Sensory Journal with it: stop the app, back it up (below), then `cd backend && .venv/bin/python -m alembic upgrade head`. This applies, in order, `b7d4e2a9c613` (Brewing Lab), `d5c1e8f3a274` (brew-correction guard) and `f8a3c6e2d915` (Sensory Journal). All three are additive. Downgrading past them deletes their data.
+
+### Backup procedure (recommended)
+BeanLog's state is one SQLite file plus the photo folder under `BEANLOG_DATA_DIR` (`beanlog.db`, `photos/`). They must be copied together, from a consistent moment.
+1. Stop the backend (writes pause), or keep it running and use SQLite's online backup for the database only: `sqlite3 backend/data/beanlog.db ".backup '/path/to/backup/beanlog-YYYYMMDD.db'"`. A plain `cp` of a live database can capture a torn file.
+2. Copy the photos folder after the database backup: `rsync -a backend/data/photos/ /path/to/backup/photos-YYYYMMDD/`. Photos are only ever added or removed, never changed, so a later copy can hold extra (orphan) files but never wrong ones.
+3. Keep backups **outside** the project folder and outside any file-sync folder that creates `… 2` copies, for example on an external drive or in an encrypted archive. Keep several dated generations, and test a restore now and then into a scratch `BEANLOG_DATA_DIR`. Run `python -m app.photos.maintenance` there; it should report no missing files.
+4. Do not commit backups, and never push them to a remote. Off-machine or cloud backup is a separate decision for the owner.
+
+Restore: stop the backend, put the database copy and the photos folder into an empty `BEANLOG_DATA_DIR`, run `alembic upgrade head` if the copy is older, then start the backend.

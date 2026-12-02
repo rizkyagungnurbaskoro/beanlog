@@ -52,3 +52,23 @@ def package_artwork(seed: int, bag: Color, label: Color, ink: Color, width: int 
     stripe_x = margin + 50 + (seed * 37) % 120
     rects.append((stripe_x, height - height // 6 - 40, stripe_x + 90, height - height // 6 - 26, ink))
     return _render(width, height, (232, 229, 222), rects)
+
+
+def scene_artwork(seed: int, wall: Color, counter: Color, ink: Color, width: int = 640, height: int = 480) -> bytes:
+    """A flat, abstract "café counter" scene for demo visits: wall, shelf, cups, counter.
+    Not a photograph; depicts no real place."""
+    counter_top = height * 3 // 5
+    rects: list[Rect] = [
+        (0, counter_top, width, height, counter),                                   # counter
+        (0, counter_top, width, counter_top + 10, ink),                             # counter edge
+        (width // 10, height // 6, width - width // 10, height // 6 + 8, ink),       # shelf
+    ]
+    for i in range(3 + seed % 3):                                                   # jars on the shelf
+        x = width // 10 + 20 + i * ((width * 8 // 10 - 60) // (3 + seed % 3))
+        h = 40 + (seed * 13 + i * 17) % 40
+        rects.append((x, height // 6 - h, x + 36, height // 6, counter))
+    for i in range(2 + seed % 2):                                                   # cups on the counter
+        x = width // 4 + i * width // 5 + (seed * 11) % 30
+        rects.append((x, counter_top - 46, x + 52, counter_top, (245, 243, 238)))
+        rects.append((x + 52, counter_top - 36, x + 62, counter_top - 16, (245, 243, 238)))
+    return _render(width, height, wall, rects)

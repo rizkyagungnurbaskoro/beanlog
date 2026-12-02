@@ -24,5 +24,16 @@
 - Timer is client-side and not persisted across reloads (optional by design). Idempotency keys live in memory per operation; a reload before retrying relies on the server's business uniqueness (second completion → 409).
 - Recommendations cannot account for water chemistry or grinder calibration across grinders; brew comparison flags differences only, not causes.
 
+## Phase 5 checkpoint (in progress, 2026-12-02)
+- Owner authorized Phase 5 (Sensory Journal and Exploration). Branches: `fix/brewing-ledger-guard` (83a2a47 ledger guard, 0bdb295 acceptance fixes) → `feat/sensory-journal` (5450401 backend). Not yet merged.
+- 5A acceptance (agent, frozen worktree at ca892f1): 23/23 scripted journeys pass; exploratory: no material defects; 3 minor fixed in 0bdb295.
+- 5.1 ledger guard: migration d5c1e8f3a274 (single-use `brew_correction_grant` + triggers).
+- Backend: `app/sensory/` (models, migration f8a3c6e2d915, service, journal read model, router), shared `app/photos/upload.py`. 1066 backend tests pass.
+- d4d1ea8 frontend + idempotent sensory preview seed; latest commit: review fixes (opus review: no blind leaks; 2 must-fix + 6 should-fix all fixed). 1076 backend tests, 26 vitest, tsc/lint/build pass.
+- E2E: `docs/qa/sensory-acceptance.mjs` 27/27 (plus keyboard/error, console and network checks); Phase 4 script still 23/23. Failures along the way were script timing, not product defects; one layout tweak (cupping table numbers).
+- §36 (2026-12-02): 1076 pytest, pip check clean, compileall, alembic up→down(d5c1e8f3a274)→base→head + `alembic check` clean, FK/integrity checks clean (scratch + seeded acceptance DB), all required triggers/indexes present, tsc/lint/26 vitest/build pass, git audit: one identity, 0 trailers, no remote.
+- Docs: ADR-8 in architecture.md, backup procedure + personal-DB migration note in development.md, roadmap row.
+- Remaining: merge both branches into main (--no-ff, keep branches), migrate + top-up seed of the preview via scripts/preview.sh, restart on 5174/8001, §39 report.
+
 ## Next step
-Owner review of the Brewing Lab preview. Phase 5 only after approval.
+Merge, preview launch and final report (see checkpoint). Personal DB migration is an owner task (docs/development.md). Do not begin Phase 6.

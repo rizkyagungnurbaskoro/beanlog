@@ -6,9 +6,6 @@ no multipart spooling, no parser, and the 10 MB limit is enforced while
 reading, before the whole body is accepted.
 """
 
-import hashlib
-import os
-import secrets
 from typing import Annotated, Optional
 
 from fastapi import APIRouter, Depends, Path, Query, Request, Response
@@ -20,38 +17,14 @@ from starlette.requests import ClientDisconnect
 from app.db.session import get_db
 from app.library.schemas import MAX_ID, _single_line
 from app.photos import service, storage
-from app.photos.models import CONTENT_TYPES, MAX_PHOTO_BYTES, MAX_PHOTOS_PER_COFFEE
+from app.photos.models import MAX_PHOTOS_PER_COFFEE
 from app.photos.schemas import PhotoKind, PhotoList, PhotoRead, PhotoUpdate
-from app.photos.service import PayloadTooLargeError, UnsupportedMediaTypeError, field_error
+from app.photos.upload import receive_image
 
 router = APIRouter(prefix="/api/v1")
 
 DB = Annotated[Session, Depends(get_db)]
 EntityId = Annotated[int, Path(ge=1, le=MAX_ID)]
-
-_FILENAME_MESSAGES = {
-    "suspicious_filename": "The filename contains unsafe characters or path elements.",
-    "unsupported_extension": "The filename extension must be .jpg, .jpeg, .png or .webp.",
-}
-_IMAGE_MESSAGES = {
-    "unsupported_format": "The file is not a JPEG, PNG or WebP image.",
-    "invalid_image": "The image header is malformed or truncated.",
-    "dimensions_out_of_range": "Image dimensions must be between 1 and 20000 pixels.",
-}
-
-
-def _declared_type(request: Request) -> str:
-    declared = request.headers.get("content-type", "").split(";")[0].strip().lower()
-    if declared not in CONTENT_TYPES:
-        raise UnsupportedMediaTypeError()
-    return declared
-
-
-def _content_length(request: Request) -> None:
-    raw = request.headers.get("content-length")
-    if raw is not None and raw.isdigit() and int(raw) > MAX_PHOTO_BYTES:
-        raise PayloadTooLargeError()
-
 
 @router.post("/coffees/{coffee_id}/photos", response_model=PhotoRead, status_code=201)
 async def upload_photo(
@@ -64,64 +37,22 @@ async def upload_photo(
     filename: Annotated[Optional[str], Query(max_length=storage.MAX_FILENAME)] = None,
     primary: bool = False,
 ) -> PhotoRead:
-    declared = _declared_type(request)
-    _content_length(request)
     try:
-        original_filename = storage.check_filename(filename)
-    except ValueError as exc:
-        code = str(exc)
-        raise field_error("filename", code, _FILENAME_MESSAGES[code]) from None
-
-    temp_path = storage.incoming_dir() / f"{secrets.token_hex(16)}.part"
-    digest = hashlib.sha256()
-    header = bytearray()
-    size = 0
-    try:
-        with open(temp_path, "xb") as out:
-            async for chunk in request.stream():
-                size += len(chunk)
-                if size > MAX_PHOTO_BYTES:
-                    raise PayloadTooLargeError()
-                if len(header) < storage.HEADER_BYTES:
-                    header += chunk[: storage.HEADER_BYTES - len(header)]
-                digest.update(chunk)
-                out.write(chunk)
-            out.flush()
-            os.fsync(out.fileno())  # durable before the row that points at it commits
-        if size == 0:
-            raise field_error("body", "empty_upload", "The upload is empty.", "body")
-        try:
-            info = storage.sniff(bytes(header), size)
-        except storage.InvalidImage as exc:
-            code = str(exc)
-            raise field_error("body", code, _IMAGE_MESSAGES[code], "body") from None
-        if info.content_type != declared:
-            raise field_error(
-                "body", "content_type_mismatch",
-                "The file contents do not match the declared Content-Type.", "body",
-            )  # fmt: skip
-        ext_type = storage.filename_type(original_filename) if original_filename else None
-        if ext_type is not None and ext_type != info.content_type:
-            raise field_error(
-                "filename", "extension_mismatch",
-                "The filename extension does not match the image format.",
-            )  # fmt: skip
-        meta = service.UploadMeta(
-            kind=kind,
-            bag_id=bag_id,
-            caption=_single_line(caption),  # invisible-only text becomes None, as in PATCH
-            original_filename=original_filename,
-            make_primary=primary,
-            info=info,
-            byte_size=size,
-            sha256=digest.hexdigest(),
-        )
-        photo = await run_in_threadpool(service.create_photo, db, coffee_id, meta, temp_path)
-        return PhotoRead.model_validate(photo)
+        async with receive_image(request, filename) as upload:
+            meta = service.UploadMeta(
+                kind=kind,
+                bag_id=bag_id,
+                caption=_single_line(caption),  # invisible-only text becomes None, as in PATCH
+                original_filename=upload.original_filename,
+                make_primary=primary,
+                info=upload.info,
+                byte_size=upload.byte_size,
+                sha256=upload.sha256,
+            )
+            photo = await run_in_threadpool(service.create_photo, db, coffee_id, meta, upload.path)
+            return PhotoRead.model_validate(photo)
     except ClientDisconnect:
         return Response(status_code=400)  # type: ignore[return-value]
-    finally:
-        temp_path.unlink(missing_ok=True)
 
 
 @router.get("/coffees/{coffee_id}/photos", response_model=PhotoList)
