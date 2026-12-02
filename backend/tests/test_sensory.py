@@ -429,10 +429,11 @@ def test_compare_keeps_evidence_types_apart(api):
 def test_coffee_sensory_does_not_duplicate_brewing_or_touch_rating(api):
     coffee = make_coffee(api, enjoyment_rating=8)
     brew_with_review(api, coffee["id"], {"enjoyment": 9})
-    mk_tasting(api, coffee_id=coffee["id"], enjoyment=5, observed_notes=["plum"])
+    # Dated before the brew (a date-only tasting sits at local noon, so "today" would depend on the clock).
+    mk_tasting(api, coffee_id=coffee["id"], enjoyment=5, observed_notes=["plum"], tasted_on="2026-01-02")
     r = api.get(f"/api/v1/coffees/{coffee['id']}/sensory").json()
     assert r["brew_review_count"] == 1 and len(r["entries"]) == 1 and r["entries"][0]["source"] == "tasting"
-    assert [h["enjoyment"] for h in r["enjoyment_history"]] == [9, 5]
+    assert [h["enjoyment"] for h in r["enjoyment_history"]] == [5, 9]  # oldest first
     assert api.get(f"/api/v1/coffees/{coffee['id']}").json()["enjoyment_rating"] == 8
     assert api.get("/api/v1/coffees/999/sensory").status_code == 404
 
