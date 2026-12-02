@@ -29,7 +29,9 @@
 - 5A acceptance (agent, frozen worktree at ca892f1): 23/23 scripted journeys pass; exploratory: no material defects; 3 minor fixed in 0bdb295.
 - 5.1 ledger guard: migration d5c1e8f3a274 (single-use `brew_correction_grant` + triggers).
 - Backend: `app/sensory/` (models, migration f8a3c6e2d915, service, journal read model, router), shared `app/photos/upload.py`. 1066 backend tests pass.
-- Remaining: frontend (journal, tasting form, cupping, visits, compare, coffee detail section), preview seed, docs (ADR-8, backup procedure), e2e, §36 verification, merge, preview launch, report.
+- d4d1ea8 frontend + idempotent sensory preview seed; latest commit: review fixes (opus review: no blind leaks; 2 must-fix + 6 should-fix all fixed). 1076 backend tests, 26 vitest, tsc/lint/build pass.
+- E2E `docs/qa/sensory-acceptance.mjs` (run from scratch e2e dir against lab-env 8013/5186): steps 1-10 pass; step 11-12 (sample assess with stage) returns stages=[] — investigate next (likely script timing or StagesEditor save), then steps 13-27.
+- Remaining: finish e2e, ADR-8 + backup procedure + personal-DB note in docs, §36 verification, merge fix/brewing-ledger-guard and feat/sensory-journal into main (--no-ff), migrate + seed the preview via scripts/preview.sh and restart on 5174/8001, §39 report.
 
 ## Next step
 Continue Phase 5 from the checkpoint above.
