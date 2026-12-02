@@ -44,7 +44,7 @@ export function OverviewPage() {
 
   return (
     <>
-      <PageHeader eyebrow={formatDate(todayISO())} title="Overview" actions={<ButtonLink to="/library/new" variant="primary">Add coffee</ButtonLink>}>
+      <PageHeader eyebrow={formatDate(todayISO())} title="Overview">
         What is on the shelf, what is still resting, and what is running low.
       </PageHeader>
 

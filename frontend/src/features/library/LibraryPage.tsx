@@ -69,11 +69,6 @@ export function LibraryPage() {
       <PageHeader
         eyebrow="Coffee library"
         title="The archive"
-        actions={
-          <ButtonLink to="/library/new" variant="primary">
-            <Icon name="plus" size={16} /> Add coffee
-          </ButtonLink>
-        }
       >
         Every coffee you have bought, tried or want to try. Bags and stock are tracked per coffee.
       </PageHeader>

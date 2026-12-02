@@ -61,7 +61,7 @@ export function AppShell() {
           <span className="wordmark__sub">Coffee archive</span>
         </NavLink>
         <SearchForm id="rail-search" />
-        <ButtonLink to="/library/new" variant="primary" className="rail__add">
+        <ButtonLink to="/library/new" variant="secondary" className="rail__add">
           <Icon name="plus" size={16} /> Add coffee
         </ButtonLink>
         <nav className="rail__nav" aria-label="Sections">
@@ -84,7 +84,7 @@ export function AppShell() {
           <span className="wordmark__name">BeanLog</span>
         </NavLink>
         <SearchForm id="top-search" />
-        <ButtonLink to="/library/new" variant="primary" size="sm" aria-label="Add coffee">
+        <ButtonLink to="/library/new" variant="secondary" size="sm" aria-label="Add coffee">
           <Icon name="plus" size={16} />
           <span className="topbar__add-label">Add</span>
         </ButtonLink>
