@@ -8,6 +8,7 @@ const NAV = [
   { to: '/', label: 'Overview', icon: 'overview', end: true },
   { to: '/library', label: 'Library', icon: 'library', end: false },
   { to: '/inventory', label: 'Inventory', icon: 'inventory', end: false },
+  { to: '/lab', label: 'Brewing Lab', icon: 'lab', end: false },
   { to: '/roasters', label: 'Roasters', icon: 'roasters', end: false },
   { to: '/wishlist', label: 'Wishlist', icon: 'wishlist', end: false },
 ] as const

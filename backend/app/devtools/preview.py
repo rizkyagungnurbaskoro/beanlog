@@ -185,6 +185,7 @@ class _Api:
 
         self.client = TestClient(app)
         self._keys = itertools.count(1)
+        self.key_prefix = "preview-seed"
 
     def _check(self, r: Any, what: str) -> Any:
         if r.status_code >= 300:
@@ -192,8 +193,14 @@ class _Api:
         return r.json() if r.content else None
 
     def post(self, path: str, body: Optional[dict] = None, keyed: bool = False) -> Any:
-        headers = {"Idempotency-Key": f"preview-seed-{next(self._keys):06d}"} if keyed else {}
+        headers = {"Idempotency-Key": f"{self.key_prefix}-{next(self._keys):06d}"} if keyed else {}
         return self._check(self.client.post(f"/api/v1{path}", json=body or {}, headers=headers), path)
+
+    def get(self, path: str, **params: Any) -> Any:
+        return self._check(self.client.get(f"/api/v1{path}", params=params), path)
+
+    def put(self, path: str, body: dict) -> Any:
+        return self._check(self.client.put(f"/api/v1{path}", json=body), path)
 
     def upload(self, coffee_id: int, data: bytes, filename: str, caption: str) -> Any:
         r = self.client.post(
@@ -211,9 +218,13 @@ def seed() -> str:
     data_dir, db_path = _target()
     _require_marker(data_dir)
     if _db_state(db_path) == "seeded":
-        if "seed-complete" not in (data_dir / MARKER).read_text():
+        marker = (data_dir / MARKER).read_text()
+        if "seed-complete" not in marker:
             raise PreviewError("A previous seed did not finish; run `reset` and seed again.")
-        return "Preview data already present; nothing was added (use `reset` to start over)."
+        if "brewing-seed-complete" in marker:
+            return "Preview data already present; nothing was added (use `reset` to start over)."
+        # A preview seeded before the Brewing Lab existed: add only the brewing demo.
+        return _seed_brewing(_Api(), data_dir)
     api = _Api()
     today = local_today()
 
@@ -303,7 +314,106 @@ def seed() -> str:
     api.post(f"/coffees/{coffees['cerrado']}/archive")
     with (data_dir / MARKER).open("a") as marker:
         marker.write("seed-complete\n")
-    return f"Seeded {len(ROASTERS)} roasters and {len(COFFEES)} coffees into {db_path}"
+    _seed_brewing(api, data_dir)
+    return f"Seeded {len(ROASTERS)} roasters, {len(COFFEES)} coffees and the brewing demo into {db_path}"
+
+
+def _seed_brewing(api: "_Api", data_dir: Path) -> str:
+    """Brewing Lab demo, entirely through the API: equipment, a recipe with two versions,
+    a general recipe, an experiment with one variation, completed and reviewed brews
+    (each deducting from a real bag through the ledger), a draft, and a preferred recipe.
+    Deterministic apart from timestamps relative to today."""
+    from app.core.clock import utcnow
+
+    api.key_prefix = "preview-seed-brewing"  # never collides with keys the base seed used
+    if api.get("/equipment", status="all"):
+        raise PreviewError("Brewing data already exists in this preview; run `reset` to start over.")
+    by_name = {c["name"]: c["id"] for c in api.get("/coffees", limit=200, status="all")["items"]}
+    guji, aceh = by_name["Guji Hambela Washed"], by_name["Aceh Gayo Wet-hulled"]
+
+    def active_bag(coffee_id: int) -> int:
+        bags = api.get("/bags", coffee_id=coffee_id, status="active")["items"]
+        return max(bags, key=lambda b: b["remaining_weight_mg"])["id"]
+
+    def at(days: int, hour: int) -> str:
+        t = (utcnow() - timedelta(days=days)).replace(hour=hour, minute=10, second=0, microsecond=0)
+        return t.isoformat().replace("+00:00", "Z")
+
+    eq = {}
+    for key, body in {
+        "v60": {"category": "brewer", "name": "Glass V60 02", "brand": "Hario", "model": "VDG-02"},
+        "aeropress": {"category": "brewer", "name": "AeroPress", "brand": "AeroPress"},
+        "c40": {"category": "grinder", "name": "Hand grinder", "brand": "Comandante", "model": "C40",
+                "setting_convention": "Clicks from fully closed", "calibration_notes": "Zeroed when new."},
+        "paper": {"category": "filter", "name": "V60 02 paper", "brand": "Hario"},
+        "kettle": {"category": "kettle", "name": "Gooseneck kettle"},
+    }.items():
+        body["notes"] = f"{DEMO_TAG}."
+        eq[key] = api.post("/equipment", body)["id"]
+
+    steps = [
+        {"kind": "bloom", "start_s": 0, "water_target_mg": 45 * G, "instruction": "Wet all the grounds, swirl"},
+        {"kind": "pour", "start_s": 45, "water_target_mg": 150 * G, "instruction": "Slow spiral"},
+        {"kind": "pour", "start_s": 75, "water_target_mg": 250 * G, "instruction": "Centre pour"},
+        {"kind": "drawdown", "start_s": 120, "water_target_mg": None, "instruction": "Gentle swirl, let it drain"},
+    ]
+    daily = api.post("/recipes", {
+        "name": "Daily V60", "method": "pour_over", "coffee_id": guji, "description": f"Everyday pour-over. {DEMO_TAG}.",
+        "dose_mg": 15 * G, "water_mg": 250 * G, "water_temp_c": 93, "grind_setting": "24 clicks", "target_time_s": 180,
+        "brewer_id": eq["v60"], "grinder_id": eq["c40"], "filter_id": eq["paper"], "steps": steps,
+    })
+    v1 = daily["current_version"]["id"]
+    daily = api.post(f"/recipes/{daily['id']}/versions", {
+        "dose_mg": 15 * G, "water_mg": 250 * G, "water_temp_c": 94, "grind_setting": "23 clicks", "target_time_s": 180,
+        "brewer_id": eq["v60"], "grinder_id": eq["c40"], "filter_id": eq["paper"], "steps": steps,
+        "change_note": "One click finer, one degree hotter",
+    })
+    v2 = daily["current_version"]["id"]
+    general = api.post("/recipes", {
+        "name": "AeroPress everyday", "method": "immersion", "coffee_id": None, "description": f"Works for most coffees. {DEMO_TAG}.",
+        "dose_mg": 14 * G, "water_mg": 220 * G, "water_temp_c": 90, "grind_setting": "18 clicks", "target_time_s": 120,
+        "brewer_id": eq["aeropress"], "grinder_id": eq["c40"],
+    })
+    api.put(f"/coffees/{guji}/preferred-recipe", {"recipe_id": daily["id"], "recipe_version_id": None})
+
+    exp = api.post("/experiments", {
+        "coffee_id": guji, "title": "Sweeter Guji", "objective": "sweetness",
+        "hypothesis": "A finer grind extracts more sugars without turning bitter.", "baseline_version_id": v2,
+    })
+    variant = api.post(f"/experiments/{exp['id']}/variants", {
+        "label": "Finer by 2", "hypothesis": "Two clicks finer than the baseline.", "changes": {"grind_setting": "21 clicks"},
+    })["experiment"]["arms"][-1]["version"]["id"]
+
+    def brew(bag_id: int, version: int, dose_g: float, when: str, review: Optional[dict] = None, experiment: Optional[int] = None,
+             objective: Optional[str] = None, **actual: Any) -> int:
+        draft = api.post("/brews", {"bag_id": bag_id, "recipe_version_id": version, "experiment_id": experiment,
+                                    "objective": objective}, keyed=True)
+        api.post(f"/brews/{draft['id']}/complete", {"dose_mg": int(dose_g * G), "brewed_at": when, **actual}, keyed=True)
+        if review:
+            api.put(f"/brews/{draft['id']}/review", review)
+        return draft["id"]
+
+    gb = active_bag(guji)
+    first = brew(gb, v1, 15, at(8, 1), water_mg=250 * G, water_temp_c=93, grind_setting="24 clicks", brew_time_s=175,
+                 observations="Even bed.", review={"sweetness": 2, "acidity": 4, "body": 2, "clarity": 3, "bitterness": 1,
+                                                    "enjoyment": 6, "observed_notes": ["lemon", "black tea"], "would_repeat": True,
+                                                    "next_time": "Try a click finer"})
+    brew(gb, v2, 15, at(6, 1), water_mg=250 * G, water_temp_c=94, grind_setting="23 clicks", brew_time_s=190,
+         review={"sweetness": 3, "acidity": 3, "body": 3, "clarity": 4, "bitterness": 1, "enjoyment": 8,
+                 "observed_notes": ["peach", "jasmine"], "would_repeat": True, "compared_to_session_id": first})
+    brew(gb, v2, 15, at(4, 1), experiment=exp["id"], objective="sweetness", water_mg=250 * G, water_temp_c=94,
+         grind_setting="23 clicks", brew_time_s=185,
+         review={"sweetness": 3, "acidity": 3, "enjoyment": 7, "objective_met": "partly", "observed_notes": ["peach"]})
+    brew(gb, variant, 15.2, at(2, 1), experiment=exp["id"], objective="sweetness", water_mg=250 * G, water_temp_c=94,
+         grind_setting="21 clicks", brew_time_s=215, observations="Slower drawdown.",
+         review={"sweetness": 4, "acidity": 3, "bitterness": 2, "enjoyment": 8, "objective_met": "yes",
+                 "observed_notes": ["peach", "honey"], "next_time": "Keep 21; watch bitterness"})
+    brew(active_bag(aceh), general["current_version"]["id"], 14, at(3, 23), water_mg=220 * G, water_temp_c=90, brew_time_s=125,
+         review={"body": 4, "bitterness": 2, "sweetness": 2, "enjoyment": 7, "observed_notes": ["cedar", "dark chocolate"]})
+    api.post("/brews", {"bag_id": gb, "recipe_version_id": v2}, keyed=True)  # an unfinished draft: nothing deducted
+    with (data_dir / MARKER).open("a") as marker:
+        marker.write("brewing-seed-complete\n")
+    return "Added the Brewing Lab demo: 5 equipment items, 2 recipes, 1 experiment, 5 brews and 1 draft."
 
 
 def _art(index: int, bag: tuple[int, int, int], label: tuple[int, int, int], ink: tuple[int, int, int]) -> bytes:

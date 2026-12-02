@@ -10,7 +10,7 @@
 | 3E | Visual identity and design system | Done (merged to main, `5cfdf13`) |
 | 3F | Functional frontend: Overview, Library, Inventory, Roasters, Wishlist | Done (merged to main, `5cfdf13`) |
 | 3G | Integration, browser verification, preview data, local launch | Done (merged to main, `5cfdf13`) |
-| 4 | Brewing sessions, recipes, tasting notes | Planned |
+| 4 | Brewing Lab: equipment, versioned recipes, brew sessions with exactly-once inventory deduction, reviews, experiments, recommendations, comparisons | Done (merged to main) |
 | 5 | Personal insights from real data | Planned |
 | 6 | Platform: Docker, persistent volume, CI, Atlas v0.2.1 deployment | Planned |
 

@@ -346,12 +346,13 @@ def test_void_restores_once_and_is_final(api):
 
 
 def test_completed_session_metadata_edits_never_touch_stock(api):
-    _, bag = setup_bag(api)
+    coffee, bag = setup_bag(api)
+    other_bag = mk_bag(api, coffee["id"])["bag"]
     draft = mk_draft(api, bag["id"])
     complete(api, draft["id"], 15_000)
     r = api.patch(f"{S}/{draft['id']}", json={"observations": "stalled drawdown", "water_temp_c": 91})
     assert r.status_code == 200 and r.json()["observations"] == "stalled drawdown"
-    for change in ({"dose_mg": 10_000}, {"bag_id": bag["id"]}, {"planned_dose_mg": 1}, {"brewed_at": "2026-01-01T00:00:00Z"}):
+    for change in ({"dose_mg": 10_000}, {"bag_id": other_bag["id"]}, {"planned_dose_mg": 1}, {"brewed_at": "2026-01-01T00:00:00Z"}):
         r = api.patch(f"{S}/{draft['id']}", json=change)
         assert r.status_code == 409 and r.json()["code"] == "session_locked", change
     assert len(events(api, bag["id"])) == 2
@@ -479,6 +480,8 @@ def test_experiment_workflow_variants_sessions_and_conclusion(api):
     assert r.status_code == 422
     r = api.post(f"{X}/{exp['id']}/conclude", json={"conclusion": "Finer was sweeter", "preferred_version_id": variant["version"]["id"]})
     assert r.json()["status"] == "concluded"
+    pref = api.get(f"/api/v1/coffees/{coffee['id']}/brewing").json()["preferred"]
+    assert pref["recipe_version_id"] == variant["version"]["id"]  # the winning arm, pinned
     assert post(api, S, {"bag_id": bag["id"], "experiment_id": exp["id"], "recipe_version_id": variant["version"]["id"]}).json()["code"] == "experiment_concluded"
     assert api.delete(f"{X}/{exp['id']}").json()["code"] == "experiment_has_brews"
     assert api.post(f"{X}/{exp['id']}/reopen").json()["status"] == "active"
@@ -616,3 +619,28 @@ def test_brewing_triggers_exist_after_migration(migrated_db):
     names = {n for (n,) in con.execute("SELECT name FROM sqlite_master WHERE type='trigger'")}
     con.close()
     assert set(REQUIRED_TRIGGERS) <= names
+
+
+# --- review follow-ups -----------------------------------------------------------
+
+
+def test_patch_with_unchanged_locked_values_is_accepted(api):
+    _, bag = setup_bag(api)
+    d = mk_draft(api, bag["id"], planned_dose_mg=15_000)
+    complete(api, d["id"])
+    r = api.patch(f"{S}/{d['id']}", json={"bag_id": bag["id"], "planned_dose_mg": 15_000, "observations": "ok"})
+    assert r.status_code == 200 and r.json()["observations"] == "ok"
+
+
+def test_complete_rejects_null_brewed_at(api):
+    _, bag = setup_bag(api)
+    d = mk_draft(api, bag["id"])
+    r = complete(api, d["id"], brewed_at=None)
+    assert r.status_code == 422
+
+
+def test_coffee_with_recipes_has_specific_delete_conflict(api):
+    coffee = make_coffee(api)
+    mk_recipe(api, coffee["id"])
+    r = api.delete(f"/api/v1/coffees/{coffee['id']}")
+    assert r.status_code == 409 and r.json()["code"] == "coffee_has_brewing_records"

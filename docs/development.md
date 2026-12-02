@@ -54,7 +54,7 @@ scripts/preview.sh status | stop | reset
 # if 8000/5173 are taken (e.g. your own dev servers):
 BEANLOG_PREVIEW_API_PORT=8001 BEANLOG_PREVIEW_WEB_PORT=5174 scripts/preview.sh start
 ```
-`backend/preview-data/` is git-ignored and separate from `backend/data/` (personal). `reset` deletes only the preview database and preview photos. The frontend is served as a production build (`vite preview`), because Vite 8 allows one dev server per project; logs are in `backend/preview-data/run/`.
+`backend/preview-data/` is git-ignored and separate from `backend/data/` (personal). `setup` on a preview seeded before Phase 4 migrates it and adds only the Brewing Lab demo (equipment, recipes, an experiment, reviewed brews deducted through the ledger); existing preview data is kept. `reset` deletes only the preview database and preview photos. The frontend is served as a production build (`vite preview`), because Vite 8 allows one dev server per project; logs are in `backend/preview-data/run/`.
 
 ### Frontend development
 `cd frontend && npm run dev` (http://127.0.0.1:5173, proxies `/api` to `BEANLOG_API_ORIGIN`, default `http://127.0.0.1:8000`). Unit tests: `npm test` (vitest; exact unit conversion, money, freshness copy, idempotency key lifecycle). Browser journeys were verified with Playwright (`playwright-core`, system Chrome) from a scratch directory; that tooling is not a project dependency.
@@ -94,3 +94,8 @@ Installed at project scope with the `skills` CLI (v1.9.1) as copies in `.claude/
 - Restore check: `DISABLE_TELEMETRY=1 npx skills experimental_install --dry-run -a claude-code` lists the 4 pinned commits. A real restore installs into `.agents/skills/` with symlinks (a different layout); only use it with `--frozen-lockfile` and review the result.
 - Do not run `skills update` automatically; upgrading needs a review of the upstream diff and owner approval.
 - The `skills` CLI sends install telemetry unless `DISABLE_TELEMETRY=1` is set.
+
+## Personal data and sync folders
+- `backend/data/beanlog.db` is personal. Tools, tests, the preview and agents never open, migrate or delete it; upgrade it yourself after a backup (`cd backend && .venv/bin/python -m alembic upgrade head`).
+- A file-sync service has repeatedly created `… 2` copies (files in Phase 3, empty folders since). Check `git status` before staging and never delete them blindly; consider excluding the project folder from sync.
+- Browser acceptance for the Brewing Lab: `docs/qa/brewing-lab-acceptance.mjs` (run against an isolated preview only).

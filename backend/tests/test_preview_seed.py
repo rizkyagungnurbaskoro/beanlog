@@ -81,6 +81,18 @@ def test_seed_once_then_reset(tmp_path, monkeypatch):
             p["caption"].startswith("Synthetic demo artwork")
             for c in photos for p in api.get(f"/api/v1/coffees/{c['id']}/photos").json()["items"]
         )
+        # Brewing demo: every completed brew deducted exactly its dose through the ledger.
+        assert len(api.get("/api/v1/equipment").json()) == 5
+        brews = api.get("/api/v1/brews", params={"status": "all", "limit": 100}).json()["items"]
+        completed = [b for b in brews if b["status"] == "completed"]
+        assert len(completed) == 5 and sum(b["status"] == "draft" for b in brews) == 1
+        assert all(b["review"] for b in completed)
+        for b in completed:
+            events = api.get(f"/api/v1/bags/{b['bag']['id']}/events", params={"limit": 200}).json()["items"]
+            owned = [e for e in events if e["brew_session_id"] == b["id"]]
+            assert [e["id"] for e in owned] == [b["consumption_event_id"]] and owned[0]["delta_mg"] == -b["dose_mg"]
+        overview = api.get("/api/v1/brewing/overview").json()
+        assert len(overview["preferred"]) == 1 and len(overview["active_experiments"]) == 1
     reset_db_state()
     assert "beanlog.db" in preview.reset()
     assert not (target / "beanlog.db").exists() and not (target / "photos").exists()
@@ -118,3 +130,29 @@ def test_interrupted_seed_is_not_reported_as_complete(tmp_path, monkeypatch):
     reset_db_state()
     preview.reset()
     assert "seed-complete" not in (target / preview.MARKER).read_text()
+
+
+def test_seed_adds_brewing_demo_to_an_older_preview(tmp_path, monkeypatch):
+    """A preview seeded before Phase 4 gets the brewing demo without losing its data."""
+    target = tmp_path / "preview"
+    target.mkdir()
+    _point_at(monkeypatch, target)
+    preview.init()
+    _migrate()
+    real = preview._seed_brewing
+    monkeypatch.setattr(preview, "_seed_brewing", lambda api, data_dir: "skipped")
+    preview.seed()
+    reset_db_state()
+    monkeypatch.setattr(preview, "_seed_brewing", real)
+    from fastapi.testclient import TestClient
+    from app.main import app
+
+    with TestClient(app) as api:
+        before = api.get("/api/v1/coffees", params={"status": "all", "limit": 200}).json()["total"]
+    reset_db_state()
+    assert "Brewing Lab demo" in preview.seed()
+    reset_db_state()
+    assert "nothing was added" in preview.seed()
+    with TestClient(app) as api:
+        assert api.get("/api/v1/coffees", params={"status": "all", "limit": 200}).json()["total"] == before
+        assert api.get("/api/v1/brews", params={"limit": 100}).json()["total"] == 5

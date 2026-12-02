@@ -14,6 +14,7 @@ import { WishlistPage } from '../features/wishlist/WishlistPage'
 import { AppShell } from './AppShell'
 import { NotFound, RouteError } from './RouteStates'
 
+// The Brewing Lab loads on first visit, keeping the main bundle small.
 export const router = createBrowserRouter([
   {
     element: <AppShell />,
@@ -30,6 +31,20 @@ export const router = createBrowserRouter([
       { path: '/roasters/new', element: <RoasterFormPage /> },
       { path: '/roasters/:roasterId', element: <RoasterDetailPage /> },
       { path: '/roasters/:roasterId/edit', element: <RoasterFormPage /> },
+      { path: '/lab', lazy: () => import('../features/brewing/LabPage').then((m) => ({ Component: m.LabPage })) },
+      { path: '/lab/brew', lazy: () => import('../features/brewing/Brew').then((m) => ({ Component: m.StartBrewPage })) },
+      { path: '/lab/brews', lazy: () => import('../features/brewing/History').then((m) => ({ Component: m.HistoryPage })) },
+      { path: '/lab/brews/:sessionId', lazy: () => import('../features/brewing/Brew').then((m) => ({ Component: m.SessionPage })) },
+      { path: '/lab/compare', lazy: () => import('../features/brewing/History').then((m) => ({ Component: m.ComparePage })) },
+      { path: '/lab/recipes', lazy: () => import('../features/brewing/Recipes').then((m) => ({ Component: m.RecipesPage })) },
+      { path: '/lab/recipes/new', lazy: () => import('../features/brewing/Recipes').then((m) => ({ Component: m.RecipeFormPage })) },
+      { path: '/lab/recipes/:recipeId', lazy: () => import('../features/brewing/Recipes').then((m) => ({ Component: m.RecipeDetailPage })) },
+      { path: '/lab/recipes/:recipeId/version', lazy: () => import('../features/brewing/Recipes').then((m) => ({ Component: m.RecipeFormPage })) },
+      { path: '/lab/experiments', lazy: () => import('../features/brewing/Experiments').then((m) => ({ Component: m.ExperimentsPage })) },
+      { path: '/lab/experiments/new', lazy: () => import('../features/brewing/Experiments').then((m) => ({ Component: m.NewExperimentPage })) },
+      { path: '/lab/experiments/:experimentId', lazy: () => import('../features/brewing/Experiments').then((m) => ({ Component: m.ExperimentPage })) },
+      { path: '/lab/recommend', lazy: () => import('../features/brewing/Recommend').then((m) => ({ Component: m.RecommendPage })) },
+      { path: '/lab/equipment', lazy: () => import('../features/brewing/EquipmentPage').then((m) => ({ Component: m.EquipmentPage })) },
       { path: '/wishlist', element: <WishlistPage /> },
       { path: '/search', element: <SearchPage /> },
       { path: '*', element: <NotFound /> },

@@ -321,7 +321,12 @@ class SessionUpdate(_Actuals):
 
 class SessionComplete(_Actuals):
     dose_mg: DoseMg
-    brewed_at: Optional[Timestamp] = None
+    brewed_at: Optional[Timestamp] = None  # omit to keep the draft's time; null is refused
+
+    @model_validator(mode="before")
+    @classmethod
+    def _required(cls, data: Any) -> Any:
+        return _reject_nulls(data, ("brewed_at",))
 
 
 class DoseCorrection(RequestModel):

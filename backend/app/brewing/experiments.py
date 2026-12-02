@@ -18,6 +18,7 @@ from app.brewing.schemas import (
     ExperimentCreate,
     ExperimentRead,
     ExperimentUpdate,
+    PreferredSet,
     StepIn,
     VariantCreate,
     VariantResult,
@@ -26,6 +27,7 @@ from app.brewing.service import (
     PARAM_FIELDS,
     derive_recipe,
     get_version,
+    set_preferred,
     version_params,
     version_read,
     version_steps_in,
@@ -268,6 +270,11 @@ def conclude(db: Session, experiment_id: int, data: ExperimentConclude) -> BrewE
     exp.preferred_version_id = data.preferred_version_id
     exp.concluded_at = now
     exp.updated_at = now
+    if data.preferred_version_id is not None:
+        # The winning arm becomes the coffee's preferred recipe, pinned to the tested version,
+        # in the same transaction as the conclusion.
+        version = get_version(db, data.preferred_version_id)
+        set_preferred(db, exp.coffee_id, PreferredSet(recipe_id=version.recipe_id, recipe_version_id=version.id), commit_now=False)
     commit(db)
     return exp
 

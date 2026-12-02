@@ -204,6 +204,8 @@ export interface InventoryEvent {
   occurred_at: ISODateTime
   created_at: ISODateTime
   effective_delta_mg: number | null
+  /** Set when the event is a brew's consumption or one of its corrections. */
+  brew_session_id?: number | null
 }
 
 export interface BagWriteResult {
