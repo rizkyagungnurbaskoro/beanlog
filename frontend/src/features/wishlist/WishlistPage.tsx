@@ -14,6 +14,7 @@ import { invalidateCatalog } from '../../lib/hooks'
 import { RegisterBagDialog } from '../inventory/BagDialogs'
 import { stockLine } from '../library/coffeeHelpers'
 import './wishlist.css'
+import { WishlistStrip } from '../intelligence/Contextual'
 
 const PAGE = 20
 
@@ -60,6 +61,7 @@ export function WishlistPage() {
       <PageHeader eyebrow="Wishlist" title="Coffees to look for">
         Coffees you want to buy or buy again. Registering a purchase never removes one from here unless you choose to.
       </PageHeader>
+      <WishlistStrip />
       <section className="filters">
         <form className="filters__row" role="search" onSubmit={(e: FormEvent) => { e.preventDefault(); update({ q: q.trim() || null }) }}>
           <div className="field filters__search">

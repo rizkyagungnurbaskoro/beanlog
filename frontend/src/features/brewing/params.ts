@@ -7,7 +7,7 @@ import { mgToGramsInput, parseGramsToMg } from '../../lib/format'
 import { durationInput, parseDuration, parseTemp } from './brewFormat'
 
 export function invalidateBrewing(qc: QueryClient) {
-  for (const key of ['lab', 'recipes', 'recipe', 'versions', 'brews', 'brew', 'experiments', 'experiment', 'coffee-brewing', 'equipment']) {
+  for (const key of ['lab', 'recipes', 'recipe', 'versions', 'brews', 'brew', 'experiments', 'experiment', 'coffee-brewing', 'equipment', 'intel']) {
     void qc.invalidateQueries({ queryKey: [key] })
   }
 }

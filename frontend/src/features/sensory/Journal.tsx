@@ -27,6 +27,7 @@ import { todayISO } from '../../lib/format'
 import { useCoffeeOptions } from '../brewing/params'
 import { AssessmentFields, CoffeeIdentity, DescriptorInput, EntryRow, Notes, OriginTag, ProfileBars, SensoryNav } from './parts'
 import { type Assessment, CONTEXT_LABELS, invalidateSensory, contextOptions, entryName, hasProfile, normalizeNote, ORIGIN_LABELS, SCALE_NOTE, STAGE_SUGGESTIONS, whenText } from './sensoryFormat'
+import { TasteStrip } from '../intelligence/Contextual'
 
 const PAGE = 25
 
@@ -85,6 +86,7 @@ export function JournalPage() {
         Every reviewed brew and every tasting — at home, in cafés, at roasteries and cupping tables — in one place. Brew reviews are read from the Brewing Lab, never copied.
       </PageHeader>
       <SensoryNav />
+      <TasteStrip />
       <div className="sx-layout">
         <div>
           <form className="sx-filters" role="search" aria-label="Filter the journal" onSubmit={(e) => { e.preventDefault(); update({ q: q.trim() }) }}>

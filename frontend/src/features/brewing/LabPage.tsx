@@ -8,6 +8,7 @@ import { formatGrams, plural } from '../../lib/format'
 import { METHOD_LABELS, objectiveLabel } from './brewFormat'
 import { SessionRow } from './parts'
 import './brewing.css'
+import { NextBrewStrip } from '../intelligence/Contextual'
 
 export function LabNav() {
   return (
@@ -34,6 +35,7 @@ export function LabPage() {
         Recipes with version history, brews that deduct exactly what you used, and small experiments toward the cup you want.
       </PageHeader>
       <LabNav />
+      <NextBrewStrip />
       {overview.isPending ? (
         <LoadingRows rows={6} label="Loading the lab" />
       ) : overview.isError ? (
