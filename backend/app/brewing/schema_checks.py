@@ -17,4 +17,8 @@ REQUIRED_TRIGGERS: tuple[str, ...] = (
     "trg_brew_session_ledger_update",
     "trg_brew_session_undeletable",
     "trg_brew_review_completed",
+    # d5c1e8f3a274: brew-owned corrections need a single-use grant
+    "trg_inventory_event_brew_correction",
+    "trg_inventory_event_brew_grant_used",
+    "trg_brew_correction_grant_insert",
 )

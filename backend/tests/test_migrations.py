@@ -71,9 +71,10 @@ LIBRARY = "a41d7e9c5b82"
 INVENTORY = "c7e25b94d1a3"
 PHOTOS = "e3a9d7c41f58"
 BREWING = "b7d4e2a9c613"
+LEDGER_GUARD = "d5c1e8f3a274"
 BREWING_TABLES = {
     "equipment", "recipe", "recipe_version", "recipe_step", "coffee_preferred_recipe",
-    "brew_experiment", "experiment_variant", "brew_session", "brew_review",
+    "brew_experiment", "experiment_variant", "brew_session", "brew_review", "brew_correction_grant",
 }
 
 
@@ -151,10 +152,11 @@ def test_head_is_library_revision_on_top_of_baseline(cfg):
     script = ScriptDirectory.from_config(cfg)
     assert len(script.get_heads()) == 1
     assert script.get_revision(LIBRARY).down_revision == BASELINE
-    assert head(cfg) == BREWING
+    assert head(cfg) == LEDGER_GUARD
     assert script.get_revision(INVENTORY).down_revision == LIBRARY
     assert script.get_revision(PHOTOS).down_revision == INVENTORY
     assert script.get_revision(BREWING).down_revision == PHOTOS
+    assert script.get_revision(LEDGER_GUARD).down_revision == BREWING
 
 
 def test_empty_to_head_creates_library_schema(cfg, db_path):
@@ -335,3 +337,23 @@ def test_migrated_schema_matches_create_all(cfg, db_path, tmp_path):
     for table in LIBRARY_TABLES | INVENTORY_TABLES:
         assert migrated[table]["checks"], table
         assert migrated[table] == created[table], table
+
+
+def test_ledger_guard_revision_is_additive_and_reversible(cfg, db_path):
+    guard = {"trg_inventory_event_brew_correction", "trg_inventory_event_brew_grant_used", "trg_brew_correction_grant_insert"}
+
+    def triggers():
+        con = _connect(db_path)
+        try:
+            return {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='trigger'")}
+        finally:
+            con.close()
+
+    command.upgrade(cfg, BREWING)
+    before = triggers()
+    command.upgrade(cfg, LEDGER_GUARD)
+    assert triggers() == before | guard and "brew_correction_grant" in tables(db_path)
+    command.downgrade(cfg, BREWING)
+    assert triggers() == before and "brew_correction_grant" not in tables(db_path)
+    command.upgrade(cfg, "head")
+    assert guard <= triggers()

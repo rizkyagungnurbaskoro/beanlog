@@ -396,3 +396,21 @@ class BrewReview(Base):
     updated_at: Mapped[datetime] = mapped_column(
         UTCDateTime, nullable=False, default=utcnow, onupdate=utcnow
     )
+
+
+class BrewCorrectionGrant(Base):
+    """Single-use permission for the brew service to correct a brew-owned consumption event.
+
+    Written by ``sessions._correct``/``_void`` inside their write transaction just
+    before the correction; a trigger refuses any correction of a brew-owned event
+    without a grant, and another trigger consumes the grant as the correction is
+    inserted. The session row is then updated and its ledger trigger re-checks that
+    dose and effective consumption agree. Rows never outlive a transaction in normal
+    operation (ADR-7, "Brew-owned corrections").
+    """
+
+    __tablename__ = "brew_correction_grant"
+
+    event_id: Mapped[int] = mapped_column(
+        ForeignKey("inventory_event.id"), primary_key=True, autoincrement=False
+    )
