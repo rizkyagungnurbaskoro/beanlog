@@ -10,6 +10,7 @@ from app.db.session import check_database
 from app.inventory.router import router as inventory_router
 from app.library.router import router as library_router
 from app.photos.router import router as photos_router
+from app.sensory.router import router as sensory_router
 
 app = FastAPI(title=APP_NAME, version=APP_VERSION)
 register_exception_handlers(app)
@@ -17,6 +18,7 @@ app.include_router(library_router)
 app.include_router(inventory_router)
 app.include_router(photos_router)
 app.include_router(brewing_router)
+app.include_router(sensory_router)
 
 
 def get_readiness_check() -> Callable[[], bool]:
