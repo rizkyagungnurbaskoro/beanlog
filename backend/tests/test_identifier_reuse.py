@@ -72,6 +72,7 @@ def test_reorder_and_normalization_keep_stable_ids(api):
     assert [n["position"] for n in new["tasting_notes"]] == [0, 1, 2]
 
 
+@pytest.mark.sqlite_only("sqlite_autoincrement; PostgreSQL identity sequences: tests/test_pg_parity.py")
 @pytest.mark.parametrize("table", TABLES)
 def test_sqlite_never_reuses_highest_id_at_db_level(migrated_db, table):
     """Direct SQL, independent of the API: delete the highest id, insert again."""

@@ -1,7 +1,7 @@
 # Architecture
 
 ## Approved constraints
-- Single-user modular monolith: one FastAPI process, one SQLite database on persistent storage, React SPA.
+- Single-user modular monolith: one FastAPI process, one database (SQLite on persistent storage, or PostgreSQL since Phase 7B, ADR-11), React SPA.
 - Synchronous SQLAlchemy 2.x; Alembic migrations for every schema change.
 - Configuration from environment variables; `/health` for liveness/readiness.
 - Target deployment: Atlas v0.2.1 (later phase). No microservices, Kubernetes, Redis or distributed databases.
@@ -19,7 +19,8 @@
 | `BEANLOG_ENV` | `development` | `development`, `test` or `production` |
 | `BEANLOG_DATA_DIR` | `<backend>/data` (independent of CWD) | Default dir is auto-created. An explicit value must be an absolute, existing, writable directory or startup fails with a `ConfigError`. |
 | `BEANLOG_TIMEZONE` | `UTC` | IANA name (e.g. `Asia/Jakarta`, `Asia/Kuala_Lumpur`, `UTC`) defining "today" for freshness and date validation; validated with stdlib `zoneinfo` (invalid name fails settings load). Containers need the OS tzdata package (a system package, not a Python dependency). Stored timestamps stay UTC. |
-| `BEANLOG_DATABASE_URL` | `sqlite:///<DATA_DIR>/beanlog.db` | Wins over `DATA_DIR`. Parsed with SQLAlchemy `make_url`; only `sqlite` (pysqlite) with an absolute file path is accepted. |
+| `BEANLOG_DATABASE_URL` | `sqlite:///<DATA_DIR>/beanlog.db` | Wins over `DATA_DIR`. Parsed with SQLAlchemy `make_url`; `sqlite` (pysqlite) with an absolute file path, or `postgresql+psycopg://` (Phase 7B; runtime role). The scheme selects the backend; there is no fallback |
+| `BEANLOG_MIGRATION_DATABASE_URL` / `BEANLOG_ADMIN_DATABASE_URL` (+ `*_PASSWORD_FILE`), `BEANLOG_DB_*` pool and timeout settings | unset | Phase 7B, PostgreSQL only: owner and maintenance roles, password files, pool and lock/statement timeouts. See `docs/postgresql.md` §2 |
 | `BEANLOG_REGISTRATION` | `closed` | Phase 7A. `closed` (accounts only via the operator CLI) or `invite` (single-use invite codes from `python -m app.identity.admin create-invite`). There is no open sign-up |
 | `BEANLOG_COOKIE_SECURE` | unset → `true` in `production`, else `false` | Phase 7A. `Secure` flag on the session cookies; set `false` only for a plain-HTTP loopback deployment that browsers do not treat as a secure context |
 | `BEANLOG_ALLOWED_HOSTS` | unset (any) | Phase 7A. Comma-separated `Host` values accepted on `/api` (others → 421); a DNS-rebinding guard for a private deployment, e.g. `beanlog.localhost:8080` |
@@ -32,6 +33,12 @@ Precedence: real environment variables > `backend/.env` > defaults. `.env.exampl
 - `PRAGMA foreign_keys=ON` on every connection; `check_same_thread=False`; 5 s busy timeout; default pool. WAL is not enabled (see ADR-2).
 - `get_db()` yields a request-scoped session and always closes it. It never commits: services commit explicitly. `Session.close()` rolls back uncommitted work and releases the connection, so no explicit rollback is needed.
 - No `create_all`; the schema changes only through Alembic.
+
+### PostgreSQL (Phase 7B, ADR-11)
+- Separate Alembic tree `backend/alembic_postgresql/` (`alembic -n postgresql …`), baseline `7b1e0c4a9d20` ≙ SQLite head `9b2f6d1c7e45`; structural parity is tested.
+- Three roles (owner / runtime / maintenance), RLS forced on all 21 workspace tables with a transaction-local `beanlog.workspace_id`, composite same-workspace foreign keys, PL/pgSQL invariant triggers (SQLSTATE 23B01, same tokens).
+- `write_transaction` takes per-workspace advisory locks instead of `BEGIN IMMEDIATE`; lock/deadlock/serialisation/statement timeouts map to 503 `database_busy`.
+- Operations: `app.ops.pg_roles`, `pg_schema`, `pg_import` (SQLite → PostgreSQL), `pg_post_restore`; dev cluster `scripts/pg-dev.sh`. Full reference: `docs/postgresql.md`.
 
 ### Readiness
 `/health/ready` runs `SELECT 1`: 200 `{"status":"ok","database":"ok"}` or a sanitized 503 `{"status":"unavailable","database":"error"}` (details only in server logs). It verifies connectivity, **not** that migrations are applied.
@@ -222,6 +229,7 @@ Mount the persistent volume and set `BEANLOG_DATA_DIR` to its absolute path. The
 | 8 | 2026-12-02 | Sensory Journal: one `tasting` table for all non-brew tastings (home/café/visit/cupping sample); the journal is a UNION ALL read model over brew reviews and tastings (no copies); 0–5 intensities incl. aftertaste, separate 1–5 balance, 1–10 enjoyment, NULL ≠ 0; free-text labels kept beside optional catalogue links; cupping draft→completed lifecycle with DB triggers and one-way blind reveal; visits with shared hardened photo storage; comparisons keep evidence types apart; no inventory effect | Approved (owner Phase 5 mission brief) |
 | 9 | 2026-12-02 | Coffee Intelligence: read-only analytics over existing records (no migration, no persisted derived data); central exclusion rules; per-currency integer money; coffee-level vs assessment-level taste summaries; deterministic evidence/hypothesis recommendations; no external AI or services | Implemented (owner review pending) |
 | 10 | 2026-12-09 | Identity and workspaces: shared database with `workspace_id` on every owned table (owner decision), one private workspace per account, opaque device sessions with rotating refresh tokens, HttpOnly cookies + CSRF header (web) and bearer (mobile contract), Argon2id (`argon2-cffi`), closed/invite registration, legacy data in an unclaimed workspace claimed by the operator CLI, UUIDv7 public ids, layered isolation (triggers, ORM criteria, SQL guard), transactional migration `9b2f6d1c7e45` | Implemented on `feat/identity-workspaces` (owner Phase 7A brief); items marked *Proposed* in the ADR await confirmation |
+| 11 | 2026-12-09 | PostgreSQL as a second first-class backend: psycopg 3.3.9; PostgreSQL ≥ 15; selected by URL scheme with no fallback; own Alembic baseline equivalent to SQLite head; owner/runtime/maintenance roles with least privilege; FORCE RLS keyed on a transaction-local workspace setting (fail closed); composite FKs replace isolation triggers; invariant triggers raise SQLSTATE 23B01 with the SQLite tokens; per-workspace and identity advisory locks at READ COMMITTED with no blind retries; one-shot verified SQLite→PostgreSQL import; `pg_dump`/`pg_restore` + post-restore session revocation. SQLite stays supported | Implemented on `feat/postgresql-readiness` (owner Phase 7B brief); Atlas hosting not implemented |
 | 4 | 2026-11-29 | Inventory ledger: append-only integer-mg events (no `finish` event), `SUM(delta_mg)` as the only stock, bags never deleted, permanent cancellation, correction/finish/reopen rules, 50 kg bounds, DB triggers as backstop, `BEGIN IMMEDIATE` write transactions opened only by the outermost use case, persistent required idempotency keys (no pruning), `BEANLOG_TIMEZONE`, ISO 4217 money table, additive coffee stock fields | Approved (owner, Phase 3C) |
 
 ### ADR-3 deferred requirements (Phase 3D photos) — implemented, see "Photos"

@@ -323,6 +323,13 @@ that work. Its exit criterion changed in one respect: the alpha is not migrated 
 Existing data moves into an *unclaimed* legacy workspace that the owner claims with the
 operator CLI when the alpha is upgraded.
 
+Phase 7B (2026-12-09, ADR-11, `docs/postgresql.md`) implements decision 3 as a
+*capability*: PostgreSQL is a first-class backend with RLS, parity tests and a verified
+SQLite→PostgreSQL import. Nothing was migrated: the alpha, the personal database and
+Brew Bench are untouched, and Atlas does not host PostgreSQL yet. The sync substrate
+(phase 2 below) can now be designed on PostgreSQL directly; mobile records were not
+imported.
+
 **Questions as originally asked (answered above)**
 
 1. Confirm BeanLog Core as the canonical backend (§2), or choose Vapor + connector.

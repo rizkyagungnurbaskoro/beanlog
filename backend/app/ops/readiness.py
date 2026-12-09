@@ -16,6 +16,39 @@ logger = logging.getLogger(__name__)
 
 
 def check_ready() -> bool:
+    """Production readiness for the configured backend."""
+    try:
+        backend = get_settings().database_backend
+    except (ConfigError, ValidationError):
+        logger.exception("Schema readiness check failed")
+        return False
+    return _check_ready_postgresql() if backend == "postgresql" else _check_ready_sqlite()
+
+
+def _check_ready_postgresql() -> bool:
+    """True only if the configured database answers and records exactly this image's
+    head revision. Uses the runtime role's pool; connecting never creates a database,
+    and nothing is migrated. Reasons are logged, never returned."""
+    from sqlalchemy.exc import SQLAlchemyError
+
+    from app.db.session import get_engine
+    from app.ops import pg_schema
+    from app.ops.schema import classify
+
+    try:
+        with get_engine().connect() as conn:
+            revision = pg_schema.read_revision(conn)
+    except (SQLAlchemyError, OSError, ConfigError, ValidationError, RuntimeError):
+        logger.exception("Schema readiness check failed")
+        return False
+    state = classify(revision)
+    if state is not SchemaState.CURRENT:
+        logger.error("Schema not ready: state=%s revision=%s", state.value, revision)
+        return False
+    return True
+
+
+def _check_ready_sqlite() -> bool:
     """True only if the database file exists, is at head and answers SELECT 1.
 
     Never creates the database: the file is inspected read-only first, and the

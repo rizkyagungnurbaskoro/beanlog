@@ -6,6 +6,8 @@ import zlib
 from pathlib import Path
 
 import pytest
+
+from tests import dbraw
 from alembic import command
 from alembic.config import Config
 
@@ -275,14 +277,12 @@ def test_storage_key_resolution_refuses_traversal(isolated_db):
 # --- database backstops and migration ---------------------------------------------
 
 
-def _raw(engine) -> sqlite3.Connection:
-    con = sqlite3.connect(engine.url.database)
-    con.execute("PRAGMA foreign_keys=ON")
-    return con
+def _raw(engine):
+    return dbraw.raw()
 
 
 def _row(coffee_id: int, n: int, bag_id=None) -> tuple:
-    return (coffee_id, bag_id, "package", f"{n:032x}.png", "image/png", 10, 1, 1, f"{n:064x}", 0, n, "2025-01-01 00:00:00")
+    return (coffee_id, bag_id, "package", f"{n:032x}.png", "image/png", 10, 1, 1, f"{n:064x}", False, n, "2025-01-01 00:00:00")
 
 
 INSERT = ("INSERT INTO coffee_photo (workspace_id, public_id, coffee_id, bag_id, kind, storage_key, content_type, byte_size, "
@@ -297,23 +297,24 @@ def test_triggers_enforce_limit_ownership_and_immutability(api, migrated_db):
     try:
         for n in range(10):
             con.execute(INSERT, _row(cid, n + 1))
-        with pytest.raises(sqlite3.IntegrityError, match="coffee_photo_limit"):
+        with pytest.raises(dbraw.IntegrityError, match="coffee_photo_limit"):
             con.execute(INSERT, _row(cid, 50))
-        with pytest.raises(sqlite3.IntegrityError, match="coffee_photo_bag_mismatch"):
+        with pytest.raises(dbraw.IntegrityError, match="coffee_photo_bag_mismatch"):
             con.execute(INSERT, _row(other, 60, foreign_bag))
         con.execute(INSERT, _row(other, 61))
-        with pytest.raises(sqlite3.IntegrityError, match="coffee_photo_bag_mismatch"):
+        with pytest.raises(dbraw.IntegrityError, match="coffee_photo_bag_mismatch"):
             con.execute("UPDATE coffee_photo SET bag_id=? WHERE sha256=?", (foreign_bag, f"{61:064x}"))
-        with pytest.raises(sqlite3.IntegrityError, match="coffee_photo_immutable"):
+        with pytest.raises(dbraw.IntegrityError, match="coffee_photo_immutable"):
             con.execute("UPDATE coffee_photo SET storage_key=? WHERE sha256=?", (f"{99:032x}.png", f"{61:064x}"))
-        with pytest.raises(sqlite3.IntegrityError, match="UNIQUE"):
-            con.execute("UPDATE coffee_photo SET is_primary=1 WHERE coffee_id=?", (cid,))
-        with pytest.raises(sqlite3.IntegrityError, match="CHECK"):
-            con.execute(INSERT, (other, None, "package", "../../evil.png", "image/png", 10, 1, 1, "f" * 64, 0, 0, "2025-01-01"))
+        with pytest.raises(dbraw.IntegrityError, match=dbraw.UNIQUE):
+            con.execute("UPDATE coffee_photo SET is_primary=TRUE WHERE coffee_id=?", (cid,))
+        with pytest.raises(dbraw.IntegrityError, match=dbraw.CHECK):
+            con.execute(INSERT, (other, None, "package", "../../evil.png", "image/png", 10, 1, 1, "f" * 64, False, 0, "2025-01-01"))
     finally:
         con.close()
 
 
+@pytest.mark.sqlite_only("SQLite Alembic history (photo revision up/down); PostgreSQL has one baseline: tests/test_pg_migrations.py")
 def test_photo_migration_lifecycle(isolated_db):
     cfg = Config(str(Path(__file__).resolve().parents[1] / "alembic.ini"))
     cfg.attributes["configure_logger"] = False

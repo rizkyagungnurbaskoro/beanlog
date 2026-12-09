@@ -14,6 +14,8 @@ from sqlalchemy.engine import make_url
 
 from app.core.config import get_settings
 
+pytestmark = pytest.mark.sqlite_only("raw sqlite3 trigger matrix with typeof()/affinity cases; PostgreSQL parity: tests/test_pg_parity.py")
+
 MAX = 50_000_000
 NOW = "2026-01-01 00:00:00"
 BLANKS = {

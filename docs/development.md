@@ -8,7 +8,7 @@ See README. Python venv lives in `backend/.venv`; Node deps in `frontend/node_mo
 |---|---|
 | Backend deps | `backend/.venv/bin/python -m pip check` |
 | Backend compile | `backend/.venv/bin/python -m compileall -q backend/app backend/alembic backend/tests` |
-| Backend tests | `cd backend && .venv/bin/python -m pytest` |
+| Backend tests | `scripts/test.sh regression` (SQLite) and `scripts/test.sh postgresql` — tiers below |
 | Frontend | `cd frontend && npm run lint && npm run typecheck && npm test && npm run build` |
 | Repo | `git diff --check`, `git status --short` |
 
@@ -61,6 +61,21 @@ BEANLOG_PREVIEW_API_PORT=8001 BEANLOG_PREVIEW_WEB_PORT=5174 scripts/preview.sh s
 
 ### Tests
 `cd backend && .venv/bin/python -m pytest`. Every test runs against a temporary file-backed SQLite database; an autouse fixture sets the environment, resets settings/engine caches (disposing engines first) and asserts the default `backend/data/beanlog.db` is never created or modified. Tests run in file order; no randomisation plugin is installed.
+
+Each test gets a private copy of one database migrated once per session (`sqlite_template` in `tests/conftest.py`); `tests/test_migrations.py` proves the copy is identical to a fresh `alembic upgrade head`. `BEANLOG_TEST_MIGRATE_EACH=1` migrates per test instead (release tier). Password hashing in tests uses tiny Argon2id parameters (`_fast_password_hashing`); the production parameters have their own tests.
+
+#### Testing tiers (`scripts/test.sh`)
+| Tier | When | Command | What it covers |
+|---|---|---|---|
+| Quick | while developing | `scripts/test.sh quick tests/test_bags_api.py -k close` | the files or tests you name, SQLite, one process |
+| Regression | before every commit | `scripts/test.sh regression` | the full suite on SQLite, files sharded over min(4, CPUs − 2) processes, then `serial` tests |
+| PostgreSQL | before merging database, auth or isolation work | `scripts/pg-dev.sh up 18 && scripts/test.sh postgresql 18` | the full suite on PostgreSQL: parity, RLS, roles, concurrency; 3 workers (the disposable VM has 2 CPUs; measured 2 → 164 s, 3 → 122 s, 4 → 105 s) |
+| Acceptance | before merging user-facing or packaging work | `scripts/preview.sh start` (+ `BEANLOG_PREVIEW_DATABASE=postgresql`), the `docs/qa/*-acceptance.mjs` suites, frontend gates, image build | browser journeys, production image start (manual, see `docs/postgresql.md` §7) |
+| Release | before a release or a schema change | `scripts/pg-dev.sh up 18 && scripts/pg-dev.sh up 15 && scripts/test.sh release` | regression with a full migration per test, then PostgreSQL 18 (primary) and 15 (supported minimum) |
+
+Newer PostgreSQL majors (e.g. 19) are an optional compatibility check (`scripts/test.sh postgresql 19`), never a release gate, and a prerelease version never is. Shards are separate pytest processes with their own temp directories and their own PostgreSQL databases; a failing shard fails the tier and its log path is printed. Tests marked `serial` (cluster-wide role grants, timing-sensitive concurrency) run alone after the shards.
+
+**PostgreSQL (Phase 7B).** `scripts/pg-dev.sh up 18` starts a disposable cluster on the Colima `atlas-test` VM (tmpfs data, loopback tunnel only); then `cd backend && eval "$(../scripts/pg-dev.sh env 18)" && BEANLOG_TEST_DATABASE=postgresql .venv/bin/python -m pytest`. Each test process gets its own database from a migrated template. `sqlite_only` / `postgresql_only` markers always carry a reason; skips are listed with `-rs`. A PostgreSQL-backed preview: `BEANLOG_PREVIEW_DATABASE=postgresql scripts/preview.sh start` (see `docs/postgresql.md` §6). `scripts/pg-dev.sh down 18` removes the cluster. Never point any of this at personal data.
 
 ## Claude Code configuration
 - `CLAUDE.md` — project guide (<150 lines).

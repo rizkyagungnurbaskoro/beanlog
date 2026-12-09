@@ -8,6 +8,8 @@ from app.db.ownership import bind_workspace
 
 import pytest
 
+from tests import dbraw
+
 from app.core.config import get_settings
 from tests.helpers import codes, make_coffee
 from tests.inv_helpers import consume, correct, finish, get_bag, mk_bag, new_key, post
@@ -22,10 +24,7 @@ X = "/api/v1/experiments"
 
 
 def raw():
-    url = get_settings().resolved_database_url.removeprefix("sqlite:///")
-    con = sqlite3.connect(url)
-    con.execute("PRAGMA foreign_keys=ON")
-    return con
+    return dbraw.raw()
 
 
 def mk_equipment(api, category="brewer", name=None, **fields):
@@ -124,9 +123,11 @@ def test_recipe_versions_are_immutable_and_history_is_kept(api):
     versions = api.get(f"{R}/{recipe['id']}/versions").json()
     assert [v["version_number"] for v in versions] == [2, 1]
     con = raw()
-    with pytest.raises(sqlite3.IntegrityError, match="brew_recipe_version_immutable"):
+    # PostgreSQL: the runtime role has no UPDATE on versions at all (trigger: test_pg_parity)
+    imm = "brew_recipe_version_immutable|permission denied"
+    with pytest.raises(dbraw.refused(), match=imm):
         con.execute("UPDATE recipe_version SET dose_mg=1 WHERE id=?", (v1["id"],))
-    with pytest.raises(sqlite3.IntegrityError, match="brew_recipe_step_immutable"):
+    with pytest.raises(dbraw.refused(), match="brew_recipe_step_immutable|permission denied"):
         con.execute("UPDATE recipe_step SET instruction='x' WHERE recipe_version_id=?", (v1["id"],))
     con.close()
 
@@ -377,18 +378,18 @@ def test_database_backstops_for_brew_sessions(api):
     second = mk_draft(api, bag["id"])
     event_id = complete(api, first["id"]).json()["inventory_event_ids"][0]
     con = raw()
-    with pytest.raises(sqlite3.IntegrityError, match="brew_session_ledger_mismatch"):
+    with pytest.raises(dbraw.IntegrityError, match="brew_session_ledger_mismatch"):
         con.execute("UPDATE brew_session SET dose_mg=1 WHERE id=?", (first["id"],))
-    with pytest.raises(sqlite3.IntegrityError, match="UNIQUE"):
+    with pytest.raises(dbraw.IntegrityError, match=dbraw.UNIQUE):
         con.execute(
             "UPDATE brew_session SET status='completed', dose_mg=15000, completed_at=created_at, "
             "consumption_event_id=? WHERE id=?", (event_id, second["id"]),
         )  # fmt: skip
-    with pytest.raises(sqlite3.IntegrityError, match="brew_session_undeletable"):
+    with pytest.raises(dbraw.IntegrityError, match="brew_session_undeletable"):
         con.execute("DELETE FROM brew_session WHERE id=?", (first["id"],))
-    with pytest.raises(sqlite3.IntegrityError, match="brew_session_status_transition"):
+    with pytest.raises(dbraw.IntegrityError, match="brew_session_status_transition"):
         con.execute("UPDATE brew_session SET status='draft' WHERE id=?", (first["id"],))
-    with pytest.raises(sqlite3.IntegrityError, match="brew_session_event_mismatch"):
+    with pytest.raises(dbraw.IntegrityError, match="brew_session_event_mismatch"):
         con.execute("UPDATE brew_session SET consumption_event_id=NULL WHERE id=?", (first["id"],))
     con.close()
     assert api.delete(f"{S}/{second['id']}").status_code == 204  # drafts can be discarded
@@ -615,6 +616,7 @@ def test_brew_creation_requires_idempotency_key(api):
     assert r.status_code == 422 and "idempotency_key_required" in codes(r)
 
 
+@pytest.mark.sqlite_only("reads sqlite_master; PostgreSQL objects: app/ops/pg_schema.py, tests/test_pg_migrations.py")
 def test_brewing_triggers_exist_after_migration(migrated_db):
     from app.brewing.schema_checks import REQUIRED_TRIGGERS
 
@@ -658,14 +660,14 @@ def test_raw_correction_of_brew_owned_event_is_refused(api):
     plain = consume(api, bag["id"], 1_000).json()["events"][0]["id"]
     template = correct(api, bag["id"], plain, 500).json()["events"][0]["id"]
     con = raw()
-    cols = [r[1] for r in con.execute("PRAGMA table_info(inventory_event)") if r[1] != "id"]
+    cols = [c for c in con.columns("inventory_event") if c != "id"]
     copy = ", ".join("?" if c == "corrects_event_id" else "substr(lower(hex(randomblob(18))),1,36)" if c == "public_id" else c for c in cols)
     sql = f"INSERT INTO inventory_event ({', '.join(cols)}) SELECT {copy} FROM inventory_event WHERE id=?"
-    with pytest.raises(sqlite3.IntegrityError, match="brew_owned_event_correction"):
+    with pytest.raises(dbraw.IntegrityError, match="brew_owned_event_correction"):
         con.execute(sql, (brew_event, template))
     con.execute(sql, (plain, template))  # ordinary corrections are untouched by the guard
     con.rollback()
-    with pytest.raises(sqlite3.IntegrityError, match="brew_correction_grant_invalid"):
+    with pytest.raises(dbraw.IntegrityError, match="brew_correction_grant_invalid"):
         con.execute("INSERT INTO brew_correction_grant (workspace_id, event_id) VALUES (1, ?)", (plain,))
     con.close()
     # the service path still works, leaves no grant behind, and the brew stays consistent

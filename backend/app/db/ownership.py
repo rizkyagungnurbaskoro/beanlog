@@ -26,7 +26,9 @@ import time
 import uuid
 from typing import Any, Optional
 
-from sqlalchemy import Integer, String, event
+from sqlalchemy import event
+
+from app.db.types import IdInteger, PublicId
 from sqlalchemy.orm import (
     Mapped,
     ORMExecuteState,
@@ -68,7 +70,7 @@ class WorkspaceOwned:
     ``trg_<table>_workspace_*`` triggers and by ``before_flush`` below."""
 
     workspace_id: Mapped[int] = mapped_column(
-        Integer, nullable=True, index=True, sort_order=1000
+        IdInteger, nullable=True, index=True, sort_order=1000
     )
 
 
@@ -78,7 +80,7 @@ class HasPublicId:
     anything: a row is only reachable inside its own workspace."""
 
     public_id: Mapped[str] = mapped_column(
-        String(36), nullable=True, unique=True, index=True, default=new_public_id, sort_order=1001
+        PublicId(), nullable=True, unique=True, index=True, default=new_public_id, sort_order=1001
     )
 
 
@@ -87,6 +89,10 @@ def bind_workspace(db: Session, workspace_id: int) -> None:
     current = db.info.get(WORKSPACE_KEY)
     if current is not None and current != workspace_id:
         raise WorkspaceContextError("Session is already bound to another workspace.")
+    if current is None and db.in_transaction() and db.get_bind().dialect.name == "postgresql":
+        # PostgreSQL publishes the workspace to row-level security when a transaction
+        # begins; binding later would leave the ORM and RLS disagreeing until commit.
+        raise WorkspaceContextError("Bind the workspace before the session's first query.")
     db.info[WORKSPACE_KEY] = workspace_id
 
 
@@ -148,6 +154,8 @@ _REF = re.compile(
 )
 # the rest of a comma-separated FROM list: ", table [AS alias]" repeated
 _FROM_LIST = re.compile(r'\bFROM\s+((?:"?\w+"?(?:\s+AS\s+"?\w+"?)?\s*,\s*)+"?\w+"?(?:\s+AS\s+"?\w+"?)?)', re.IGNORECASE)
+# A bound parameter: qmark (sqlite3) or pyformat (psycopg).
+_PLACEHOLDER = r"(\?|%\(\w+\)s)"
 _ITEM = re.compile(r'^\s*"?(\w+)"?(?:\s+AS\s+"?(\w+)"?)?\s*$', re.IGNORECASE)
 
 
@@ -217,7 +225,7 @@ def check_statement(statement: str, options: Any, params: Any = None) -> None:
                 raise WorkspaceContextError(f"INSERT into {table} without workspace_id.")
             continue
         name = alias or table
-        if not re.search(rf"\b{re.escape(name)}\.workspace_id\s*(=\s*\?|IN\s*\()", statement):
+        if not re.search(rf"\b{re.escape(name)}\.workspace_id\s*(=\s*{_PLACEHOLDER}|IN\s*\()", statement):
             raise WorkspaceContextError(f"Statement on {table} lacks a workspace predicate.")
 
 

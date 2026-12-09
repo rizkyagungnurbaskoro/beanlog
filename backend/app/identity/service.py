@@ -551,12 +551,18 @@ def list_sessions(db: Session, principal: Principal) -> list[AuthSession]:
 
 def revoke_device(db: Session, principal: Principal, session_public_id: str) -> None:
     """Revoke one of the caller's own sessions. Another user's id is "not found"."""
+    import uuid
+
     from app.core.errors import NotFoundError
 
+    try:  # canonical lowercase form: both backends match it, and PostgreSQL's uuid
+        public_id = str(uuid.UUID(session_public_id))  # cast never sees a malformed value
+    except ValueError:
+        raise NotFoundError("Session") from None
     with write_transaction(db):
         session = db.scalar(
             select(AuthSession).where(
-                AuthSession.public_id == session_public_id, AuthSession.user_id == principal.user_id
+                AuthSession.public_id == public_id, AuthSession.user_id == principal.user_id
             )
         )
         if session is None or session.revoked_at is not None:

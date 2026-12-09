@@ -2,6 +2,8 @@ from datetime import timedelta
 
 import pytest
 
+from tests import dbraw
+
 from tests.helpers import codes, fields_of, make_coffee, make_roaster
 
 R = "/api/v1/roasters"
@@ -113,7 +115,10 @@ def test_duplicate_warning_on_rename_only(api):
 def test_duplicate_warning_ascii_only_documented(api):
     make_roaster(api, "Éclair")
     r = api.post(R, json={"name": "éclair"})
-    assert r.json()["warnings"] == []  # SQLite lower() is ASCII-only
+    if dbraw.is_pg():  # PostgreSQL lower() folds Unicode (UTF-8 ctype is required)
+        assert [w["code"] for w in r.json()["warnings"]] == ["possible_duplicate"]
+    else:
+        assert r.json()["warnings"] == []  # SQLite lower() is ASCII-only
 
 
 # --- list filters / sort / paging --------------------------------------------

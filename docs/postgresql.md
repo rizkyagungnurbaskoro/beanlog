@@ -1,0 +1,309 @@
+# PostgreSQL (Phase 7B)
+
+BeanLog runs on **SQLite or PostgreSQL**. Both are first-class: the full test suite runs
+on each, and the same API, invariants and isolation guarantees hold. The backend is
+chosen only by the URL scheme of `BEANLOG_DATABASE_URL`. There is **no fallback**: a
+PostgreSQL URL that cannot be reached fails startup, and the app never silently uses
+SQLite. Decision record: ADR-11 in `docs/architecture.md`. Background and the original
+plan: `docs/postgresql-readiness.md`.
+
+## 1. Versions and driver
+
+| Item | Value |
+|---|---|
+| Minimum PostgreSQL | **15**. Needs core `gen_random_uuid()` (13+), identity columns and FORCE RLS; 15 is the oldest major tested and still supported upstream |
+| Tested | 18.7 (primary): full suite, browser acceptance, image start, backup round trip. 15.20 (minimum): full suite. 19.0: full suite as an optional compatibility check, not a release gate |
+| Driver | psycopg 3.3.9 + psycopg-binary 3.3.9 (LGPL-3.0, `docs/third-party/psycopg.md`) |
+| SQLAlchemy dialect | `postgresql+psycopg://` (the only accepted PostgreSQL scheme) |
+| Database encoding | UTF8, `LC_COLLATE 'C'`, `LC_CTYPE 'C.UTF-8'`. The baseline migration refuses a database whose `lower()` does not fold non-ASCII letters |
+
+## 2. Configuration
+
+| Variable | Role | Notes |
+|---|---|---|
+| `BEANLOG_DATABASE_URL` | runtime (`beanlog_app`) | `postgresql+psycopg://beanlog_app@host:5432/beanlog?sslmode=verify-full` |
+| `BEANLOG_DATABASE_PASSWORD_FILE` | | password read from a file (secret mount); never put it in the URL in production |
+| `BEANLOG_MIGRATION_DATABASE_URL` (+ `_PASSWORD_FILE`) | owner (`beanlog_owner`) | only for `BEANLOG_MIGRATE=1`, Alembic and the SQLite import |
+| `BEANLOG_ADMIN_DATABASE_URL` (+ `_PASSWORD_FILE`) | maintenance (`beanlog_maint`) | operator CLI (`app.identity.admin`), photo maintenance, post-restore, `pg_dump` |
+| `BEANLOG_DB_POOL_SIZE` / `_MAX_OVERFLOW` | | 5 / 5 by default (1–50, 0–50) |
+| `BEANLOG_DB_POOL_TIMEOUT_S` | | 10 s |
+| `BEANLOG_DB_STATEMENT_TIMEOUT_MS` | | 30 000 |
+| `BEANLOG_DB_LOCK_TIMEOUT_MS` | | 5 000; a request that waits longer gets **503 `database_busy`** with `Retry-After` |
+
+Validation (`app/core/config.py`): only the `postgresql+psycopg` scheme; only
+`sslmode`, `sslrootcert` and `target_session_attrs` query parameters; production must
+state `sslmode` explicitly, and over any network (anything but a loopback host,
+including a container network) it must be `require`, `verify-ca` or `verify-full`; a URL with a password and a password file at once is
+refused. Settings `repr()` never shows URLs, and configuration and connection errors
+never echo credentials (tested in `tests/test_pg_config.py` and `test_pg_migrations.py`).
+
+Every connection: `client_encoding=UTF8`, `TimeZone=UTC`, READ COMMITTED, the lock
+and statement timeouts above, `application_name`, `pool_pre_ping`, `pool_recycle`.
+
+## 3. Roles and row-level security
+
+Created once by a database administrator with `python -m app.ops.pg_roles --database
+beanlog` (prints SQL; passwords are psql variables). BeanLog never creates roles or
+databases itself.
+
+| Role | Attributes | Privileges |
+|---|---|---|
+| `beanlog_owner` | LOGIN, NOSUPERUSER, NOBYPASSRLS, NOINHERIT | owns every object; runs migrations and the import. FORCE RLS applies to it too |
+| `beanlog_app` | LOGIN, NOSUPERUSER, NOBYPASSRLS, NOINHERIT, owns nothing | DML the code needs; the inventory ledger is INSERT/SELECT only; no DDL, no TRUNCATE, no sequence `setval` |
+| `beanlog_maint` | LOGIN, NOSUPERUSER, **BYPASSRLS**, NOINHERIT | SELECT everywhere, DML only on identity tables. Never used by the web app |
+
+No role is a member of another. Preflight refuses to start if the runtime role is a
+superuser, has BYPASSRLS, or owns any table (`pg_schema.runtime_role_problems`).
+
+**RLS** is ENABLED and FORCED on all 21 workspace-owned tables with one policy,
+`workspace_isolation`, carrying both `USING` and `WITH CHECK`:
+`workspace_id = beanlog_current_workspace()`. The function reads the transaction-local
+setting `beanlog.workspace_id`; when unset it returns NULL, so **no rows are visible
+and no writes are accepted** (fail closed). A malformed value raises an error.
+
+The setting is applied by a SQLAlchemy `after_begin` listener with
+`set_config('beanlog.workspace_id', <id>, true)`: transaction-scoped, so a pooled
+connection cannot carry it into another request. The workspace comes from the
+authenticated session's membership (`bind_workspace`), never from the client. The
+application's own layer (ORM criteria, SQL guard, `WorkspaceContextError` for unbound
+sessions) stays in place; RLS is the database backstop. Both layers are tested
+independently (`tests/test_workspace_isolation.py` and `tests/test_pg_security.py`).
+
+Identity tables (`user_account`, `workspace`, `auth_session`, …) are outside RLS:
+they are reached before a workspace is known (sign-in) and are protected by the
+application layer and the role grants. Consequence: the runtime role can read every
+account's row, including password hashes (Argon2id) and session token hashes.
+
+**What RLS does and does not protect against.** RLS here is a backstop for mistakes in
+the application's own query building (a missing workspace criterion, a forgotten join).
+It does **not** stop arbitrary SQL running as the runtime role: `beanlog.workspace_id`
+is an ordinary custom setting that any role may change, so SQL injection or a future
+raw-SQL path could select another workspace. No API path sets it except the
+parameterised `after_begin` listener, product code may not issue raw SQL (enforced by
+`tests/test_sql_guard.py`), and the runtime role still cannot bypass or disable RLS,
+run DDL, truncate or rewrite the ledger. The owner role is not restricted in practice:
+it can turn FORCE off (the importer does, inside its transaction), so its credentials
+are used only for migrations and imports.
+
+## 4. Schema parity
+
+PostgreSQL has its own Alembic tree, `backend/alembic_postgresql/`
+(`alembic -n postgresql upgrade head`), with one baseline revision `7b1e0c4a9d20` that
+is equivalent to SQLite head `9b2f6d1c7e45`. A new SQLite revision needs a matching
+PostgreSQL revision: `tests/test_migration_pairing.py` (offline, part of the default
+SQLite suite) pins the head pair and the importer's expected source head, and
+`tests/test_pg_migrations.py` compares the two schemas. Grants are pinned table by
+table in `tests/test_pg_security.py`, so a new table needs deliberate grants (there are
+no default privileges).
+
+| Invariant | SQLite | PostgreSQL |
+|---|---|---|
+| Same-workspace references | 59 isolation/REPLACE triggers | composite foreign keys `(workspace_id, x_id) → parent(workspace_id, id)` |
+| Tenant isolation backstop | (application only) | RLS, FORCE, both clauses (against query-building mistakes; §3) |
+| Ledger append-only, lifecycle, recipe immutability, brew consumption | `RAISE(ABORT, token)` triggers | PL/pgSQL triggers raising SQLSTATE **23B01** with the same token as the message; mapped to the same API errors |
+| Public ids | `String(36)` UUIDv7 | native `uuid`, immutable (trigger), unique index |
+| Quantities, money | integer mg / minor units | `integer`; `price_minor` is `bigint` |
+| Ids never reused | `sqlite_autoincrement` | `bigint` identity columns (sequences never reuse) |
+| Timestamps | naive UTC text | `timestamptz` |
+| Case-insensitive search | ASCII-only `lower()` | Unicode `lower()` (`C.UTF-8` ctype) — PostgreSQL is stricter: "ÉTHIOPIE" finds "éthiopie" |
+
+The structural test compares a freshly migrated SQLite and PostgreSQL schema table by
+table: columns, nullability, check constraints (except storage-class checks that the
+column types enforce), unique constraints, indexes and foreign keys.
+`tests/test_pg_parity.py` drives every one of the 60 required triggers into its
+refusal path and asserts the token and SQLSTATE.
+
+## 5. Transactions and locking
+
+SQLite's `BEGIN IMMEDIATE` becomes, on PostgreSQL:
+
+- `write_transaction` takes a transaction-scoped **advisory lock** per workspace
+  (`pg_advisory_xact_lock(0x42EA0001, workspace_id)`) for ledger, brewing,
+  idempotent and lifecycle writes. Different workspaces never wait for each other.
+- Identity writes that happen before a workspace is known (sign-in throttle, session
+  issue, refresh) take one **global** identity advisory lock (`0x42EA0002`). This
+  serialises authentication writes across all users — acceptable for a personal
+  service, a known scaling limit.
+- Row locks and constraints do the rest: the brew consumption's UNIQUE link remains the
+  final exactly-once guarantee; library edits take no workspace lock.
+- Isolation level stays READ COMMITTED; the advisory lock makes read-check-write
+  sequences atomic per workspace, so no SERIALIZABLE retry loop is needed.
+- Errors: `lock_timeout` (55P03) → **503 `database_busy`** + `Retry-After`; connection
+  loss → 503 `database_unavailable`; deadlock (40P01), serialisation failure (40001),
+  statement timeout (57014, logged as an error because it signals a slow query, not
+  contention) and pool exhaustion (`BEANLOG_DB_POOL_TIMEOUT_S`) → 503 as well. The app
+  never retries blindly: clients retry with the **same Idempotency-Key**, which replays
+  the original result.
+
+`tests/test_pg_concurrency.py` (16 tests) runs real overlapping transactions with
+bounded gates: two brews racing for the last grams, duplicate completion, correction vs
+void in both orders, rollback after partial failure, identical/different/distinct
+idempotency keys, purchase retries, workspaces not blocking each other, lock timeout →
+503 and recovery, two tenants in parallel, the login throttle exactly at its limit,
+concurrent refresh within the grace window, and every write endpoint under a held lock.
+Each asserts the final rows and ledger totals.
+
+## 6. Running locally (disposable cluster)
+
+```bash
+scripts/pg-dev.sh up 18                         # Colima atlas-test VM only; loopback tunnel
+cd backend && eval "$(../scripts/pg-dev.sh env 18)"
+BEANLOG_TEST_DATABASE=postgresql .venv/bin/python -m pytest   # full suite on PostgreSQL
+# isolated PostgreSQL-backed preview (own data dir, own ports, own build dir):
+BEANLOG_PREVIEW_DATABASE=postgresql BEANLOG_PREVIEW_DIR=/abs/new-dir \
+  BEANLOG_PREVIEW_API_PORT=8071 BEANLOG_PREVIEW_WEB_PORT=5271 scripts/preview.sh start
+scripts/pg-dev.sh down 18                       # removes the container and its tmpfs data
+```
+
+Tests create one database per test process (`beanlog_t_<pid>…`) from a migrated
+template and drop it afterwards; databases of dead processes are reaped. In PostgreSQL
+mode a guard refuses any SQLite file the tests might create by accident. Tests that
+exercise SQLite-only mechanics are marked `sqlite_only` **with a reason**, and each has a
+PostgreSQL counterpart named in the reason.
+
+## 7. Deploying (container)
+
+The image contains both Alembic trees and the driver. Preflight
+(`python -m app.ops.preflight`, run by the entrypoint) on PostgreSQL:
+
+1. checks the photo volume (still `/data`, photos stay on the filesystem);
+2. with `BEANLOG_MIGRATE=1`, connects as the **owner** and upgrades an empty database;
+   an existing older schema needs `BEANLOG_MIGRATE_BACKUP=confirmed` (take a
+   `pg_dump` first); an unknown revision is refused; downgrades are never run;
+3. connects as the **runtime role** and refuses to start unless the schema is at head,
+   every required trigger, policy and index exists, and the role is not privileged.
+
+The normal run passes only `BEANLOG_DATABASE_URL` (runtime role); the owner credentials
+are needed only for the migrating deploy. Verified: the built image migrated a fresh
+database with `BEANLOG_MIGRATE=1` and then started with the runtime role alone
+(`/health/ready` → `{"status":"ok","database":"ok"}`).
+
+## 8. Backup and restore
+
+```bash
+# backup (maintenance role, BYPASSRLS, so every workspace is included)
+pg_dump -Fc --no-owner -d "$MAINT_URL" -f beanlog-$(date +%F).dump
+# plus the photo directory (<data dir>/photos), copied while the app is stopped
+
+# restore into a NEW, empty database created as in §3 (never over the live one)
+pg_restore --no-owner --exit-on-error --single-transaction \
+  -d "$OWNER_URL_FOR_NEW_DB"   # connected as beanlog_owner beanlog-YYYY-MM-DD.dump
+BEANLOG_ADMIN_DATABASE_URL=... python -m app.ops.pg_post_restore --check   # verify only
+BEANLOG_ADMIN_DATABASE_URL=... python -m app.ops.pg_post_restore           # revoke sessions
+```
+
+`pg_post_restore` verifies the revision, the required objects, that it runs as the
+maintenance role, that `beanlog_app` cannot bypass or disable RLS (attributes,
+memberships, ownership, collation), and that no bag's ledger is negative. Then it revokes
+every session, deletes refresh tokens, resets throttles and expires every unused invite
+(a restored database must not honour old credentials, nor an invite consumed after the
+backup was taken). It prints a JSON report.
+
+`pg_dump`/`pg_restore` are not in the BeanLog image: use client tools whose major
+version is at least the server's. Recovery point = the dump interval (there is no
+WAL archiving or point-in-time recovery). Rehearse a restore into a scratch database
+periodically; photos must be copied while the app is stopped to match the dump.
+
+Round trip verified manually on PostgreSQL 18 with synthetic data (the automated tests
+cover `pg_post_restore`; the dump/restore itself was run with the cluster's own client
+tools, as the test host has none): 483 dump entries; data
+identical table by table; an old session returned 401 after restore; one session
+revoked, one refresh token deleted, one throttle reset; no runtime-role problems or
+missing objects; sequences ahead of every id; an idempotent request replayed after
+restore (200, `replayed=true`); a 100 000 000 000.00 price kept exactly.
+
+## 9. SQLite → PostgreSQL transfer
+
+`python -m app.ops.pg_import` copies a whole SQLite BeanLog database into an **empty,
+migrated** PostgreSQL database in one transaction. Tested with synthetic data only
+(`tests/test_pg_import.py`); no personal, preview or alpha database has been
+transferred.
+
+```bash
+# 1. stop the app; back up the SQLite file and the photos directory
+# 2. create the PostgreSQL database and roles (§3) and migrate it:
+BEANLOG_MIGRATION_DATABASE_URL=... alembic -n postgresql upgrade head
+# 3. dry run: every check, every conversion, every verification, then ROLLBACK
+BEANLOG_MIGRATION_DATABASE_URL=... python -m app.ops.pg_import --source /path/beanlog.db \
+  --photos-from /old/data/photos --photos-to /new/data/photos --manifest dry.json --dry-run
+# 4. the real run (same command without --dry-run), keep the manifest
+```
+
+What it does and refuses:
+
+- Source opened **read-only**; `quick_check`, `foreign_key_check` and the head revision
+  must pass; the file's SHA-256 is compared before and after (unchanged).
+- Target must be at the PostgreSQL head, owned by the connecting role (the owner), have
+  every required object, and be **empty** (checked after taking ACCESS EXCLUSIVE locks).
+  A non-empty, unmigrated, older or runtime-role target is refused.
+- Inside the one transaction the importer takes ACCESS EXCLUSIVE locks, disables user
+  triggers and turns FORCE RLS off (so it sees and writes every workspace); all of
+  that is transactional and is undone by any failure. Triggers are re-enabled and FORCE
+  restored before commit.
+- Rows are loaded with COPY in foreign-key order, with type conversion per column.
+  Sessions are imported **revoked**, refresh tokens and throttles are not copied, unused
+  invites are expired: every user signs in again with their existing password.
+- Identity sequences are advanced past every imported id.
+- Verification inside the transaction: a SHA-256 of every table's canonical rows as
+  sent and as read back, ledger sums per bag compared with the SQLite source, no live
+  session, sequences. Any mismatch rolls back. The table digests prove the copy, not
+  the conversion; conversion is covered by tests that read the imported data back
+  through the API (`tests/test_pg_import.py`). Trigger invariants other than the
+  ledger are not re-evaluated for imported rows (the source enforced them).
+- Photos are copied into an empty directory under a `.beanlog-import-incomplete` marker
+  and verified by checksum before commit; on failure the copies, partial files, key
+  directories and the marker are removed, so the same command can simply be run again.
+  If the COMMIT itself fails (outcome unknown), the copies and the marker are kept and
+  the import says so: check the database before doing anything else. A leftover marker
+  is refused on the next run.
+- The manifest records the source checksum, row counts and table digests, ledger
+  totals, photo count and checksums.
+
+**Rollback:** nothing is ever written to the SQLite source. Before commit, any failure
+rolls the whole transaction back. After commit, rollback is: stop the app, point
+`BEANLOG_DATABASE_URL` back at the SQLite file and the old photos directory, run
+`python -m app.identity.admin revoke-all-sessions` against the SQLite file (its sessions
+were still live at cut-over), and drop the PostgreSQL database. Sessions created on PostgreSQL in the meantime are lost; data
+written there must be re-entered or exported first.
+
+## 10. Requirements for Atlas (not implemented; Atlas is unchanged)
+
+To host BeanLog on PostgreSQL, Atlas (or the operator) must provide:
+
+1. A PostgreSQL **15+** server on a **private network only** — never a published port
+   or public address. TLS with `sslmode=verify-full` when it is not on the same host.
+2. One database per BeanLog instance, UTF8 with `C` collation and `C.UTF-8` ctype, and the three roles
+   from `app.ops.pg_roles`; passwords delivered as **secret files**
+   (`*_PASSWORD_FILE`), not environment variables or labels.
+3. Owner credentials only for the migrating deploy (`BEANLOG_MIGRATE=1`), and a
+   pre-migration `pg_dump` (`BEANLOG_MIGRATE_BACKUP=confirmed`).
+4. The `/data` volume, still needed for photographs.
+5. Scheduled `pg_dump` with the maintenance role plus the photo volume, a restore
+   procedure into a new database followed by `pg_post_restore`, and retention.
+6. Connection budget: (pool size + overflow) × app processes, default 10 per process.
+   **PgBouncer is not supported:** BeanLog sends its timeouts and time zone as startup
+   `options`, which PgBouncer rejects or drops. Connect directly to PostgreSQL.
+7. Health: `/health/ready` checks the database; preflight refuses unsafe states.
+8. Operations: credential rotation (change a role's password, update the secret file,
+   restart), PostgreSQL major upgrades (dump/restore or `pg_upgrade`, then preflight),
+   restore drills, and monitoring of `database_busy` responses and statement timeouts.
+
+## 11. Known limitations
+
+- Ids are 64-bit on both backends (`IdInteger` binds as BIGINT on PostgreSQL; an id
+  beyond 2^31 is simply "not found", tested). Ids are sequential across workspaces, so
+  their size reveals overall record volume (as on SQLite).
+- The global identity lock serialises sign-in, refresh and session writes across users.
+- Lockout DoS: 5 failed sign-ins per 15 minutes lock an account for everyone; behind a
+  shared proxy the per-client limit is effectively global. Not ready for public exposure.
+- `beanlog.workspace_id` can be changed by any SQL running as the runtime role; RLS
+  guards against query-building mistakes, not SQL injection (§3). The runtime role can
+  read all identity rows, including password and token hashes.
+- PgBouncer is not supported (§10).
+- The default collation must be `C`; preflight refuses other collations.
+- Library edits (coffees, roasters) take no workspace lock; concurrent edits are
+  last-writer-wins, as on SQLite.
+- PostgreSQL search folds Unicode case and SQLite does not; results can differ for
+  non-ASCII text (PostgreSQL finds more).
+- The importer copies a whole database; it does not merge into an existing one.
+- No PostgreSQL in the deployed alpha; Atlas does not host PostgreSQL yet.

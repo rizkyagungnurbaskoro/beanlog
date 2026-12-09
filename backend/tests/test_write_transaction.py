@@ -14,6 +14,8 @@ from app.core.errors import DatabaseBusyError, LedgerTransactionError, is_lock_e
 from app.db import session as session_mod
 from app.db.session import create_db_engine, require_write, write_transaction
 
+pytestmark = pytest.mark.sqlite_only("BEGIN IMMEDIATE write-lock mechanics; PostgreSQL advisory lock: tests/test_pg_concurrency.py")
+
 NOW = "2026-01-01 00:00:00"
 
 

@@ -14,7 +14,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.core.clock import utcnow
 from app.db.base import Base
 from app.db.ownership import HasPublicId, WorkspaceOwned
-from app.db.types import UTCDateTime
+from app.db.types import IdInteger, UTCDateTime
 
 
 def _int_range(col: str, low: int, high: int) -> str:
@@ -50,7 +50,7 @@ class Roaster(WorkspaceOwned, HasPublicId, Base):
         {"sqlite_autoincrement": True},
     )
 
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    id: Mapped[int] = mapped_column(IdInteger, primary_key=True)
     name: Mapped[str] = mapped_column(String, nullable=False)
     country: Mapped[Optional[str]] = mapped_column(String)
     city: Mapped[Optional[str]] = mapped_column(String)
@@ -96,7 +96,7 @@ class Coffee(WorkspaceOwned, HasPublicId, Base):
         {"sqlite_autoincrement": True},
     )
 
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    id: Mapped[int] = mapped_column(IdInteger, primary_key=True)
     roaster_id: Mapped[Optional[int]] = mapped_column(
         ForeignKey("roaster.id", ondelete="RESTRICT"), index=True
     )
@@ -157,7 +157,7 @@ class CoffeeTastingNote(WorkspaceOwned, Base):
         {"sqlite_autoincrement": True},
     )
 
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    id: Mapped[int] = mapped_column(IdInteger, primary_key=True)
     coffee_id: Mapped[int] = mapped_column(
         ForeignKey("coffee.id", ondelete="CASCADE"), nullable=False
     )

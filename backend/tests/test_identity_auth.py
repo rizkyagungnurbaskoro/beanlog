@@ -5,6 +5,8 @@ import re
 from datetime import timedelta
 
 import pytest
+
+from tests import dbraw
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
@@ -90,15 +92,13 @@ def test_email_normalisation_and_db_uniqueness(migrated_db):
         assert getattr(exc.value, "code", "") == "account_unavailable"
     finally:
         db.close()
-    import sqlite3
-
-    con = sqlite3.connect(migrated_db.url.database)
-    with pytest.raises(sqlite3.IntegrityError):
+    con = dbraw.raw()
+    with pytest.raises(dbraw.IntegrityError):
         con.execute("INSERT INTO user_account (public_id,email,email_normalized,password_hash,password_changed_at,created_at,updated_at) "
-                    "VALUES ('x','a','owner@example.test','$argon2id$x','2026-01-01','2026-01-01','2026-01-01')")
-    with pytest.raises(sqlite3.IntegrityError, match="password_hash_argon2id"):
+                    "VALUES ('00000000-0000-7000-8000-0000000000a1','a','owner@example.test','$argon2id$x','2026-01-01','2026-01-01','2026-01-01')")
+    with pytest.raises(dbraw.IntegrityError, match="password_hash_argon2id"):
         con.execute("INSERT INTO user_account (public_id,email,email_normalized,password_hash,password_changed_at,created_at,updated_at) "
-                    "VALUES ('y','b','b@example.test','plaintext','2026-01-01','2026-01-01','2026-01-01')")
+                    "VALUES ('00000000-0000-7000-8000-0000000000a2','b','b@example.test','plaintext','2026-01-01','2026-01-01','2026-01-01')")
     con.close()
 
 
@@ -297,6 +297,12 @@ def test_logout_all_and_device_revocation(migrated_db):
         mine = c.get("/api/v1/auth/sessions").json()[0]["public_id"]
         assert d.delete(f"/api/v1/auth/sessions/{mine}").status_code == 404  # not someone else's
         assert c.get(ME).status_code == 200
+        # malformed ids are "not found" on both backends (PostgreSQL once answered 500)
+        for bad in ("x" * 36, "zzzzzzzz-zzzz-zzzz-zzzz-zzzzzzzzzzzz"):
+            assert c.delete(f"/api/v1/auth/sessions/{bad}").status_code == 404
+        # the canonical form is matched whatever the case
+        assert c.delete(f"/api/v1/auth/sessions/{mine.upper()}").status_code == 204
+        assert c.get(ME).status_code == 401
 
 
 def test_password_change_revokes_other_sessions(migrated_db):
@@ -420,11 +426,9 @@ def test_api_responses_are_not_cacheable(api):
 def test_legacy_workspace_is_unreachable_until_claimed(migrated_db):
     """`migrated_db` creates workspace 1 unclaimed: no session can reach it, and a new
     account gets its own empty workspace, never the legacy one."""
-    import sqlite3
-
-    con = sqlite3.connect(migrated_db.url.database)
+    con = dbraw.raw()
     con.execute("INSERT INTO roaster (workspace_id, public_id, name, is_favorite, created_at, updated_at) "
-                "VALUES (1, '00000000-0000-7000-8000-00000000abcd', 'Legacy', 0, '2025-01-01', '2025-01-01')")
+                "VALUES (1, '00000000-0000-7000-8000-00000000abcd', 'Legacy', FALSE, '2025-01-01', '2025-01-01')")
     con.commit()
     con.close()
     with authed_client() as c:

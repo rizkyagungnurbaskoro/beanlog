@@ -1,0 +1,118 @@
+"""PostgreSQL schema and role checks for readiness and the production preflight (Phase 7B).
+
+Read-only catalog queries through an existing connection. Nothing here creates a
+database, a role or a schema object.
+
+The required trigger set is derived from the SQLite lists, which makes the invariant
+parity matrix executable: every SQLite lifecycle trigger must exist on PostgreSQL under
+the same name, except the ones whose job PostgreSQL does declaratively (listed in
+``SUPERSEDED`` with the replacing constraint). docs/postgresql.md section 4 is the prose
+version of this module.
+"""
+
+from __future__ import annotations
+
+from typing import Optional
+
+from sqlalchemy import text
+from sqlalchemy.engine import Connection
+
+from app.brewing import schema_checks as brewing
+from app.identity import schema_checks as identity
+from app.inventory import schema_checks as inventory
+from app.photos import schema_checks as photos
+from app.sensory import schema_checks as sensory
+
+APP_ROLE = "beanlog_app"
+
+# SQLite trigger -> the PostgreSQL mechanism that replaces it.
+SUPERSEDED: dict[str, str] = {
+    "trg_coffee_bag_insert": "pk_coffee_bag (no INSERT OR REPLACE in PostgreSQL)",
+    **{f"trg_{t}_workspace_insert": f"NOT NULL workspace_id + fk_{t}_workspace_id_workspace + composite same-workspace FKs + uuid public_id"
+       for t in identity.OWNED_TABLES},
+    **{f"trg_{t}_no_replace": "primary key (no INSERT OR REPLACE in PostgreSQL)"
+       for t in identity.OWNED_TABLES if t not in {"coffee_bag", "inventory_event"}},
+}
+
+SQLITE_TRIGGERS: tuple[str, ...] = (
+    *inventory.REQUIRED_TRIGGERS, *photos.REQUIRED_TRIGGERS, *brewing.REQUIRED_TRIGGERS,
+    *sensory.REQUIRED_TRIGGERS, *identity.REQUIRED_TRIGGERS,
+)
+REQUIRED_TRIGGERS: frozenset[str] = frozenset(t for t in SQLITE_TRIGGERS if t not in SUPERSEDED)
+RLS_TABLES: tuple[str, ...] = (*identity.OWNED_TABLES, "idempotency_key")
+POLICY = "workspace_isolation"
+
+
+def read_revision(conn: Connection) -> str | None:
+    exists = conn.execute(text("SELECT to_regclass('public.alembic_version') IS NOT NULL")).scalar()
+    if not exists:
+        return None
+    return conn.execute(text("SELECT version_num FROM alembic_version")).scalar()
+
+
+def missing_objects(conn: Connection) -> list[str]:
+    """Required triggers (enabled), RLS (ENABLE + FORCE) and the isolation policy."""
+    problems: list[str] = []
+    triggers = {
+        name: enabled for name, enabled in conn.execute(text(
+            "SELECT t.tgname, t.tgenabled FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid "
+            "JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND NOT t.tgisinternal"
+        ))
+    }
+    for name in sorted(REQUIRED_TRIGGERS):
+        if name not in triggers:
+            problems.append(f"trigger {name} missing")
+        elif triggers[name] == "D":
+            problems.append(f"trigger {name} disabled")
+    rls = {
+        name: (enabled, forced) for name, enabled, forced in conn.execute(text(
+            "SELECT c.relname, c.relrowsecurity, c.relforcerowsecurity FROM pg_class c "
+            "JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relkind = 'r'"
+        ))
+    }
+    policies = {
+        (t, p) for t, p in conn.execute(text("SELECT tablename, policyname FROM pg_policies WHERE schemaname = 'public'"))
+    }
+    for table in RLS_TABLES:
+        enabled, forced = rls.get(table, (False, False))
+        if not enabled or not forced:
+            problems.append(f"row-level security not enabled and forced on {table}")
+        if (table, POLICY) not in policies:
+            problems.append(f"policy {POLICY} missing on {table}")
+    return problems
+
+
+def runtime_role_problems(conn: Connection, role: Optional[str] = None) -> list[str]:
+    """The runtime role (the connected role, or ``role`` by name, e.g. from the maintenance
+    connection after a restore) must be unable to bypass or disable row-level security."""
+    who = "CAST(coalesce(CAST(:role AS text), CAST(current_user AS text)) AS name)"
+    p = {"role": role}
+    problems: list[str] = []
+    row = conn.execute(text(f"SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname = {who}"), p).one_or_none()
+    if row is None:
+        return [f"the runtime database role {role} does not exist"]
+    if row.rolsuper:
+        problems.append("the runtime database role is a superuser")
+    if row.rolbypassrls:
+        problems.append("the runtime database role has BYPASSRLS")
+    # MEMBER, not USAGE: a NOINHERIT role does not "use" its memberships, but SET ROLE
+    # would still give it the owner's or a BYPASSRLS role's powers (Phase 7B review).
+    owned = conn.execute(text(
+        "SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
+        f"WHERE n.nspname = 'public' AND pg_has_role({who}, c.relowner, 'MEMBER')"
+    ), p).scalar()
+    privileged = conn.execute(text(
+        f"SELECT count(*) FROM pg_roles r WHERE r.rolname <> {who} "
+        f"AND pg_has_role({who}, r.oid, 'MEMBER') AND (r.rolsuper OR r.rolbypassrls)"
+    ), p).scalar()
+    if privileged:
+        problems.append("the runtime database role is a member of a superuser or BYPASSRLS role")
+    if owned:
+        problems.append("the runtime database role owns (or inherits ownership of) schema objects")
+    if conn.execute(text(f"SELECT has_schema_privilege({who}, 'public', 'CREATE')"), p).scalar():
+        problems.append("the runtime database role can create objects in schema public")
+    collate = conn.execute(text("SELECT datcollate FROM pg_database WHERE datname = current_database()")).scalar()
+    if collate != "C":
+        # Sorting and text unique indexes must not depend on a glibc/ICU collation version.
+        problems.append(f"the database collation must be C (LC_COLLATE), found {collate}")
+    return problems

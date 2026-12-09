@@ -25,6 +25,12 @@ class SchemaState(str, Enum):
 
 
 def alembic_config() -> Config:
+    """The Alembic tree for the configured backend: ``alembic/`` for SQLite,
+    ``alembic_postgresql/`` (ini section ``postgresql``) for PostgreSQL."""
+    from app.core.config import get_settings
+
+    if get_settings().database_backend == "postgresql":
+        return Config(str(BACKEND_DIR / "alembic.ini"), ini_section="postgresql")
     return Config(str(BACKEND_DIR / "alembic.ini"))
 
 
@@ -60,6 +66,16 @@ def read_revision(path: Path) -> Optional[str]:
         return row[0] if row else None
     finally:
         conn.close()
+
+
+def classify(revision: Optional[str]) -> SchemaState:
+    if revision is None:
+        return SchemaState.UNVERSIONED
+    if revision == expected_head():
+        return SchemaState.CURRENT
+    if revision in known_revisions():
+        return SchemaState.BEHIND
+    return SchemaState.UNKNOWN
 
 
 def schema_state(path: Path) -> tuple[SchemaState, Optional[str]]:

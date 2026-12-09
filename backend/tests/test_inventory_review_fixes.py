@@ -4,6 +4,8 @@ import sqlite3
 
 import pytest
 
+from tests import dbraw
+
 from tests.inv_helpers import (
     B, G250, adjust, cancel, consume, discard, field_codes, finish, get_bag, mk_bag, reopen,
 )
@@ -64,11 +66,11 @@ def test_patch_null_opened_on_on_unopened_bag_is_a_noop(api):
 
 def test_database_also_refuses_to_clear_opened_on(migrated_db):
     """Backstop: even raw SQL cannot clear a recorded opening date."""
-    con = sqlite3.connect(migrated_db.url.database)
+    con = dbraw.raw()
     now = "2026-01-01 00:00:00"
     try:
         con.execute(
-            "INSERT INTO coffee (workspace_id, public_id, name,is_blend,is_favorite,created_at,updated_at) VALUES (1, substr(lower(hex(randomblob(18))),1,36), 'c',0,0,?,?)",
+            "INSERT INTO coffee (workspace_id, public_id, name,is_blend,is_favorite,created_at,updated_at) VALUES (1, substr(lower(hex(randomblob(18))),1,36), 'c',FALSE,FALSE,?,?)",
             (now, now),
         )
         con.execute(
@@ -77,7 +79,7 @@ def test_database_also_refuses_to_clear_opened_on(migrated_db):
             (now, now),
         )
         con.commit()
-        with pytest.raises(sqlite3.IntegrityError, match="coffee_bag_opened_irreversible"):
+        with pytest.raises(dbraw.IntegrityError, match="coffee_bag_opened_irreversible"):
             con.execute("UPDATE coffee_bag SET opened_on=NULL WHERE id=1")
         con.execute("UPDATE coffee_bag SET opened_on='2026-01-02' WHERE id=1")  # re-dating is allowed
         con.commit()

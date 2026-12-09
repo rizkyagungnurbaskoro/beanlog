@@ -1,6 +1,7 @@
 from logging.config import fileConfig
 
 from alembic import context
+from sqlalchemy.engine import make_url
 from sqlalchemy.pool import NullPool
 
 # Importing Base is the only model-discovery hook. Import future model
@@ -29,7 +30,11 @@ target_metadata = Base.metadata
 def get_url() -> str:
     # Precedence: a URL already set on the Config (e.g. by tests via
     # Config.set_main_option) wins; otherwise use app settings.
-    return config.get_main_option("sqlalchemy.url") or get_settings().resolved_database_url
+    url = config.get_main_option("sqlalchemy.url") or get_settings().resolved_database_url
+    if make_url(url).get_backend_name() != "sqlite":
+        # This tree holds SQLite-only DDL (triggers, typeof() checks).
+        raise RuntimeError("This Alembic tree migrates SQLite only; use `alembic -n postgresql` for PostgreSQL.")
+    return url
 
 
 def run_migrations_offline() -> None:

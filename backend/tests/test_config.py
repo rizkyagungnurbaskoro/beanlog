@@ -60,11 +60,13 @@ def test_data_dir_builds_url(monkeypatch, tmp_path):
     assert s.resolved_database_url == f"sqlite:///{tmp_path / 'data' / 'beanlog.db'}"
 
 
+@pytest.mark.sqlite_only("asserts the default SQLite file URL set by the fixture; PostgreSQL URL validation: tests/test_pg_config.py")
 def test_database_url_takes_precedence_over_data_dir(tmp_path):
     s = build()  # fixture sets both
     assert s.resolved_database_url == f"sqlite:///{tmp_path / 'data' / 'test.db'}"
 
 
+@pytest.mark.sqlite_only("asserts the default SQLite file URL set by the fixture; PostgreSQL URL validation: tests/test_pg_config.py")
 def test_real_env_beats_dotenv_file(monkeypatch, tmp_path):
     envfile = tmp_path / "x.env"
     envfile.write_text("BEANLOG_ENV=production\nBEANLOG_DATABASE_URL=sqlite:////from/dotenv.db\n")

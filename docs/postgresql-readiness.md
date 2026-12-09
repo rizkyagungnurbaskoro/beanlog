@@ -1,9 +1,21 @@
 # PostgreSQL readiness (Phase 7B plan)
 
-Status: **Plan only.** Nothing here is implemented, and Phase 7A did not change the engine.
-The owner has decided that PostgreSQL is the eventual target and that 7A must not migrate
-to it (owner decision 3, `docs/product-convergence.md` §10). The items below are
-**Proposed** until the owner approves Phase 7B.
+Status: **Superseded by the implementation (Phase 7B, 2026-12-09).** The current
+reference is `docs/postgresql.md` and ADR-11. This page is kept as the original plan;
+where the implementation differs it says so below.
+
+Differences from the plan:
+- Trigger errors use a custom SQLSTATE `23B01` (an integrity-class code) rather than
+  `P0001`, so drivers report them as integrity errors exactly as on SQLite.
+- Locking uses per-workspace **advisory** locks plus row locks at READ COMMITTED, not
+  SERIALIZABLE with retries; there are no automatic retries.
+- The workspace context is set with `set_config(…, true)` from an `after_begin`
+  listener (equivalent to `SET LOCAL`), and `current_setting` is read through
+  `beanlog_current_workspace()` so an unset context means no rows.
+- Open questions §5: hosting stays undecided (requirements in `docs/postgresql.md` §10);
+  7B went ahead before sync; SQLAlchemy's pool is used; PgBouncer is not supported (startup
+  `options` carry the timeouts).
+- Driver: psycopg 3.3.9; minimum PostgreSQL 15.
 
 ## 1. Why 7A is shaped for the move
 

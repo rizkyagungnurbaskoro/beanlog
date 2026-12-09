@@ -8,6 +8,9 @@
 #   scripts/preview.sh reset    stop, delete preview DB + photos, then run setup again
 #
 # Data: BEANLOG_PREVIEW_DIR (default backend/preview-data) selects another isolated preview.
+# PostgreSQL (Phase 7B): BEANLOG_PREVIEW_DATABASE=postgresql uses a disposable database
+# beanlog_preview_<dir name> on the cluster from `eval "$(scripts/pg-dev.sh env)"`
+# (BEANLOG_TEST_PG_ADMIN_URL); the app connects as the runtime role. Photos stay in the dir.
 # Ports: BEANLOG_PREVIEW_API_PORT (default 8000) and BEANLOG_PREVIEW_WEB_PORT (default 5173),
 # e.g. BEANLOG_PREVIEW_API_PORT=8001 BEANLOG_PREVIEW_WEB_PORT=5174 scripts/preview.sh start
 #
@@ -26,7 +29,16 @@ WEB_PORT="${BEANLOG_PREVIEW_WEB_PORT:-5173}"
 
 export BEANLOG_ENV=development
 export BEANLOG_DATA_DIR="$PREVIEW_DIR"
-export BEANLOG_DATABASE_URL="sqlite:///$PREVIEW_DIR/beanlog.db"
+DB_KIND="${BEANLOG_PREVIEW_DATABASE:-sqlite}"
+if [[ "$DB_KIND" == postgresql ]]; then
+  [[ -n "${BEANLOG_TEST_PG_ADMIN_URL:-}" ]] || { echo 'set BEANLOG_TEST_PG_ADMIN_URL: eval "$(scripts/pg-dev.sh env)"' >&2; exit 1; }
+  PG_DB="beanlog_preview_$(basename "$PREVIEW_DIR" | tr 'A-Z' 'a-z' | tr -c 'a-z0-9_\n' '_' | cut -c1-40)"
+  eval "$(cd "$BACKEND" && "$PY" -m app.devtools.pgdev env "$PG_DB")"  # role URLs, never printed
+elif [[ "$DB_KIND" == sqlite ]]; then
+  export BEANLOG_DATABASE_URL="sqlite:///$PREVIEW_DIR/beanlog.db"
+else
+  echo "BEANLOG_PREVIEW_DATABASE must be sqlite or postgresql" >&2; exit 1
+fi
 if [[ -z "${BEANLOG_TIMEZONE:-}" ]]; then
   tz="$(readlink /etc/localtime 2>/dev/null | sed 's#.*/zoneinfo/##' || true)"
   export BEANLOG_TIMEZONE="${tz:-UTC}"
@@ -51,7 +63,11 @@ setup() {
   mkdir -p "$PREVIEW_DIR"
   cd "$BACKEND"
   "$PY" -m app.devtools.preview init
-  "$PY" -m alembic upgrade head
+  if [[ "$DB_KIND" == postgresql ]]; then
+    "$PY" -m app.devtools.pgdev create "$PG_DB"   # new, empty, migrated by the owner role
+  else
+    "$PY" -m alembic upgrade head
+  fi
   "$PY" -m app.devtools.preview seed
 }
 
@@ -105,6 +121,7 @@ status() {
 reset() {
   stop
   if [[ -f "$PREVIEW_DIR/.beanlog-preview" ]]; then (cd "$BACKEND" && "$PY" -m app.devtools.preview reset); fi
+  if [[ "$DB_KIND" == postgresql ]]; then (cd "$BACKEND" && "$PY" -m app.devtools.pgdev drop "$PG_DB"); fi
   setup
 }
 
@@ -114,5 +131,5 @@ case "${1:-}" in
   stop) stop ;;
   status) status ;;
   reset) reset ;;
-  *) sed -n '2,12p' "$0"; exit 1 ;;
+  *) sed -n '2,15p' "$0"; exit 1 ;;
 esac

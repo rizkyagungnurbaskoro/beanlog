@@ -39,6 +39,7 @@ def test_connectivity(engine):
         assert c.execute(text("SELECT 1")).scalar() == 1
 
 
+@pytest.mark.sqlite_only("SQLite file paths and PRAGMA foreign_keys (always on in PostgreSQL)")
 def test_foreign_keys_pragma_on_all_connections(engine):
     for _ in range(2):
         with engine.connect() as c:
@@ -52,12 +53,14 @@ def test_foreign_keys_pragma_on_all_connections(engine):
         c2.close()
 
 
+@pytest.mark.sqlite_only("SQLite file paths and PRAGMA foreign_keys (always on in PostgreSQL)")
 def test_foreign_keys_pragma_on_factory_sessions():
     for _ in range(2):
         with get_session_factory()() as s:
             assert s.execute(text("PRAGMA foreign_keys")).scalar() == 1
 
 
+@pytest.mark.sqlite_only("creates scratch tables; the PostgreSQL runtime role has no DDL privilege (tests/test_pg_security.py), session semantics: tests/test_pg_concurrency.py")
 def test_foreign_key_violation_raises(engine, db_session):
     make_tables(engine)
     with pytest.raises(IntegrityError):
@@ -69,6 +72,7 @@ def test_foreign_key_violation_raises(engine, db_session):
     db_session.commit()
 
 
+@pytest.mark.sqlite_only("creates scratch tables; the PostgreSQL runtime role has no DDL privilege (tests/test_pg_security.py), session semantics: tests/test_pg_concurrency.py")
 def test_failed_request_persists_nothing_and_releases_write_lock(engine):
     make_tables(engine)
     gen = get_db()
@@ -88,6 +92,7 @@ def test_failed_request_persists_nothing_and_releases_write_lock(engine):
     assert engine.pool.checkedout() == 0
 
 
+@pytest.mark.sqlite_only("creates scratch tables; the PostgreSQL runtime role has no DDL privilege (tests/test_pg_security.py), session semantics: tests/test_pg_concurrency.py")
 def test_get_db_explicit_commit_persists(engine):
     make_tables(engine)
     gen = get_db()
@@ -98,6 +103,7 @@ def test_get_db_explicit_commit_persists(engine):
     assert count(engine) == 1
 
 
+@pytest.mark.sqlite_only("creates scratch tables; the PostgreSQL runtime role has no DDL privilege (tests/test_pg_security.py), session semantics: tests/test_pg_concurrency.py")
 def test_get_db_never_autocommits(engine):
     make_tables(engine)
     gen = get_db()
@@ -136,6 +142,7 @@ def test_get_db_yields_distinct_sessions():
     g2.close()
 
 
+@pytest.mark.sqlite_only("SQLite file paths and PRAGMA foreign_keys (always on in PostgreSQL)")
 def test_two_databases_are_isolated(engine, tmp_path):
     other = create_db_engine(f"sqlite:///{tmp_path / 'other.db'}")
     try:
@@ -150,6 +157,7 @@ def test_two_databases_are_isolated(engine, tmp_path):
         other.dispose()
 
 
+@pytest.mark.sqlite_only("SQLite file paths and PRAGMA foreign_keys (always on in PostgreSQL)")
 def test_active_db_is_under_tmp_path_not_default(engine, tmp_path):
     path = engine.url.database
     assert path.startswith(str(tmp_path))

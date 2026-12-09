@@ -22,6 +22,7 @@ from sqlalchemy import and_, case, exists, func, literal, null, or_, select, uni
 from sqlalchemy.orm import Session
 
 from app.brewing.models import BrewReview, BrewSession, Recipe, RecipeVersion
+from app.db.types import json_array_values
 from app.core.errors import DomainValidationError, NotFoundError
 from app.inventory.ledger import field_error
 from app.library.models import Coffee, CoffeeTastingNote, Roaster
@@ -146,7 +147,7 @@ def journal_rows(query: JournalQuery):
     if query.min_enjoyment:
         stmt = stmt.where(u.c.enjoyment >= query.min_enjoyment)
     if query.note:
-        je = func.json_each(u.c.observed_notes).table_valued("value")
+        je = json_array_values(u.c.observed_notes).table_valued("value")
         stmt = stmt.where(exists(select(1).select_from(je).where(func.lower(je.c.value) == query.note.strip().lower())))
     for token in (query.q or "").split():
         like = _escape_like(token)
@@ -223,7 +224,7 @@ def get_entry(db: Session, source: str, entry_id: int) -> JournalEntry:
 
 def _note_counts(db: Session, f) -> Counter:
     """How many entries mention each observed note (case-insensitive, first spelling kept)."""
-    je = func.json_each(f.c.observed_notes).table_valued("value")
+    je = json_array_values(f.c.observed_notes).table_valued("value")
     counts: Counter = Counter()
     spelling: dict[str, str] = {}
     for (value,) in db.execute(select(je.c.value).select_from(f).join(je, literal(True))):

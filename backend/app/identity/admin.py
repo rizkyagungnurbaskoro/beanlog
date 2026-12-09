@@ -23,7 +23,7 @@ from sqlalchemy import func, select
 
 from app.core import clock
 from app.core.errors import AppError
-from app.db.session import get_session_factory, write_transaction
+from app.db.session import get_admin_session_factory, write_transaction
 from app.identity import service
 from app.identity.models import AuthSession, UserAccount, Workspace
 
@@ -40,7 +40,7 @@ def _password(from_stdin: bool) -> str:
 def revoke_all_sessions() -> int:
     """End every session (e.g. after restoring a backup, which brings back sessions and
     refresh tokens that had been revoked or rotated since)."""
-    db = get_session_factory()()
+    db = get_admin_session_factory()()
     try:
         now = clock.utcnow()
         with write_transaction(db):
@@ -53,7 +53,7 @@ def revoke_all_sessions() -> int:
 
 
 def status() -> str:
-    db = get_session_factory()()
+    db = get_admin_session_factory()()
     try:
         users = db.scalar(select(func.count()).select_from(UserAccount)) or 0
         legacy = db.scalar(select(func.count()).select_from(Workspace).where(Workspace.legacy_unclaimed.is_(True))) or 0
@@ -81,7 +81,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     dis.add_argument("--email", required=True)
     args = parser.parse_args(argv)
 
-    db = get_session_factory()()
+    db = get_admin_session_factory()()
     try:
         if args.command == "status":
             print(status())

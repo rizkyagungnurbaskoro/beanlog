@@ -9,7 +9,8 @@ from typing import Any, Optional
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from sqlalchemy.exc import IntegrityError, OperationalError
+from sqlalchemy.exc import DBAPIError, IntegrityError, OperationalError
+from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 from sqlalchemy.orm import Session
 
 logger = logging.getLogger(__name__)
@@ -72,9 +73,47 @@ class LedgerTransactionError(RuntimeError):
     """Programming error: ledger code used outside a write transaction."""
 
 
+class DatabaseUnavailableError(AppError):
+    status_code = 503
+    code = "database_unavailable"
+
+    def __init__(self) -> None:
+        super().__init__("The database is unavailable; retry shortly.", headers={"Retry-After": "5"})
+
+
+# PostgreSQL SQLSTATEs that mean "try the whole request again later": lock_timeout
+# (55P03), deadlock (40P01), serialization failure (40001), statement_timeout (57014).
+_BUSY_SQLSTATES = frozenset({"55P03", "40P01", "40001", "57014"})
+# unique_violation, foreign_key_violation: the client's change conflicts with data.
+_CONFLICT_SQLSTATES = frozenset({"23505", "23503"})
+
+
+def sqlstate(exc: BaseException) -> Optional[str]:
+    """SQLSTATE of a PostgreSQL error wrapped by SQLAlchemy (None for SQLite)."""
+    return getattr(getattr(exc, "orig", None), "sqlstate", None)
+
+
 def is_lock_error(exc: BaseException) -> bool:
-    """True only for SQLite's write-lock timeout, not other OperationalErrors."""
+    """SQLite's write-lock timeout, or a PostgreSQL lock/serialisation/timeout failure.
+    Other OperationalErrors (I/O, connection loss) are not lock errors."""
+    if not isinstance(exc, DBAPIError):
+        return False
+    if sqlstate(exc) in _BUSY_SQLSTATES:
+        return True
     return isinstance(exc, OperationalError) and str(exc.orig) == "database is locked"
+
+
+def is_connection_error(exc: BaseException) -> bool:
+    """The database could not be reached or the connection broke mid-request."""
+    if not isinstance(exc, DBAPIError):
+        return False
+    if exc.connection_invalidated:
+        return True
+    state = sqlstate(exc)
+    if state is not None:
+        return state.startswith("08") or state in {"57P01", "57P02", "57P03"}
+    orig = getattr(exc, "orig", None)
+    return type(orig).__module__.startswith("psycopg") and isinstance(exc, OperationalError)
 
 
 # Stable abort tokens raised by the inventory triggers (e.g. inventory_bag_closed).
@@ -97,7 +136,7 @@ def guarded(session: Session) -> Iterator[None]:
     except IntegrityError as exc:
         session.rollback()
         message = str(exc.orig)
-        if any(marker in message for marker in _CONFLICT_MARKERS):
+        if sqlstate(exc) in _CONFLICT_SQLSTATES or any(marker in message for marker in _CONFLICT_MARKERS):
             raise ConflictError(
                 "integrity_conflict", "The change conflicts with existing data."
             ) from exc
@@ -105,7 +144,7 @@ def guarded(session: Session) -> Iterator[None]:
         if token is not None:
             logger.error("Inventory invariant violated: %s", token.group(0), exc_info=True)
         raise
-    except OperationalError as exc:
+    except DBAPIError as exc:
         session.rollback()
         if is_lock_error(exc):
             raise DatabaseBusyError() from exc
@@ -165,6 +204,30 @@ def _validation_response(_request: Request, exc: RequestValidationError) -> JSON
     )
 
 
+def _database_error_response(request: Request, exc: DBAPIError) -> JSONResponse:
+    """Unhandled database errors: lock/serialisation failures and lost connections are
+    temporary (503 with Retry-After, details logged only); anything else stays a 500."""
+    if is_lock_error(exc):
+        state = sqlstate(exc)
+        if state == "57014":  # a slow statement, not contention: keep it visible in the logs
+            logger.error("Statement timeout (sqlstate=57014) on %s %s", request.method, request.url.path)
+        else:
+            logger.warning("Database busy (sqlstate=%s)", state)
+        return _app_error_response(request, DatabaseBusyError())
+    if is_connection_error(exc):
+        logger.error("Database unavailable (%s)", type(exc.orig).__name__ if exc.orig is not None else "unknown")
+        return _app_error_response(request, DatabaseUnavailableError())
+    raise exc
+
+
+def _pool_timeout_response(request: Request, exc: PoolTimeoutError) -> JSONResponse:
+    """Every pooled connection is in use for longer than BEANLOG_DB_POOL_TIMEOUT_S."""
+    logger.warning("Database connection pool exhausted")
+    return _app_error_response(request, DatabaseBusyError())
+
+
 def register_exception_handlers(app: FastAPI) -> None:
     app.add_exception_handler(AppError, _app_error_response)  # type: ignore[arg-type]
+    app.add_exception_handler(DBAPIError, _database_error_response)  # type: ignore[arg-type]
+    app.add_exception_handler(PoolTimeoutError, _pool_timeout_response)  # type: ignore[arg-type]
     app.add_exception_handler(RequestValidationError, _validation_response)  # type: ignore[arg-type]
