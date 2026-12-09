@@ -25,6 +25,7 @@ from app.inventory.freshness import Freshness, derive_freshness
 from app.inventory.models import CoffeeBag, InventoryEvent
 from app.library.models import Coffee, CoffeeTastingNote, Roaster
 from app.sensory.models import CuppingSession, Tasting, Visit
+from app.sync.models import BrewObservation
 
 INTENSITIES = ("aroma", "sweetness", "acidity", "body", "clarity", "bitterness", "astringency", "aftertaste", "balance")
 HIGH_ENJOYMENT = 8  # an assessment/coffee counts as "highly enjoyed" at 8/10 or more
@@ -126,8 +127,8 @@ class BrewFact:
 class AssessmentFact:
     """One reviewed brew or tasting, as a single row (never duplicated across kinds)."""
 
-    source: str  # brew | tasting
-    kind: str  # brew | tasting | cupping  (cupping = a cupping-session sample)
+    source: str  # brew | tasting | history
+    kind: str  # brew | tasting | cupping | history  (cupping = a cupping-session sample; history = 7C observation)
     id: int
     at: datetime
     day: date
@@ -282,6 +283,18 @@ def load_facts(db: Session) -> Facts:
             assessments.append(AssessmentFact(
                 "brew", "brew", s.id, s.brewed_at, day, s.coffee_id, r.enjoyment, _notes(r.observed_notes), _profile(r),
             ))  # fmt: skip
+
+    # --- brews outside the ledger (Phase 7C) ------------------------------------------------
+    # Brew Bench history and mobile brews that did not deduct take part in taste analytics
+    # as their own kind ("history"); they never enter stock, spending or brew-parameter
+    # analytics (no BrewFact). Imported 1-5 ratings are not converted to enjoyment. An
+    # observation later deducted became a real brew and is skipped (never counted twice).
+    for o in db.scalars(select(BrewObservation).where(BrewObservation.stock_status != "resolved_deducted")
+                        .order_by(BrewObservation.brewed_at, BrewObservation.id)):
+        assessments.append(AssessmentFact(
+            "history", "history", o.id, o.brewed_at, to_local_date(o.brewed_at), o.coffee_id, o.enjoyment,
+            _notes(o.tags), {k: None for k in INTENSITIES},
+        ))  # fmt: skip
 
     # --- independent tastings, visits, cupping ----------------------------------------
     sessions = {c.id: c for c in db.scalars(select(CuppingSession))}

@@ -66,6 +66,9 @@ def run(admin_url: str, revoke: bool = True) -> dict:
                     " WHERE access_token_hash IS NOT NULL OR previous_access_token_hash IS NOT NULL"))
                 report["refresh_tokens_deleted"] = conn.execute(text("DELETE FROM auth_refresh_token")).rowcount
                 report["throttles_reset"] = conn.execute(text("DELETE FROM auth_throttle")).rowcount
+                # Sync cursors issued after the backup must expire: a new epoch per workspace (7C).
+                report["sync_epochs_rotated"] = conn.execute(text(
+                    "UPDATE sync_workspace_state SET epoch = replace(gen_random_uuid()::text, '-', '')")).rowcount
                 # An invite used after the backup was taken would be usable again: expire
                 # every unused invite; the operator issues new ones.
                 report["invites_expired"] = conn.execute(text(

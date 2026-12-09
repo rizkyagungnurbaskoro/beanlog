@@ -1,0 +1,4 @@
+{
+  "code": "cursor_invalid",
+  "detail": "The sync cursor is not valid for this workspace."
+}

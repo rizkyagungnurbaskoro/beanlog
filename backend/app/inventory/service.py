@@ -238,44 +238,54 @@ def _operation_result(
 # --- bags -------------------------------------------------------------------
 
 
-def create_bag(db: Session, key: str, coffee_id: int, data: BagCreate) -> Response:
-    def handler() -> BagCreateResult:
-        coffee = db.get(Coffee, coffee_id)
-        if coffee is None:
-            raise NotFoundError("Coffee")
-        if coffee.archived_at is not None:
-            raise ConflictError("coffee_archived", "The coffee is archived; restore it first.")
-        price_minor, currency = _price_fields(data.price, data.currency)
-        warnings = _date_checks(data.purchased_on, data.roast_date, data.opened_on)
-        now = clock.utcnow()
-        bag = CoffeeBag(
-            coffee_id=coffee_id,
-            purchased_weight_mg=data.purchased_weight_mg,
-            purchased_on=data.purchased_on,
-            roast_date=data.roast_date,
-            opened_on=data.opened_on,
-            rest_days=data.rest_days,
-            price_minor=price_minor,
-            currency=currency,
-            notes=data.notes,
-            created_at=now,
-            updated_at=now,
-        )
-        db.add(bag)
+def create_bag_in_transaction(
+    db: Session, coffee_id: int, data: BagCreate, *, public_id: Optional[str] = None
+) -> BagCreateResult:
+    """Register a bag and its purchase event inside the caller's ``write_transaction``
+    (the HTTP route wraps it in ``run_idempotent``; sync operations in their own log)."""
+    coffee = db.get(Coffee, coffee_id)
+    if coffee is None:
+        raise NotFoundError("Coffee")
+    if coffee.archived_at is not None:
+        raise ConflictError("coffee_archived", "The coffee is archived; restore it first.")
+    price_minor, currency = _price_fields(data.price, data.currency)
+    warnings = _date_checks(data.purchased_on, data.roast_date, data.opened_on)
+    now = clock.utcnow()
+    bag = CoffeeBag(
+        coffee_id=coffee_id,
+        purchased_weight_mg=data.purchased_weight_mg,
+        purchased_on=data.purchased_on,
+        roast_date=data.roast_date,
+        opened_on=data.opened_on,
+        rest_days=data.rest_days,
+        price_minor=price_minor,
+        currency=currency,
+        notes=data.notes,
+        created_at=now,
+        updated_at=now,
+    )
+    if public_id is not None:
+        bag.public_id = public_id
+    db.add(bag)
+    db.flush()
+    purchase = ledger.add_purchase(db, bag)
+    cleared = data.clear_wishlist and coffee.wishlisted_at is not None
+    if cleared:
+        coffee.wishlisted_at = None
+        coffee.wishlist_note = None
+        coffee.updated_at = now
         db.flush()
-        purchase = ledger.add_purchase(db, bag)
-        cleared = data.clear_wishlist and coffee.wishlisted_at is not None
-        if cleared:
-            coffee.wishlisted_at = None
-            coffee.wishlist_note = None
-            coffee.updated_at = now
-            db.flush()
-        result = _operation_result(db, bag.id, [purchase])
-        return BagCreateResult(
-            bag=result.bag, events=result.events, warnings=warnings, wishlist_cleared=bool(cleared)
-        )
+    result = _operation_result(db, bag.id, [purchase])
+    return BagCreateResult(
+        bag=result.bag, events=result.events, warnings=warnings, wishlist_cleared=bool(cleared)
+    )
 
-    return _keyed(db, key, "bag.create", {"coffee_id": coffee_id}, data, 201, handler)
+
+def create_bag(db: Session, key: str, coffee_id: int, data: BagCreate) -> Response:
+    return _keyed(
+        db, key, "bag.create", {"coffee_id": coffee_id}, data, 201,
+        lambda: create_bag_in_transaction(db, coffee_id, data),
+    )  # fmt: skip
 
 
 def get_bag(db: Session, bag_id: int) -> BagRead:
@@ -283,42 +293,46 @@ def get_bag(db: Session, bag_id: int) -> BagRead:
 
 
 def update_bag(db: Session, bag_id: int, data: BagUpdate) -> BagWriteResult:
-    fields = data.model_fields_set
     with write_transaction(db), guarded(db):
-        bag = ledger.get_bag(db, bag_id)
-        ledger.assert_not_cancelled(bag)
-        changes: dict[str, Any] = {
-            k: getattr(data, k) for k in fields if k not in ("price", "currency")
-        }
-        if fields & {"price", "currency"}:
-            if not {"price", "currency"} <= fields:
-                raise DomainValidationError(
-                    [_error("price", "price_currency_pair", "Send price and currency together.")]
-                )
-            changes["price_minor"], changes["currency"] = _price_fields(data.price, data.currency)
-        if "opened_on" in fields and data.opened_on is None and bag.opened_on is not None:
+        return update_bag_in_transaction(db, bag_id, data)
+
+
+def update_bag_in_transaction(db: Session, bag_id: int, data: BagUpdate) -> BagWriteResult:
+    fields = data.model_fields_set
+    bag = ledger.get_bag(db, bag_id)
+    ledger.assert_not_cancelled(bag)
+    changes: dict[str, Any] = {
+        k: getattr(data, k) for k in fields if k not in ("price", "currency")
+    }
+    if fields & {"price", "currency"}:
+        if not {"price", "currency"} <= fields:
             raise DomainValidationError(
-                [
-                    _error(
-                        "opened_on",
-                        "opened_on_cannot_be_cleared",
-                        "An opening date cannot be removed once recorded; correct it to another date.",
-                    )
-                ]
+                [_error("price", "price_currency_pair", "Send price and currency together.")]
             )
-        merged = {
-            k: changes.get(k, getattr(bag, k)) for k in ("purchased_on", "roast_date", "opened_on")
-        }
-        warnings = _date_checks(**merged, touched=set(fields))
-        changed = False
-        for name, value in changes.items():
-            if getattr(bag, name) != value:
-                setattr(bag, name, value)
-                changed = True
-        if changed:
-            bag.updated_at = clock.utcnow()
-            db.flush()
-        return BagWriteResult(bag=read_bag(db, bag_id), warnings=warnings)
+        changes["price_minor"], changes["currency"] = _price_fields(data.price, data.currency)
+    if "opened_on" in fields and data.opened_on is None and bag.opened_on is not None:
+        raise DomainValidationError(
+            [
+                _error(
+                    "opened_on",
+                    "opened_on_cannot_be_cleared",
+                    "An opening date cannot be removed once recorded; correct it to another date.",
+                )
+            ]
+        )
+    merged = {
+        k: changes.get(k, getattr(bag, k)) for k in ("purchased_on", "roast_date", "opened_on")
+    }
+    warnings = _date_checks(**merged, touched=set(fields))
+    changed = False
+    for name, value in changes.items():
+        if getattr(bag, name) != value:
+            setattr(bag, name, value)
+            changed = True
+    if changed:
+        bag.updated_at = clock.utcnow()
+        db.flush()
+    return BagWriteResult(bag=read_bag(db, bag_id), warnings=warnings)
 
 
 def open_bag(db: Session, bag_id: int, data: BagOpen) -> BagWriteResult:

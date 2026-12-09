@@ -20,6 +20,7 @@ from typing import Callable
 import pytest
 
 from app.ops import pg_schema
+from app.sync import schema_checks as sync_checks
 from tests import dbraw
 from tests.helpers import make_coffee, make_roaster
 from tests.inv_helpers import cancel, consume, mk_bag, post
@@ -122,8 +123,11 @@ def _build_world(api) -> dict:
     d1 = _ok(api.post(f"{C}/{cup_draft}/samples", json={"coffee_label": "x"}), 201)["samples"][0]["id"]
     visit = _ok(api.post(V, json={"venue_name": "Cafe"}), 201)["id"]
     _ok(api.post("/api/v1/tastings", json={"visit_id": visit, "context": "cafe"}), 201)
+    sync = _build_sync_world(api)
     con = dbraw.raw(role="owner")
     purchase = con.execute("SELECT id FROM inventory_event WHERE bag_id=? AND event_type='purchase'", (a1,)).fetchone()[0]
+    for key, sql in SYNC_IDS.items():
+        sync[key] = con.execute(sql).fetchone()[0]
     con.execute(PHOTO, (a["id"], None, f"{1:032x}.png", f"{1:064x}", False, 0))
     con.execute(VISIT_PHOTO, (visit, f"{2:032x}.png", f"{2:064x}", 0))
     con.commit()
@@ -131,7 +135,40 @@ def _build_world(api) -> dict:
     return dict(roaster=roaster["id"], a=a["id"], b=b["id"], a1=a1, a2=a2, b1=b1, b2=b2, cons=cons, purchase=purchase,
                 recipe=recipe["id"], v1=recipe["current_version"]["id"], other_v=other["current_version"]["id"],
                 exp=exp["id"], draft=draft, done=done, brew_event=brew_event, cup_done=cup_done, s1=s1,
-                cup_draft=cup_draft, d1=d1, visit=visit)
+                cup_draft=cup_draft, d1=d1, visit=visit, **sync)
+
+
+SYNC_IDS = {
+    "historical": "SELECT id FROM brew_observation WHERE stock_status='historical' ORDER BY id LIMIT 1",
+    "pending": "SELECT id FROM brew_observation WHERE stock_status='pending'",
+    "untracked": "SELECT id FROM brew_observation WHERE stock_status='not_tracked'",
+    "run": "SELECT id FROM brew_template_run WHERE session_id IS NOT NULL",
+    "obs_run": "SELECT id FROM brew_template_run WHERE observation_id IS NOT NULL",
+    "synced_brew": "SELECT session_id FROM brew_template_run WHERE session_id IS NOT NULL",
+    "s_coffee": "SELECT id FROM coffee WHERE name='S'",
+    "batch": "SELECT id FROM import_batch",
+    "favorite": "SELECT id FROM recipe_favorite",
+    "device": "SELECT id FROM sync_device",
+}
+
+
+def _build_sync_world(api) -> dict:
+    """Sync rows of every kind (Phase 7C) through the sync and import APIs."""
+    import json as _json
+    from pathlib import Path as _Path
+
+    from tests.sync_helpers import brew_payload, one, register_coffee
+
+    golden = _json.loads((_Path(__file__).parent / "fixtures" / "brewbench_golden_v1.json").read_text())["cases"][0]
+    run = {"template_id": golden["template_id"], "engine_version": 1, "inputs": golden["inputs"],
+           "calculated": golden["calculated"]}
+    coffee, bag = register_coffee(api, name="S", weight=20_000)
+    assert one(api, "complete_brew", brew_payload(coffee, bag, dose=18_000, template=run))["outcome"] == "applied"
+    assert one(api, "complete_brew", brew_payload(coffee, bag, dose=18_000, template=run))["outcome"] == "recorded_with_conflict"
+    assert one(api, "complete_brew", brew_payload(coffee, None))["outcome"] == "applied"
+    export = _json.loads((_Path(__file__).parent / "fixtures" / "brewbench_export_synthetic.json").read_text())
+    _ok(api.post("/api/v1/imports/brewbench", json={"export": export}))
+    return {}
 
 
 PHOTO = ("INSERT INTO coffee_photo (workspace_id, public_id, coffee_id, bag_id, kind, storage_key, content_type, byte_size,"
@@ -400,6 +437,165 @@ def _cupping_fixed(con, w):
 @case("trg_cupping_session_undeletable")
 def _cupping_undeletable(con, w):
     rejects(con, "sensory_cupping_undeletable", "DELETE FROM cupping_session WHERE id=?", (w["cup_done"],))
+
+
+# --- sync (Phase 7C) ------------------------------------------------------------------------
+
+
+@case("trg_brew_observation_immutable")
+def _observation_immutable(con, w):
+    rejects(con, "observation_immutable", "UPDATE brew_observation SET note='x' WHERE id=?", (w["historical"],))
+    rejects(con, "observation_immutable", "UPDATE brew_observation SET dose_mg=1 WHERE id=?", (w["pending"],))
+    rejects(con, "observation_immutable", "UPDATE brew_observation SET stock_status='pending', stock_conflict="
+            "'insufficient_stock', bag_id=(SELECT bag_id FROM brew_observation WHERE id=?) WHERE id=?",
+            (w["pending"], w["untracked"]))
+    con.execute("UPDATE brew_observation SET note='reviewed', enjoyment=7 WHERE id=?", (w["pending"],))  # allowed
+    con.execute("UPDATE brew_observation SET stock_status='resolved_no_deduction', resolution_reason='r',"
+                " resolved_at=now() WHERE id=?", (w["pending"],))
+    rejects(con, "observation_immutable", "UPDATE brew_observation SET stock_status='pending', resolution_reason=NULL,"
+            " resolved_at=NULL WHERE id=?", (w["pending"],))
+
+
+@case("trg_brew_observation_undeletable")
+def _observation_undeletable(con, w):
+    rejects(con, "observation_undeletable", "DELETE FROM brew_observation WHERE id=?", (w["untracked"],))
+
+
+@case("trg_brew_observation_resolution")
+def _observation_resolution(con, w):
+    con.execute("ALTER TABLE brew_observation DISABLE TRIGGER trg_brew_observation_immutable")
+    rejects(con, "observation_resolution_invalid", "UPDATE brew_observation SET stock_status='resolved_deducted',"
+            " resolved_session_id=?, resolved_at=now() WHERE id=?", (w["draft"], w["pending"]))
+    rejects(con, "observation_resolution_invalid", "UPDATE brew_observation SET stock_status='resolved_deducted',"
+            " resolved_session_id=?, resolved_at=now() WHERE id=?", (w["done"], w["pending"]))  # other coffee
+    con.execute("UPDATE brew_observation SET stock_status='resolved_deducted', resolved_session_id=?, resolved_at=now()"
+                " WHERE id=?", (w["synced_brew"], w["pending"]))
+
+
+@case("trg_brew_template_run_immutable")
+def _template_run_immutable(con, w):
+    rejects(con, "template_run_immutable", "UPDATE brew_template_run SET engine_version=2 WHERE id=?", (w["run"],))
+
+
+@case("trg_sync_operation_immutable", "trg_sync_operation_undeletable")
+def _sync_operation_immutable(con, w):
+    rejects(con, "sync_operation_immutable", "UPDATE sync_operation SET outcome='rejected'")
+    rejects(con, "sync_operation_immutable", "DELETE FROM sync_operation")
+
+
+@case("trg_import_source_record_immutable")
+def _source_record_immutable(con, w):
+    rejects(con, "source_record_immutable", "UPDATE import_source_record SET source_values='{}'")
+
+
+@case("trg_import_batch_immutable")
+def _import_batch_immutable(con, w):
+    rejects(con, "import_batch_immutable", "UPDATE import_batch SET report_json='{}' WHERE id=?", (w["batch"],))
+
+
+# Capture: every trigger records its change. Each case disables every other user trigger
+# of the table (rolled back), fires exactly the trigger under test and checks that the
+# workspace revision advanced and the newest change names the expected entity type.
+CAPTURE_ROWS = {  # table -> (entity type, world row, unique overrides for a copy)
+    "roaster": ("roaster", "roaster", {"name": "Copy"}),
+    "coffee": ("coffee", "b", {"name": "Copy"}),
+    "coffee_bag": ("bag", "b1", {}),
+    "equipment": ("equipment", None, {"name": "Copy"}),
+    "recipe": ("recipe", None, {"name": "Copy"}),
+    "recipe_version": ("recipe_version", "v1", {"version_number": 99}),
+    "brew_session": ("brew", "draft", {}),
+    "brew_observation": ("brew_observation", "untracked", {}),
+    "recipe_favorite": ("recipe_favorite", "favorite", {"template_id": "classic"}),
+}
+CHILD_ROWS = {  # table -> (parent entity type, insert sql, update sql, delete sql)
+    "coffee_tasting_note": ("coffee",
+        "INSERT INTO coffee_tasting_note (workspace_id, coffee_id, position, note) VALUES (1, :b, 9, 'zz')",
+        "UPDATE coffee_tasting_note SET note=note WHERE coffee_id=:a",
+        "DELETE FROM coffee_tasting_note WHERE coffee_id=:a"),
+    "coffee_preferred_recipe": ("coffee",
+        "INSERT INTO coffee_preferred_recipe (workspace_id, coffee_id, recipe_id, set_at)"
+        " SELECT 1, :b, recipe_id, set_at FROM coffee_preferred_recipe WHERE coffee_id=:a",
+        "UPDATE coffee_preferred_recipe SET set_at=set_at WHERE coffee_id=:a",
+        "DELETE FROM coffee_preferred_recipe WHERE coffee_id=:a"),
+    "coffee_photo": ("coffee", None,
+        "UPDATE coffee_photo SET position=position WHERE coffee_id=:a",
+        "DELETE FROM coffee_photo WHERE coffee_id=:a"),
+    "inventory_event": ("bag", None, None, None),
+    "recipe_step": ("recipe_version",
+        "INSERT INTO recipe_step (workspace_id, recipe_version_id, position, kind, start_s)"
+        " VALUES (1, :v1, 9, 'pour', 10)", None, None),
+    "brew_review": ("brew",
+        "INSERT INTO brew_review (workspace_id, session_id, enjoyment, observed_notes, created_at, updated_at)"
+        " SELECT 1, :draft, enjoyment, observed_notes, created_at, updated_at FROM brew_review WHERE session_id=:done",
+        "UPDATE brew_review SET enjoyment=enjoyment WHERE session_id=:done",
+        "DELETE FROM brew_review WHERE session_id=:done"),
+}
+
+
+def _named(sql: str, w: dict) -> tuple[str, tuple]:
+    import re as _re
+
+    names = _re.findall(r":([a-z0-9_]+)", sql)
+    return _re.sub(r":[a-z0-9_]+", "?", sql), tuple(w[n] for n in names)
+
+
+def _capture_case(trigger: str):
+    table, _, event = trigger.removeprefix("trg_").partition("_sync_")
+    event, _, variant = event.partition("_")
+
+    def run(con, w):
+        con.execute(f"ALTER TABLE {table} DISABLE TRIGGER USER")
+        con.execute(f"ALTER TABLE {table} ENABLE TRIGGER {trigger}")
+
+        def rev():
+            return con.execute("SELECT last_rev FROM sync_workspace_state WHERE workspace_id=1").fetchone()[0]
+
+        def first_id(etype_table):
+            return con.execute(f"SELECT max(id) FROM {etype_table}").fetchone()[0]
+
+        if table == "brew_template_run":
+            expected = "brew" if variant == "session" else "brew_observation"
+            col, target = ("session_id", w["draft"]) if variant == "session" else ("observation_id", w["untracked"])
+            before = rev()
+            con.execute(f"INSERT INTO brew_template_run (workspace_id, {col}, template_id, engine_version, inputs_json,"
+                        " created_at) VALUES (1, ?, 'classic', 1, '{}', now())", (target,))
+        elif table in CAPTURE_ROWS:
+            expected, row_key, override = CAPTURE_ROWS[table]
+            row = w[row_key] if row_key else first_id(table)
+            if event == "insert":
+                before = rev()
+                copy_row(con, table, row, **override)
+            elif event == "update":
+                before = rev()
+                con.execute(f"UPDATE {table} SET workspace_id=workspace_id WHERE id=?", (row,))
+            else:
+                copy_row(con, table, row, **override)  # a fresh row without dependants
+                before = rev()
+                con.execute(f"DELETE FROM {table} WHERE id=(SELECT max(id) FROM {table})")
+        else:
+            expected, ins, upd, dele = CHILD_ROWS[table]
+            if table == "inventory_event":
+                before = rev()
+                event_row = con.execute("SELECT id FROM inventory_event WHERE bag_id=? ORDER BY id DESC LIMIT 1",
+                                        (w["b1"],)).fetchone()[0]
+                copy_row(con, "inventory_event", event_row, event_type="adjustment", delta_mg=-1, reason="parity",
+                         corrects_event_id=None)
+            elif table == "coffee_photo" and event == "insert":
+                before = rev()
+                con.execute(PHOTO, (w["b"], None, f"{9:032x}.png", f"{9:064x}", False, 0))
+            else:
+                sql = {"insert": ins, "update": upd, "delete": dele}[event]
+                before = rev()
+                con.execute(*_named(sql, w))
+        after = rev()
+        assert after > before, (trigger, before, after)
+        newest = con.execute("SELECT entity_type FROM sync_change WHERE workspace_id=1 AND rev=?", (after,)).fetchone()
+        assert newest is not None and newest[0] == expected, (trigger, newest)
+    return run
+
+
+for _t in sync_checks.CAPTURE:
+    CASES[_t] = _capture_case(_t)
 
 
 # --- identity ---------------------------------------------------------------------------

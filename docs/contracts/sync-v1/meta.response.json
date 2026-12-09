@@ -1,0 +1,254 @@
+{
+  "contract_version": 1,
+  "max_operations_per_batch": 50,
+  "max_page_size": 500,
+  "max_request_bytes": 1048576,
+  "recipe_engine": "brewbench-engine",
+  "recipe_engine_version": 1,
+  "server_rev": 1,
+  "server_time": "2026-12-09T18:55:01.317094Z",
+  "templates": [
+    {
+      "base_ratio_milli": 16000,
+      "dripper": "V60",
+      "experimental": false,
+      "group": "hot",
+      "kind": "filter",
+      "method": "pour_over",
+      "name": "V60 Classic",
+      "template_id": "classic"
+    },
+    {
+      "base_ratio_milli": 16670,
+      "dripper": "V60",
+      "experimental": false,
+      "group": "hot",
+      "kind": "filter",
+      "method": "pour_over",
+      "name": "Hoffmann Ultimate",
+      "template_id": "hoffmann"
+    },
+    {
+      "base_ratio_milli": 15000,
+      "dripper": "V60",
+      "experimental": false,
+      "group": "hot",
+      "kind": "filter",
+      "method": "pour_over",
+      "name": "4:6 Method",
+      "template_id": "fourSix"
+    },
+    {
+      "base_ratio_milli": 15900,
+      "dripper": "V60",
+      "experimental": false,
+      "group": "hot",
+      "kind": "filter",
+      "method": "pour_over",
+      "name": "WBrC 2024 (Wölfl)",
+      "template_id": "wbrc"
+    },
+    {
+      "base_ratio_milli": 16500,
+      "dripper": "V60",
+      "experimental": false,
+      "group": "hot",
+      "kind": "filter",
+      "method": "pour_over",
+      "name": "Single Pour (gaya Rao)",
+      "template_id": "rao"
+    },
+    {
+      "base_ratio_milli": 16000,
+      "dripper": "V60",
+      "experimental": false,
+      "group": "iced",
+      "kind": "filter",
+      "method": "pour_over",
+      "name": "Japanese Iced",
+      "template_id": "japanese"
+    },
+    {
+      "base_ratio_milli": 16700,
+      "dripper": "Switch",
+      "experimental": false,
+      "group": "iced",
+      "kind": "filter",
+      "method": "other",
+      "name": "Switch Hybrid Iced",
+      "template_id": "switchIced"
+    },
+    {
+      "base_ratio_milli": 8000,
+      "dripper": "V60",
+      "experimental": false,
+      "group": "iced",
+      "kind": "filter",
+      "method": "pour_over",
+      "name": "Iced Latte Konsentrat",
+      "template_id": "latte"
+    },
+    {
+      "base_ratio_milli": 8000,
+      "dripper": "V60",
+      "experimental": false,
+      "group": "iced",
+      "kind": "filter",
+      "method": "pour_over",
+      "name": "Coffee Tonic",
+      "template_id": "tonic"
+    },
+    {
+      "base_ratio_milli": 16000,
+      "dripper": "V60",
+      "experimental": true,
+      "group": "hot",
+      "kind": "filter",
+      "method": "pour_over",
+      "name": "Temp Stepping",
+      "template_id": "tempStep"
+    },
+    {
+      "base_ratio_milli": 16000,
+      "dripper": "V60",
+      "experimental": true,
+      "group": "hot",
+      "kind": "filter",
+      "method": "pour_over",
+      "name": "Double Bloom",
+      "template_id": "doubleBloom"
+    },
+    {
+      "base_ratio_milli": 16500,
+      "dripper": "V60",
+      "experimental": true,
+      "group": "hot",
+      "kind": "filter",
+      "method": "pour_over",
+      "name": "Bypass V60",
+      "template_id": "bypass"
+    },
+    {
+      "base_ratio_milli": 16700,
+      "dripper": "Switch",
+      "experimental": true,
+      "group": "iced",
+      "kind": "filter",
+      "method": "other",
+      "name": "Slow Steep Switch",
+      "template_id": "slowSwitch"
+    },
+    {
+      "base_ratio_milli": 16000,
+      "dripper": "V60",
+      "experimental": true,
+      "group": "iced",
+      "kind": "filter",
+      "method": "pour_over",
+      "name": "High Pour Japanese",
+      "template_id": "highPour"
+    },
+    {
+      "base_ratio_milli": 2000,
+      "dripper": "Espresso",
+      "experimental": false,
+      "group": "hot",
+      "kind": "espresso",
+      "method": "espresso",
+      "name": "Espresso Klasik 1:2",
+      "template_id": "espClassic"
+    },
+    {
+      "base_ratio_milli": 2500,
+      "dripper": "Espresso",
+      "experimental": false,
+      "group": "hot",
+      "kind": "espresso",
+      "method": "espresso",
+      "name": "Espresso Modern Light 1:2.5",
+      "template_id": "espModern"
+    },
+    {
+      "base_ratio_milli": 1300,
+      "dripper": "Espresso",
+      "experimental": false,
+      "group": "hot",
+      "kind": "espresso",
+      "method": "espresso",
+      "name": "Ristretto 1:1.3",
+      "template_id": "espRistretto"
+    },
+    {
+      "base_ratio_milli": 2000,
+      "dripper": "Espresso",
+      "experimental": false,
+      "group": "hot",
+      "kind": "espresso",
+      "method": "espresso",
+      "name": "Flat White dan Latte",
+      "template_id": "espMilk"
+    },
+    {
+      "base_ratio_milli": 2000,
+      "dripper": "Espresso",
+      "experimental": false,
+      "group": "iced",
+      "kind": "espresso",
+      "method": "espresso",
+      "name": "Iced Americano",
+      "template_id": "espIcedAmericano"
+    },
+    {
+      "base_ratio_milli": 2500,
+      "dripper": "Espresso",
+      "experimental": false,
+      "group": "iced",
+      "kind": "espresso",
+      "method": "espresso",
+      "name": "Espresso Tonic",
+      "template_id": "espTonic"
+    },
+    {
+      "base_ratio_milli": 2000,
+      "dripper": "Espresso",
+      "experimental": false,
+      "group": "iced",
+      "kind": "espresso",
+      "method": "espresso",
+      "name": "Iced Latte (Espresso)",
+      "template_id": "espIcedLatte"
+    },
+    {
+      "base_ratio_milli": 3000,
+      "dripper": "Espresso",
+      "experimental": true,
+      "group": "hot",
+      "kind": "espresso",
+      "method": "espresso",
+      "name": "Turbo Shot",
+      "template_id": "espTurbo"
+    },
+    {
+      "base_ratio_milli": 2500,
+      "dripper": "Espresso",
+      "experimental": true,
+      "group": "hot",
+      "kind": "espresso",
+      "method": "espresso",
+      "name": "Long Pre-infusion",
+      "template_id": "espLongPre"
+    },
+    {
+      "base_ratio_milli": 2500,
+      "dripper": "Espresso",
+      "experimental": true,
+      "group": "hot",
+      "kind": "espresso",
+      "method": "espresso",
+      "name": "Low-Temp Light",
+      "template_id": "espLowTemp"
+    }
+  ],
+  "tombstone_retention_days": 180,
+  "workspace_id": "00000000-0000-7000-8000-000000000001"
+}

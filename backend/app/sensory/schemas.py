@@ -170,8 +170,8 @@ class TastingRead(ReadModel):
 
 # --- journal -------------------------------------------------------------------
 
-Source = Literal["brew", "tasting"]
-Origin = Literal["brew", "tasting", "cupping", "visit"]
+Source = Literal["brew", "tasting", "observation"]  # observation: synced/imported brew outside the ledger (7C)
+Origin = Literal["brew", "tasting", "cupping", "visit", "history"]
 
 
 class JournalEntry(ReadModel):

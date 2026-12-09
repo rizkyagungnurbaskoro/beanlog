@@ -15,6 +15,7 @@ from app.photos import models as photo_models  # noqa: F401
 from app.brewing import models as brewing_models  # noqa: F401
 from app.identity import models as identity_models  # noqa: F401
 from app.sensory import models as sensory_models  # noqa: F401
+from app.sync import models as sync_models  # noqa: F401
 
 config = context.config
 # Callers running migrations in-process (e.g. tests) can set

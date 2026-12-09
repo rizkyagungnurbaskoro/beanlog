@@ -627,7 +627,7 @@ def set_preferred(db: Session, coffee_id: int, data: PreferredSet, *, commit_now
     return preferred_read(db, pref)
 
 
-def clear_preferred(db: Session, coffee_id: int) -> None:
+def clear_preferred(db: Session, coffee_id: int, *, commit_now: bool = True) -> None:
     # 404 for a coffee outside this workspace (or missing), like every other route;
     # clearing an unset preference on an existing coffee stays an idempotent 204.
     if db.get(Coffee, coffee_id) is None:
@@ -635,4 +635,4 @@ def clear_preferred(db: Session, coffee_id: int) -> None:
     pref = db.get(CoffeePreferredRecipe, coffee_id)
     if pref is not None:
         db.delete(pref)
-        commit(db)
+        _done(db, commit_now)

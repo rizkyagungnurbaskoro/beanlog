@@ -42,6 +42,7 @@ from app.sensory.schemas import (
     Summary,
 )
 from app.sensory.service import local_bounds
+from app.sync.models import BrewObservation
 
 INTENSITIES = ("aroma", "sweetness", "acidity", "body", "clarity", "bitterness", "astringency", "aftertaste")
 PROFILE = (*INTENSITIES, "balance")
@@ -109,6 +110,31 @@ def _tasting_side():
     )  # fmt: skip
 
 
+def _observation_side():
+    """Brews recorded outside the ledger (Phase 7C): Brew Bench history and mobile brews that
+    did not deduct. Origin ``history`` keeps them apart from brew reviews. A Brew Bench 1-5
+    rating is not converted to the 1-10 enjoyment scale (it stays on the observation), so
+    imported entries carry notes and descriptors but no enjoyment. An observation that was
+    later deducted became a real brew; it is skipped here so it is never counted twice."""
+    return (
+        select(
+            literal("observation").label("source"), BrewObservation.id.label("id"), literal("history").label("origin"),
+            BrewObservation.brewed_at.label("tasted_at"), literal(1).label("time_known"), literal("brew").label("context"),
+            BrewObservation.coffee_id.label("coffee_id"), Coffee.roaster_id.label("roaster_id"),
+            func.coalesce(Coffee.name, BrewObservation.coffee_name).label("coffee_label"), Roaster.name.label("roaster_label"),
+            literal(0).label("identity_hidden"),
+            null().label("visit_id"), null().label("cupping_id"), null().label("sample_label"),
+            *(null().label(f) for f in INTENSITIES), null().label("balance"),
+            BrewObservation.enjoyment, BrewObservation.tags.label("observed_notes"), BrewObservation.note.label("notes"),
+            literal(0).label("is_archived"),
+        )
+        .select_from(BrewObservation)
+        .outerjoin(Coffee, Coffee.id == BrewObservation.coffee_id)
+        .outerjoin(Roaster, Roaster.id == Coffee.roaster_id)
+        .where(BrewObservation.stock_status != "resolved_deducted")
+    )  # fmt: skip
+
+
 @dataclass
 class JournalQuery:
     q: Optional[str] = None
@@ -127,7 +153,7 @@ class JournalQuery:
 
 def journal_rows(query: JournalQuery):
     """The filtered union as a subquery (no ordering, no paging)."""
-    u = union_all(_brew_side(), _tasting_side()).subquery("journal")
+    u = union_all(_brew_side(), _tasting_side(), _observation_side()).subquery("journal")
     stmt = select(u)
     if not query.include_archived:
         stmt = stmt.where(u.c.is_archived == 0)
@@ -177,10 +203,19 @@ def _entries(db: Session, rows: list[Any]) -> list[JournalEntry]:
             .where(BrewSession.id.in_(brew_ids))
         )
     } if brew_ids else {}  # fmt: skip
+    obs_ids = [r.id for r in rows if r.source == "observation"]
+    history = {
+        oid: f"{name or 'Brew'} · {'Brew Bench history' if origin == 'import' else 'mobile, stock not deducted'}"
+        for oid, name, origin in db.execute(
+            select(BrewObservation.id, BrewObservation.template_name, BrewObservation.origin).where(BrewObservation.id.in_(obs_ids))
+        )
+    } if obs_ids else {}  # fmt: skip
     out = []
     for r in rows:
         if r.source == "brew":
             detail = recipes.get(r.id, "Manual brew")
+        elif r.source == "observation":
+            detail = history.get(r.id)
         elif r.cupping_id:
             detail = f"Sample {r.sample_label} · {cups.get(r.cupping_id, '')}"
         elif r.visit_id:
@@ -307,12 +342,12 @@ def summary(db: Session) -> Summary:
 
 # --- comparison ------------------------------------------------------------------
 
-_KIND = {"brew": "brew", "tasting": "tasting", "visit": "tasting", "cupping": "cupping"}
+_KIND = {"brew": "brew", "tasting": "tasting", "visit": "tasting", "cupping": "cupping", "history": "history"}
 
 
 def _evidence(entries: list[JournalEntry]) -> list[Evidence]:
     out = []
-    for kind in ("brew", "tasting", "cupping"):
+    for kind in ("brew", "tasting", "cupping", "history"):
         group = [e for e in entries if _KIND[e.origin] == kind]
         if not group:
             continue

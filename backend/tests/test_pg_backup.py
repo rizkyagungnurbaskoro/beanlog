@@ -28,6 +28,7 @@ def test_post_restore_ends_every_sign_in_and_keeps_data(api):
         assert check["live_sessions"] == 2 and check["rows"]["coffee"] == 1
         report = pg_post_restore.run(get_settings().resolved_admin_database_url)
         assert report["sessions_revoked"] == 2 and report["refresh_tokens_deleted"] >= 2
+        assert report["sync_epochs_rotated"] >= 1  # every device cursor expires (Phase 7C)
         assert other.get("/api/v1/coffees").status_code == 401
     assert api.get("/api/v1/coffees").status_code == 401
     assert dbraw.read("SELECT count(*) FROM auth_session WHERE revoked_at IS NULL OR access_token_hash IS NOT NULL") == [(0,)]

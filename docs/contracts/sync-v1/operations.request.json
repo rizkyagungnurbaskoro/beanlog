@@ -1,0 +1,82 @@
+{
+  "device_id": "6f1c0a52-0d4e-4b6b-9a51-1b2c3d4e5f60",
+  "device_label": "Synthetic iPhone",
+  "operations": [
+    {
+      "op_id": "a3eadee6-719c-432f-a211-ac333eb3c3bf",
+      "payload": {
+        "bag_id": "a84cb476-ef3e-4ff6-a750-bfa6f616fd43",
+        "brew_id": "62188fd5-1262-4ebf-8a9e-249bb8206f25",
+        "brewed_at": "2026-12-09T18:50:01.360072+00:00",
+        "coffee_id": "94d13aea-7175-47e1-b014-b78fe614c95b",
+        "dose_mg": 15000,
+        "review": {
+          "enjoyment": 8,
+          "observed_notes": [
+            "peach"
+          ]
+        }
+      },
+      "type": "complete_brew"
+    },
+    {
+      "op_id": "98fce0cb-a4c7-441c-802b-0c98db2425b7",
+      "payload": {
+        "bag_id": "a84cb476-ef3e-4ff6-a750-bfa6f616fd43",
+        "brew_id": "c225b3e8-28e8-4ff8-8316-c67274c8c729",
+        "brewed_at": "2026-12-09T18:50:01.360086+00:00",
+        "coffee_id": "94d13aea-7175-47e1-b014-b78fe614c95b",
+        "dose_mg": 18000
+      },
+      "type": "complete_brew"
+    },
+    {
+      "op_id": "ceab3892-1c11-421a-97c5-45eeda49494a",
+      "payload": {
+        "bag_id": "a84cb476-ef3e-4ff6-a750-bfa6f616fd43",
+        "base": {
+          "notes": null
+        },
+        "changes": {
+          "notes": "Opened on the road"
+        }
+      },
+      "type": "update_bag"
+    },
+    {
+      "op_id": "86562aa7-8eac-4fb4-8fe4-f3bf4672df00",
+      "payload": {
+        "base": {
+          "process": null
+        },
+        "changes": {
+          "process": "washed"
+        },
+        "coffee_id": "94d13aea-7175-47e1-b014-b78fe614c95b"
+      },
+      "type": "update_coffee"
+    },
+    {
+      "op_id": "ecc58621-8f80-4250-bf5d-6b2c3487a280",
+      "payload": {
+        "bag": {
+          "id": "not-a-uuid",
+          "purchased_weight_mg": 0
+        },
+        "coffee_id": "94d13aea-7175-47e1-b014-b78fe614c95b"
+      },
+      "type": "register_bag"
+    },
+    {
+      "op_id": "5f9d3021-5ba0-45d9-8dd8-dc2d72ebd8d2",
+      "payload": {
+        "bag": {
+          "id": "01900000-0000-7000-8000-0000000000ab",
+          "purchased_weight_mg": 250000
+        },
+        "coffee_id": "01900000-0000-7000-8000-0000000000aa"
+      },
+      "type": "register_bag"
+    }
+  ]
+}

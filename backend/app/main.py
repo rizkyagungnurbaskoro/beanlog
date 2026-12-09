@@ -19,9 +19,12 @@ from app.ops.readiness import check_ready
 from app.photos.router import router as photos_router
 from app.intelligence.router import router as intelligence_router
 from app.sensory.router import router as sensory_router
+from app.sync.limits import BodyLimitMiddleware
+from app.sync.router import router as sync_router
 
 app = FastAPI(title=APP_NAME, version=APP_VERSION)
 register_exception_handlers(app)
+app.add_middleware(BodyLimitMiddleware)
 app.add_middleware(ApiSecurityMiddleware)
 app.include_router(identity_router)
 app.include_router(library_router)
@@ -30,6 +33,7 @@ app.include_router(photos_router)
 app.include_router(brewing_router)
 app.include_router(sensory_router)
 app.include_router(intelligence_router)
+app.include_router(sync_router)
 
 
 def get_readiness_check() -> Callable[[], bool]:

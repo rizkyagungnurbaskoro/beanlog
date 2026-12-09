@@ -1,0 +1,131 @@
+{
+  "results": [
+    {
+      "conflict": null,
+      "entity": {
+        "id": "62188fd5-1262-4ebf-8a9e-249bb8206f25",
+        "rev": 9,
+        "type": "brew"
+      },
+      "error": null,
+      "op_id": "a3eadee6-719c-432f-a211-ac333eb3c3bf",
+      "outcome": "applied",
+      "related": [],
+      "replayed": false,
+      "retry_after_s": null,
+      "type": "complete_brew"
+    },
+    {
+      "conflict": {
+        "available_mg": 5000,
+        "bag_id": "a84cb476-ef3e-4ff6-a750-bfa6f616fd43",
+        "code": "insufficient_stock",
+        "requested_mg": 18000,
+        "resolutions": [
+          "deduct",
+          "record_without_deduction"
+        ],
+        "type": "stock_conflict"
+      },
+      "entity": {
+        "id": "c225b3e8-28e8-4ff8-8316-c67274c8c729",
+        "rev": 10,
+        "type": "brew_observation"
+      },
+      "error": null,
+      "op_id": "98fce0cb-a4c7-441c-802b-0c98db2425b7",
+      "outcome": "recorded_with_conflict",
+      "related": [],
+      "replayed": false,
+      "retry_after_s": null,
+      "type": "complete_brew"
+    },
+    {
+      "conflict": null,
+      "entity": {
+        "id": "a84cb476-ef3e-4ff6-a750-bfa6f616fd43",
+        "rev": 11,
+        "type": "bag"
+      },
+      "error": null,
+      "op_id": "ceab3892-1c11-421a-97c5-45eeda49494a",
+      "outcome": "applied",
+      "related": [],
+      "replayed": false,
+      "retry_after_s": null,
+      "type": "update_bag"
+    },
+    {
+      "conflict": {
+        "base": {
+          "process": null
+        },
+        "current": {
+          "process": "natural"
+        },
+        "fields": [
+          "process"
+        ],
+        "resolutions": [
+          "reapply_with_current_as_base",
+          "discard_local_change"
+        ],
+        "type": "stale_revision"
+      },
+      "entity": {
+        "id": "94d13aea-7175-47e1-b014-b78fe614c95b",
+        "rev": 5,
+        "type": "coffee"
+      },
+      "error": null,
+      "op_id": "86562aa7-8eac-4fb4-8fe4-f3bf4672df00",
+      "outcome": "conflict",
+      "related": [],
+      "replayed": false,
+      "retry_after_s": null,
+      "type": "update_coffee"
+    },
+    {
+      "conflict": null,
+      "entity": null,
+      "error": {
+        "code": "validation_failed",
+        "detail": "The operation payload is invalid.",
+        "fields": [
+          {
+            "code": "too_short",
+            "field": "bag.id",
+            "message": "Value should have at least 36 items after validation, not 10"
+          },
+          {
+            "code": "greater_than_equal",
+            "field": "bag.purchased_weight_mg",
+            "message": "Input should be greater than or equal to 1"
+          }
+        ]
+      },
+      "op_id": "ecc58621-8f80-4250-bf5d-6b2c3487a280",
+      "outcome": "rejected",
+      "related": [],
+      "replayed": false,
+      "retry_after_s": null,
+      "type": "register_bag"
+    },
+    {
+      "conflict": null,
+      "entity": null,
+      "error": {
+        "code": "missing_dependency",
+        "detail": "coffee 01900000-0000-7000-8000-0000000000aa is not known.",
+        "fields": null
+      },
+      "op_id": "5f9d3021-5ba0-45d9-8dd8-dc2d72ebd8d2",
+      "outcome": "retry",
+      "related": [],
+      "replayed": false,
+      "retry_after_s": 30,
+      "type": "register_bag"
+    }
+  ],
+  "server_rev": 11
+}
