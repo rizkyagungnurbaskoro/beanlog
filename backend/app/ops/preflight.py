@@ -163,8 +163,12 @@ def run(environ: Mapping[str, str], mountinfo_path: str = MOUNTINFO) -> None:
         raise PreflightError("BEANLOG_DATA_DIR must be set")
     try:
         data_dir = settings.resolved_data_dir
+        backend = settings.database_backend
     except ConfigError as exc:
         raise PreflightError(str(exc)) from None
+    if backend == "postgresql":
+        _run_postgresql(environ, settings, data_dir, mountinfo_path)
+        return
     db = _database_path(settings, data_dir)
 
     try:
@@ -193,6 +197,89 @@ def run(environ: Mapping[str, str], mountinfo_path: str = MOUNTINFO) -> None:
         raise PreflightError("database integrity: " + ", ".join(problems))
     (data_dir / "photos").mkdir(exist_ok=True)
     print(f"preflight: ok (schema {revision}, uid {os.geteuid()})")
+
+
+def _check_volume(data_dir: Path, mountinfo_path: str) -> None:
+    try:
+        mountinfo = Path(mountinfo_path).read_text()
+    except OSError:
+        raise PreflightError("cannot read mount information to verify the data volume") from None
+    if not is_mount_point(data_dir, mountinfo):
+        raise PreflightError(f"{data_dir} is not a mounted volume; mount the persistent volume there")
+    _check_writable(data_dir)
+
+
+def _pg_connect(url: str, application_name: str):
+    from sqlalchemy.pool import NullPool
+
+    from app.db.session import create_db_engine
+
+    return create_db_engine(url, poolclass=NullPool, application_name=application_name)
+
+
+def _run_postgresql(environ: Mapping[str, str], settings: Settings, data_dir: Path, mountinfo_path: str) -> None:
+    """PostgreSQL: the data volume still holds photographs; the database is external.
+
+    Never creates a database or a role. With ``BEANLOG_MIGRATE=1`` it migrates with the
+    owner role (``BEANLOG_MIGRATION_DATABASE_URL``, required) and refuses to upgrade a
+    database that already holds a schema unless ``BEANLOG_MIGRATE_BACKUP=confirmed``
+    states that a ``pg_dump`` was taken (the container has no pg_dump of its own).
+    Then, as the runtime role, it checks the revision, the required triggers and
+    row-level security, and that the runtime role cannot bypass RLS."""
+    from sqlalchemy.exc import SQLAlchemyError
+
+    from app.ops import pg_schema
+    from app.ops.schema import classify
+
+    _check_volume(data_dir, mountinfo_path)
+    try:
+        runtime_url = settings.resolved_database_url
+        migration_url = settings.resolved_migration_database_url
+    except ConfigError as exc:
+        raise PreflightError(str(exc)) from None
+    try:
+        if environ.get("BEANLOG_MIGRATE") == "1":
+            if migration_url is None:
+                raise PreflightError("BEANLOG_MIGRATE=1 on PostgreSQL needs BEANLOG_MIGRATION_DATABASE_URL (owner role)")
+            engine = _pg_connect(migration_url, "beanlog-preflight")
+            try:
+                with engine.connect() as conn:
+                    revision = pg_schema.read_revision(conn)
+            finally:
+                engine.dispose()
+            state = classify(revision)
+            if state is SchemaState.UNKNOWN:
+                raise PreflightError(f"refusing to migrate: database is at unknown revision {revision}")
+            if state is SchemaState.BEHIND and environ.get("BEANLOG_MIGRATE_BACKUP") != "confirmed":
+                raise PreflightError("refusing to migrate an existing schema without BEANLOG_MIGRATE_BACKUP=confirmed (take a pg_dump first)")
+            if state is not SchemaState.CURRENT:
+                print(f"preflight: migrating {revision or 'empty database'} -> {expected_head()}")
+                cfg = alembic_config()
+                cfg.set_main_option("sqlalchemy.url", migration_url.replace("%", "%%"))
+                try:
+                    command.upgrade(cfg, "head")
+                except Exception as exc:
+                    raise PreflightError(f"migration failed ({type(exc).__name__}); the transaction was rolled back") from None
+        engine = _pg_connect(runtime_url, "beanlog-preflight")
+        try:
+            with engine.connect() as conn:
+                revision = pg_schema.read_revision(conn)
+                state = classify(revision)
+                if state is not SchemaState.CURRENT:
+                    hint = " (deploy once with BEANLOG_MIGRATE=1 to initialise)" if revision is None else ""
+                    raise PreflightError(
+                        f"database schema is {state.value}" + (f" at revision {revision}" if revision else "")
+                        + f"; this image expects {expected_head()}{hint}"
+                    )
+                problems = pg_schema.runtime_role_problems(conn) + pg_schema.missing_objects(conn)
+        finally:
+            engine.dispose()
+    except SQLAlchemyError as exc:
+        raise PreflightError(f"database unavailable ({type(exc).__name__})") from None
+    if problems:
+        raise PreflightError("database security/integrity: " + ", ".join(problems))
+    (data_dir / "photos").mkdir(exist_ok=True)
+    print(f"preflight: ok (PostgreSQL schema {revision}, uid {os.geteuid()})")
 
 
 def main(mountinfo_path: str = MOUNTINFO) -> int:

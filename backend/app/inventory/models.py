@@ -11,6 +11,7 @@ from datetime import date, datetime
 from typing import Optional
 
 from sqlalchemy import (
+    BigInteger,
     CheckConstraint,
     Date,
     ForeignKey,
@@ -25,7 +26,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 from app.core.clock import utcnow
 from app.db.base import Base
 from app.db.ownership import HasPublicId, WorkspaceOwned
-from app.db.types import UTCDateTime
+from app.db.types import IdInteger, UTCDateTime
 from app.library.models import _int_range, _not_blank
 
 MAX_WEIGHT_MG = 50_000_000  # 50 kg: per event, per purchase and per bag balance
@@ -80,7 +81,7 @@ class CoffeeBag(WorkspaceOwned, HasPublicId, Base):
         {"sqlite_autoincrement": True},
     )
 
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    id: Mapped[int] = mapped_column(IdInteger, primary_key=True)
     coffee_id: Mapped[int] = mapped_column(
         ForeignKey("coffee.id", ondelete="RESTRICT"), nullable=False, index=True
     )
@@ -89,7 +90,8 @@ class CoffeeBag(WorkspaceOwned, HasPublicId, Base):
     roast_date: Mapped[Optional[date]] = mapped_column(Date)
     opened_on: Mapped[Optional[date]] = mapped_column(Date)
     rest_days: Mapped[Optional[int]] = mapped_column(Integer)
-    price_minor: Mapped[Optional[int]] = mapped_column(Integer)
+    # Up to MAX_PRICE_MINOR (> 2**31): bigint on PostgreSQL; SQLite INTEGER is 64-bit already.
+    price_minor: Mapped[Optional[int]] = mapped_column(Integer().with_variant(BigInteger(), "postgresql"))
     currency: Mapped[Optional[str]] = mapped_column(String)
     notes: Mapped[Optional[str]] = mapped_column(Text)
     finished_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime)
@@ -140,7 +142,7 @@ class InventoryEvent(WorkspaceOwned, HasPublicId, Base):
         {"sqlite_autoincrement": True},
     )
 
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    id: Mapped[int] = mapped_column(IdInteger, primary_key=True)
     bag_id: Mapped[int] = mapped_column(
         ForeignKey("coffee_bag.id", ondelete="RESTRICT"), nullable=False, index=True
     )

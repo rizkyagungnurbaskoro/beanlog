@@ -96,11 +96,10 @@ def db_path(engine) -> str:
 
 
 def db_rows(engine, sql: str, params: tuple = ()) -> list[tuple]:
-    con = sqlite3.connect(db_path(engine))
-    try:
-        return con.execute(sql, params).fetchall()
-    finally:
-        con.close()
+    """Raw read on either backend (tests/dbraw.py); ``engine`` is kept for callers."""
+    from tests import dbraw
+
+    return dbraw.read(sql, params)
 
 
 def db_sum(engine, bag_id: int) -> int:

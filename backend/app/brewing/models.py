@@ -25,7 +25,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 from app.core.clock import utcnow
 from app.db.base import Base
 from app.db.ownership import HasPublicId, WorkspaceOwned
-from app.db.types import UTCDateTime
+from app.db.types import IdInteger, UTCDateTime
 from app.library.models import _flag, _int_range, _not_blank
 
 EQUIPMENT_CATEGORIES = ("brewer", "grinder", "filter", "scale", "kettle", "other")
@@ -80,7 +80,7 @@ class Equipment(WorkspaceOwned, HasPublicId, Base):
         {"sqlite_autoincrement": True},
     )
 
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    id: Mapped[int] = mapped_column(IdInteger, primary_key=True)
     category: Mapped[str] = mapped_column(String, nullable=False)
     name: Mapped[str] = mapped_column(String, nullable=False)
     brand: Mapped[Optional[str]] = mapped_column(String)
@@ -108,7 +108,7 @@ class Recipe(WorkspaceOwned, HasPublicId, Base):
         {"sqlite_autoincrement": True},
     )
 
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    id: Mapped[int] = mapped_column(IdInteger, primary_key=True)
     name: Mapped[str] = mapped_column(String, nullable=False)
     method: Mapped[str] = mapped_column(String, nullable=False)
     coffee_id: Mapped[Optional[int]] = mapped_column(
@@ -144,7 +144,7 @@ class RecipeVersion(WorkspaceOwned, HasPublicId, Base):
         {"sqlite_autoincrement": True},
     )
 
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    id: Mapped[int] = mapped_column(IdInteger, primary_key=True)
     recipe_id: Mapped[int] = mapped_column(
         ForeignKey("recipe.id", ondelete="CASCADE"), nullable=False, index=True
     )
@@ -180,7 +180,7 @@ class RecipeStep(WorkspaceOwned, Base):
         {"sqlite_autoincrement": True},
     )
 
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    id: Mapped[int] = mapped_column(IdInteger, primary_key=True)
     recipe_version_id: Mapped[int] = mapped_column(
         ForeignKey("recipe_version.id", ondelete="CASCADE"), nullable=False
     )
@@ -225,7 +225,7 @@ class BrewExperiment(WorkspaceOwned, HasPublicId, Base):
         {"sqlite_autoincrement": True},
     )
 
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    id: Mapped[int] = mapped_column(IdInteger, primary_key=True)
     coffee_id: Mapped[int] = mapped_column(
         ForeignKey("coffee.id", ondelete="RESTRICT"), nullable=False, index=True
     )
@@ -256,7 +256,7 @@ class ExperimentVariant(WorkspaceOwned, Base):
         {"sqlite_autoincrement": True},
     )
 
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    id: Mapped[int] = mapped_column(IdInteger, primary_key=True)
     experiment_id: Mapped[int] = mapped_column(
         ForeignKey("brew_experiment.id", ondelete="CASCADE"), nullable=False
     )
@@ -301,7 +301,7 @@ class BrewSession(WorkspaceOwned, HasPublicId, Base):
         {"sqlite_autoincrement": True},
     )
 
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    id: Mapped[int] = mapped_column(IdInteger, primary_key=True)
     coffee_id: Mapped[int] = mapped_column(
         ForeignKey("coffee.id", ondelete="RESTRICT"), nullable=False, index=True
     )

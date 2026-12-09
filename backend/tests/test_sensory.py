@@ -4,6 +4,8 @@ import sqlite3
 
 import pytest
 
+from tests import dbraw
+
 from app.core.config import get_settings
 from tests.helpers import codes, make_coffee, make_roaster
 from tests.inv_helpers import mk_bag, post
@@ -17,9 +19,7 @@ S = "/api/v1/brews"
 
 
 def raw():
-    con = sqlite3.connect(get_settings().resolved_database_url.removeprefix("sqlite:///"))
-    con.execute("PRAGMA foreign_keys=ON")
-    return con
+    return dbraw.raw()
 
 
 def mk_tasting(api, **body):
@@ -288,21 +288,21 @@ def test_cupping_triggers_hold_without_the_service(api):
     add_sample(api, s["id"])
     post(api, f"{C}/{s['id']}/complete", {})
     con = raw()
-    with pytest.raises(sqlite3.IntegrityError, match="sensory_cupping_completed"):
+    with pytest.raises(dbraw.IntegrityError, match="sensory_cupping_completed"):
         con.execute("INSERT INTO tasting (workspace_id,public_id,tasted_at,time_known,context,cupping_session_id,sample_label,sample_position,"
                     "is_preferred,observed_notes,stages,purchased,created_at,updated_at) VALUES "
                     "(1,substr(lower(hex(randomblob(18))),1,36),'2026-01-01 00:00:00.000000',1,'cupping',?,'X',5,0,'[]','[]',0,"
                     "'2026-01-01 00:00:00.000000','2026-01-01 00:00:00.000000')", (s["id"],))  # fmt: skip
-    with pytest.raises(sqlite3.IntegrityError, match="sensory_cupping_completed"):
+    with pytest.raises(dbraw.IntegrityError, match="sensory_cupping_completed"):
         con.execute("DELETE FROM tasting WHERE cupping_session_id=?", (s["id"],))
-    with pytest.raises(sqlite3.IntegrityError, match="sensory_cupping_undeletable"):
+    with pytest.raises(dbraw.IntegrityError, match="sensory_cupping_undeletable"):
         con.execute("DELETE FROM cupping_session WHERE id=?", (s["id"],))
-    with pytest.raises(sqlite3.IntegrityError, match="sensory_sample_session_fixed"):
+    with pytest.raises(dbraw.IntegrityError, match="sensory_sample_session_fixed"):
         con.execute("UPDATE tasting SET cupping_session_id=NULL, sample_label=NULL, context='home'")
     con.close()
     mk_tasting(api)
     con = raw()
-    with pytest.raises(sqlite3.IntegrityError, match="cupping_sample"):
+    with pytest.raises(dbraw.IntegrityError, match="cupping_sample"):
         con.execute("UPDATE tasting SET is_preferred=1 WHERE cupping_session_id IS NULL")
     con.close()
 
@@ -386,11 +386,11 @@ def test_visit_photo_limit_trigger(api):
     assert r.status_code == 409 and "photo_limit_reached" in r.text
     con = raw()
     row = con.execute("SELECT storage_key, content_type, byte_size, width, height, sha256 FROM visit_photo LIMIT 1").fetchone()
-    with pytest.raises(sqlite3.IntegrityError, match="sensory_visit_photo_limit"):
+    with pytest.raises(dbraw.IntegrityError, match="sensory_visit_photo_limit"):
         con.execute("INSERT INTO visit_photo (workspace_id, public_id, visit_id,storage_key,content_type,byte_size,width,height,sha256,position,created_at)"
                     " VALUES (1, substr(lower(hex(randomblob(18))),1,36), ?,?,?,?,?,?,?,11,'2026-01-01 00:00:00.000000')",
                     (v["id"], "f" * 32 + ".png", *row[1:5], "e" * 64))  # fmt: skip
-    with pytest.raises(sqlite3.IntegrityError, match="sensory_visit_photo_immutable"):
+    with pytest.raises(dbraw.IntegrityError, match="sensory_visit_photo_immutable"):
         con.execute("UPDATE visit_photo SET sha256=? WHERE id=(SELECT min(id) FROM visit_photo)", ("d" * 64,))
     con.close()
 
@@ -453,6 +453,7 @@ def test_summary_counts_and_unidentified(api):
 # --- review regressions (Phase 5 integrity review) ---------------------------
 
 
+@pytest.mark.sqlite_only("reads sqlite_master; PostgreSQL objects: app/ops/pg_schema.py, tests/test_pg_migrations.py")
 def test_schema_has_sensory_triggers_and_indexes(api):
     from app.sensory.schema_checks import REQUIRED_INDEXES, REQUIRED_TRIGGERS
 
@@ -484,7 +485,7 @@ def test_completed_session_fixes_labels_identity_time_and_preference(api):
     for sql in (f"UPDATE tasting SET sample_label='Q' WHERE id={a['id']}", f"UPDATE tasting SET is_preferred=0 WHERE id={a['id']}",
                 f"UPDATE cupping_session SET held_at='2020-01-01 00:00:00.000000' WHERE id={s['id']}",
                 f"UPDATE cupping_session SET status='draft', completed_at=NULL WHERE id={s['id']}"):  # fmt: skip
-        with pytest.raises(sqlite3.IntegrityError, match="sensory_cupping_completed"):
+        with pytest.raises(dbraw.IntegrityError, match="sensory_cupping_completed"):
             con.execute(sql)
     con.close()
 
@@ -539,6 +540,7 @@ def test_visit_tasting_defaults_to_visit_day_and_kind(api):
     assert explicit["context"] == "cafe"
 
 
+@pytest.mark.sqlite_only("drops a table as the app user; the PostgreSQL runtime role cannot (DDL is owner-only)")
 def test_maintenance_tolerates_missing_visit_photo_table(api):
     from app.photos import maintenance
 

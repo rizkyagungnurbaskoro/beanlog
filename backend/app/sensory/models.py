@@ -28,7 +28,7 @@ from app.brewing.models import INTENSITY_MAX, MAX_DOSE_MG, MAX_WATER_MG, _in, _o
 from app.core.clock import utcnow
 from app.db.base import Base
 from app.db.ownership import HasPublicId, WorkspaceOwned
-from app.db.types import UTCDateTime
+from app.db.types import IdInteger, IntFlag, UTCDateTime
 from app.library.models import _flag, _int_range, _not_blank
 from app.photos.models import CONTENT_TYPES, MAX_DIMENSION, MAX_PHOTO_BYTES, STORAGE_KEY_GLOB
 
@@ -62,7 +62,7 @@ class Visit(WorkspaceOwned, HasPublicId, Base):
         {"sqlite_autoincrement": True},
     )
 
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    id: Mapped[int] = mapped_column(IdInteger, primary_key=True)
     venue_name: Mapped[str] = mapped_column(String, nullable=False)
     kind: Mapped[str] = mapped_column(String, nullable=False)
     roaster_id: Mapped[Optional[int]] = mapped_column(ForeignKey("roaster.id", ondelete="SET NULL"), index=True)
@@ -73,8 +73,8 @@ class Visit(WorkspaceOwned, HasPublicId, Base):
     website: Mapped[Optional[str]] = mapped_column(String)
     notes: Mapped[Optional[str]] = mapped_column(Text)
     enjoyment: Mapped[Optional[int]] = mapped_column(Integer)
-    would_return: Mapped[Optional[bool]] = mapped_column(Integer)
-    is_favorite: Mapped[bool] = mapped_column(Integer, nullable=False, default=False)
+    would_return: Mapped[Optional[bool]] = mapped_column(IntFlag())
+    is_favorite: Mapped[bool] = mapped_column(IntFlag(), nullable=False, default=False)
     archived_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False, default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False, default=utcnow, onupdate=utcnow)
@@ -101,14 +101,14 @@ class CuppingSession(WorkspaceOwned, HasPublicId, Base):
         {"sqlite_autoincrement": True},
     )
 
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    id: Mapped[int] = mapped_column(IdInteger, primary_key=True)
     title: Mapped[str] = mapped_column(String, nullable=False)
     held_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False)
     location: Mapped[Optional[str]] = mapped_column(String)
     visit_id: Mapped[Optional[int]] = mapped_column(ForeignKey("visit.id", ondelete="RESTRICT"), index=True)
     purpose: Mapped[Optional[str]] = mapped_column(Text)
     notes: Mapped[Optional[str]] = mapped_column(Text)
-    blind: Mapped[bool] = mapped_column(Integer, nullable=False, default=False)
+    blind: Mapped[bool] = mapped_column(IntFlag(), nullable=False, default=False)
     revealed_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime)
     dose_mg: Mapped[Optional[int]] = mapped_column(Integer)
     water_mg: Mapped[Optional[int]] = mapped_column(Integer)
@@ -156,9 +156,9 @@ class Tasting(WorkspaceOwned, HasPublicId, Base):
         {"sqlite_autoincrement": True},
     )
 
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    id: Mapped[int] = mapped_column(IdInteger, primary_key=True)
     tasted_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False)
-    time_known: Mapped[bool] = mapped_column(Integer, nullable=False, default=False)
+    time_known: Mapped[bool] = mapped_column(IntFlag(), nullable=False, default=False)
     context: Mapped[str] = mapped_column(String, nullable=False)
     coffee_id: Mapped[Optional[int]] = mapped_column(ForeignKey("coffee.id", ondelete="SET NULL"), index=True)
     roaster_id: Mapped[Optional[int]] = mapped_column(ForeignKey("roaster.id", ondelete="SET NULL"), index=True)
@@ -168,7 +168,7 @@ class Tasting(WorkspaceOwned, HasPublicId, Base):
     cupping_session_id: Mapped[Optional[int]] = mapped_column(ForeignKey("cupping_session.id", ondelete="CASCADE"), index=True)
     sample_label: Mapped[Optional[str]] = mapped_column(String)
     sample_position: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
-    is_preferred: Mapped[bool] = mapped_column(Integer, nullable=False, default=False)
+    is_preferred: Mapped[bool] = mapped_column(IntFlag(), nullable=False, default=False)
     method: Mapped[Optional[str]] = mapped_column(String)
     preparation: Mapped[Optional[str]] = mapped_column(Text)
     aroma: Mapped[Optional[int]] = mapped_column(Integer)
@@ -184,9 +184,9 @@ class Tasting(WorkspaceOwned, HasPublicId, Base):
     observed_notes: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
     stages: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
     notes: Mapped[Optional[str]] = mapped_column(Text)
-    would_repeat: Mapped[Optional[bool]] = mapped_column(Integer)
-    would_buy: Mapped[Optional[bool]] = mapped_column(Integer)
-    purchased: Mapped[bool] = mapped_column(Integer, nullable=False, default=False)
+    would_repeat: Mapped[Optional[bool]] = mapped_column(IntFlag())
+    would_buy: Mapped[Optional[bool]] = mapped_column(IntFlag())
+    purchased: Mapped[bool] = mapped_column(IntFlag(), nullable=False, default=False)
     archived_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False, default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False, default=utcnow, onupdate=utcnow)
@@ -219,7 +219,7 @@ class VisitPhoto(WorkspaceOwned, HasPublicId, Base):
         {"sqlite_autoincrement": True},
     )
 
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    id: Mapped[int] = mapped_column(IdInteger, primary_key=True)
     visit_id: Mapped[int] = mapped_column(ForeignKey("visit.id", ondelete="CASCADE"), nullable=False, index=True)
     caption: Mapped[Optional[str]] = mapped_column(String)
     storage_key: Mapped[str] = mapped_column(String, nullable=False)

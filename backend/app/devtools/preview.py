@@ -45,13 +45,22 @@ class PreviewError(RuntimeError):
 # --- target checks ----------------------------------------------------------------
 
 
-def _target() -> tuple[Path, Path]:
+def _target() -> tuple[Path, Any]:
+    """(data dir, SQLite database path) or, on PostgreSQL, (data dir, database name): the
+    name must be a disposable ``beanlog_preview_*`` database (app.devtools.pgdev)."""
     settings = get_settings()
     if settings.data_dir is None:
         raise PreviewError("Set BEANLOG_DATA_DIR to an absolute preview directory (never the default data dir).")
     data_dir = settings.resolved_data_dir.resolve()
     if data_dir == DEFAULT_DATA_DIR.resolve():
         raise PreviewError("Refusing to use the default data directory for demo data.")
+    if settings.database_backend == "postgresql":
+        from sqlalchemy.engine import make_url
+
+        name = make_url(settings.resolved_database_url).database or ""
+        if not name.startswith("beanlog_preview_"):
+            raise PreviewError("A PostgreSQL preview database must be named beanlog_preview_* (scripts/preview.sh).")
+        return data_dir, name
     db_path = Path(settings.resolved_database_url.removeprefix("sqlite:///")).resolve()
     if db_path.parent != data_dir:
         raise PreviewError("The preview database must live directly inside BEANLOG_DATA_DIR.")
@@ -78,11 +87,11 @@ def reset() -> str:
     _require_marker(data_dir)
     (data_dir / MARKER).write_text("BeanLog isolated preview environment. Demo data only.\n")
     removed = []
-    for suffix in ("", "-journal", "-wal", "-shm"):
+    for suffix in ("", "-journal", "-wal", "-shm") if isinstance(db_path, Path) else ():
         path = db_path.with_name(db_path.name + suffix)
         if path.exists():
             path.unlink()
-            removed.append(path.name)
+            removed.append(path.name)  # PostgreSQL: scripts/preview.sh drops the database
     credentials = data_dir / CREDENTIALS
     if credentials.exists():
         credentials.unlink()
@@ -94,7 +103,43 @@ def reset() -> str:
     return f"Removed {', '.join(removed) or 'nothing'} from {data_dir}"
 
 
-def _db_state(db_path: Path) -> str:
+def _pg_db_state() -> str:
+    from sqlalchemy import create_engine, func, select
+    from sqlalchemy.pool import NullPool
+
+    from app.library.models import Coffee, Roaster
+
+    from app.ops import pg_schema
+    from app.ops.schema import expected_head
+
+    url = get_settings().resolved_admin_database_url  # maintenance role: sees every workspace
+    if url is None:
+        raise PreviewError("Set BEANLOG_ADMIN_DATABASE_URL for a PostgreSQL preview (scripts/preview.sh).")
+    engine = create_engine(url, poolclass=NullPool)
+    try:
+        with engine.connect() as conn:
+            if pg_schema.read_revision(conn) != expected_head():
+                raise PreviewError("The preview database is not migrated to head (python -m app.devtools.pgdev create).")
+            # Core expressions on a maintenance-role engine (BYPASSRLS): every workspace counts.
+            total, demo = conn.execute(select(func.count(), func.count().filter(Roaster.notes.like(f"%{DEMO_TAG}%")))
+                                       .select_from(Roaster)).one()
+            coffees = conn.execute(select(func.count()).select_from(Coffee)).scalar_one()
+    finally:
+        engine.dispose()
+    return _classify(total, demo, coffees)
+
+
+def _classify(total: int, demo: int, coffees: int) -> str:
+    if total == 0 and coffees == 0:
+        return "empty"
+    if total > 0 and demo == total:
+        return "seeded"  # complete only if the marker says so; see seed()
+    raise PreviewError("The preview database contains non-demo records; refusing to add demo data.")
+
+
+def _db_state(db_path: Any) -> str:
+    if not isinstance(db_path, Path):
+        return _pg_db_state()
     if not db_path.exists():
         raise PreviewError("The preview database does not exist; run `alembic upgrade head` first.")
     con = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
@@ -106,12 +151,7 @@ def _db_state(db_path: Path) -> str:
         coffees = con.execute("SELECT count(*) FROM coffee").fetchone()[0]
     finally:
         con.close()
-    total, demo = roasters[0], roasters[1] or 0
-    if total == 0 and coffees == 0:
-        return "empty"
-    if total > 0 and demo == total:
-        return "seeded"  # complete only if the marker says so; see seed()
-    raise PreviewError("The preview database contains non-demo records; refusing to add demo data.")
+    return _classify(roasters[0], roasters[1] or 0, coffees)
 
 
 # --- data -----------------------------------------------------------------------------

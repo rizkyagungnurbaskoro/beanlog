@@ -8,15 +8,28 @@ from typing import Any, Optional
 
 from pydantic import ValidationError
 from sqlalchemy import Engine, create_engine, event, text
+from sqlalchemy.engine import make_url
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
-from sqlalchemy.pool import Pool
+from sqlalchemy.pool import NullPool, Pool
 
 from app.core.config import ConfigError, get_settings
-from app.db.ownership import check_statement
+from app.db.ownership import SYSTEM_KEY, WORKSPACE_KEY, bound_workspace, check_statement
 from app.core.errors import DatabaseBusyError, LedgerTransactionError, is_lock_error
 
 logger = logging.getLogger(__name__)
+
+
+POSTGRESQL = "postgresql"
+# Advisory-lock namespaces (first key of pg_advisory_xact_lock(int, int)).
+WORKSPACE_LOCK_NS = 0x42EA0001
+IDENTITY_LOCK_NS = 0x42EA0002
+
+
+def is_postgresql(target: Any) -> bool:
+    """True for an Engine, Connection or Session bound to PostgreSQL."""
+    bind = target.get_bind() if isinstance(target, Session) else target
+    return bind.dialect.name == POSTGRESQL
 
 
 def create_db_engine(
@@ -24,15 +37,40 @@ def create_db_engine(
     poolclass: Optional[type[Pool]] = None,
     busy_timeout_s: float = 5.0,
     transactional_ddl: bool = False,
+    *,
+    statement_timeout_ms: Optional[int] = None,
+    lock_timeout_ms: Optional[int] = None,
+    application_name: str = "beanlog",
 ) -> Engine:
-    """Create a SQLite engine with foreign keys enforced on every connection.
+    """Create an engine for SQLite or PostgreSQL (``postgresql+psycopg``).
 
-    ``busy_timeout_s`` is how long a connection waits for the write lock.
-    ``transactional_ddl`` (migrations): pysqlite normally commits before DDL such as
-    ALTER TABLE or DROP TRIGGER, so a failed migration could leave half its changes.
-    With it, the driver's implicit transaction handling is off and SQLAlchemy emits
-    BEGIN itself, so every statement of a migration commits or rolls back together.
+    SQLite: foreign keys enforced on every connection. ``busy_timeout_s`` is how long a
+    connection waits for the write lock. ``transactional_ddl`` (migrations): pysqlite
+    normally commits before DDL such as ALTER TABLE or DROP TRIGGER, so a failed
+    migration could leave half its changes. With it, the driver's implicit transaction
+    handling is off and SQLAlchemy emits BEGIN itself.
+
+    PostgreSQL: see ``_create_postgresql_engine``.
     """
+    if make_url(url).get_backend_name() == POSTGRESQL:
+        engine = _create_postgresql_engine(
+            url, poolclass, statement_timeout_ms=statement_timeout_ms,
+            lock_timeout_ms=lock_timeout_ms, application_name=application_name,
+        )  # fmt: skip
+    else:
+        engine = _create_sqlite_engine(url, poolclass, busy_timeout_s, transactional_ddl)
+
+    @event.listens_for(engine, "before_cursor_execute")
+    def _workspace_guard(_conn: Any, _cursor: Any, statement: str, params: Any, context: Any, _many: bool) -> None:
+        if context is not None:
+            check_statement(statement, context.execution_options, params)
+
+    return engine
+
+
+def _create_sqlite_engine(
+    url: str, poolclass: Optional[type[Pool]], busy_timeout_s: float, transactional_ddl: bool
+) -> Engine:
     kwargs: dict[str, Any] = {}
     if poolclass is not None:
         kwargs["poolclass"] = poolclass
@@ -48,11 +86,6 @@ def create_db_engine(
         if transactional_ddl:
             dbapi_connection.isolation_level = None
 
-    @event.listens_for(engine, "before_cursor_execute")
-    def _workspace_guard(_conn: Any, _cursor: Any, statement: str, params: Any, context: Any, _many: bool) -> None:
-        if context is not None:
-            check_statement(statement, context.execution_options, params)
-
     if transactional_ddl:
 
         @event.listens_for(engine, "begin")
@@ -60,6 +93,62 @@ def create_db_engine(
             conn.exec_driver_sql("BEGIN")
 
     return engine
+
+
+def _create_postgresql_engine(
+    url: str,
+    poolclass: Optional[type[Pool]],
+    *,
+    statement_timeout_ms: Optional[int],
+    lock_timeout_ms: Optional[int],
+    application_name: str,
+) -> Engine:
+    """PostgreSQL engine (psycopg 3).
+
+    * READ COMMITTED, explicitly: ``write_transaction`` takes its advisory lock as the
+      first statement and relies on every later statement seeing the data committed by
+      the previous lock holder. REPEATABLE READ would freeze the snapshot before the
+      lock was granted.
+    * Session options pinned per connection: client_encoding=UTF8, TimeZone=UTC (``timestamptz`` round trips),
+      ``lock_timeout`` (a lock wait becomes ``DatabaseBusyError``, 503), and
+      ``statement_timeout`` / ``idle_in_transaction_session_timeout`` so a stuck request
+      cannot hold row locks indefinitely.
+    * Pool: ``QueuePool`` sized by settings, ``pool_pre_ping`` so connections broken
+      while idle (server restart, failover) are replaced instead of failing a request,
+      and a bounded ``pool_timeout``. Returned connections are rolled back (default
+      ``reset_on_return``), which also clears the transaction-local workspace setting.
+    * Workspace context is transaction-scoped (``set_config(..., true)``), applied in
+      ``_apply_workspace_context`` below; a pooled connection never carries it over.
+    """
+    settings = get_settings()
+    statement_ms = settings.db_statement_timeout_ms if statement_timeout_ms is None else statement_timeout_ms
+    lock_ms = settings.db_lock_timeout_ms if lock_timeout_ms is None else lock_timeout_ms
+    options = (
+        f"-c TimeZone=UTC -c lock_timeout={int(lock_ms)} -c statement_timeout={int(statement_ms)}"
+        f" -c idle_in_transaction_session_timeout={max(60_000, int(statement_ms) * 2)}"
+    )
+    kwargs: dict[str, Any] = {}
+    if poolclass is not None:
+        kwargs["poolclass"] = poolclass
+    else:
+        kwargs.update(
+            pool_size=settings.db_pool_size,
+            max_overflow=settings.db_max_overflow,
+            pool_timeout=settings.db_pool_timeout_s,
+            pool_recycle=1800,
+        )
+    return create_engine(
+        url,
+        isolation_level="READ COMMITTED",
+        pool_pre_ping=True,
+        connect_args={
+            "connect_timeout": 5, "application_name": application_name, "options": options,
+            # Text always decodes as UTF-8, even against a misconfigured (SQL_ASCII) server,
+            # so the migration's own encoding check can report it.
+            "client_encoding": "UTF8",
+        },
+        **kwargs,
+    )
 
 
 # Engine and session factory are created lazily, once, under a lock: FastAPI
@@ -87,18 +176,49 @@ def get_session_factory() -> "sessionmaker[Session]":
         return _session_factory
 
 
+_admin_engine: Optional[Engine] = None
+_admin_session_factory: "Optional[sessionmaker[Session]]" = None
+
+
+def get_admin_session_factory() -> "sessionmaker[Session]":
+    """Sessions for operator tools (admin CLI, photo maintenance).
+
+    SQLite: the application engine. PostgreSQL: the maintenance role from
+    ``BEANLOG_ADMIN_DATABASE_URL`` (BYPASSRLS, no DDL); refusing when it is not set,
+    because the runtime role cannot see across workspaces by design."""
+    global _admin_engine, _admin_session_factory
+    with _lock:
+        if _admin_session_factory is None:
+            settings = get_settings()
+            if settings.database_backend != POSTGRESQL:
+                _admin_session_factory = get_session_factory()
+            else:
+                url = settings.resolved_admin_database_url
+                if url is None:
+                    raise ConfigError(
+                        "BEANLOG_ADMIN_DATABASE_URL (maintenance role) is required for operator tools on PostgreSQL."
+                    )
+                _admin_engine = create_db_engine(url, poolclass=NullPool, application_name="beanlog-admin")
+                _admin_session_factory = sessionmaker(bind=_admin_engine)
+        return _admin_session_factory
+
+
 def is_engine_initialized() -> bool:
     return _engine is not None
 
 
 def reset_db_state() -> None:
     """Dispose the engine (if any) and forget it and the session factory. For tests."""
-    global _engine, _session_factory
+    global _engine, _session_factory, _admin_engine, _admin_session_factory
     with _lock:
         if _engine is not None:
             _engine.dispose()
+        if _admin_engine is not None:
+            _admin_engine.dispose()
         _engine = None
         _session_factory = None
+        _admin_engine = None
+        _admin_session_factory = None
 
 
 def get_db() -> Iterator[Session]:
@@ -136,19 +256,38 @@ _WRITE_TX_KEY = "write_tx"
 
 @contextmanager
 def write_transaction(db: Session) -> Iterator[None]:
-    """Run a ledger write under SQLite's write lock (``BEGIN IMMEDIATE``).
+    """Run a multi-statement read-then-write use case serialised against its peers.
 
-    Must be the first database access of the session's transaction, so every
-    read that guards the write happens under the lock. Commits on success and
-    rolls back on any exception. Lock timeouts become ``DatabaseBusyError``.
-    Code inside (services, ledger helpers) must never commit or roll back.
+    SQLite: ``BEGIN IMMEDIATE`` takes the database-wide write lock.
+    PostgreSQL: the first statement takes a transaction-scoped advisory lock
+    (``pg_advisory_xact_lock``) keyed by the bound workspace, or by a single identity
+    key for unbound (identity/operator) sessions. Every guarding read then runs after
+    the previous holder committed (READ COMMITTED), exactly as under SQLite's lock, but
+    tenants no longer wait for each other. Database triggers additionally lock the
+    affected bag / coffee / visit row, so invariants hold even for writers outside this
+    helper. Lock order: workspace advisory lock, then rows (session, bag, events).
+
+    Must be the first database access of the session's transaction, so every read that
+    guards the write happens under the lock. Commits on success and rolls back on any
+    exception. Lock timeouts, deadlocks and serialisation failures become
+    ``DatabaseBusyError`` (503, Retry-After); nothing is retried here, because the
+    caller may not be idempotent. Code inside must never commit or roll back.
     """
     if db.in_transaction():
         raise LedgerTransactionError(
             "write_transaction must be the first database access of the transaction."
         )
     try:
-        db.connection().exec_driver_sql("BEGIN IMMEDIATE")
+        conn = db.connection()
+        if is_postgresql(conn):
+            workspace_id = bound_workspace(db)
+            if workspace_id is None:
+                ns, key = IDENTITY_LOCK_NS, 0
+            else:
+                ns, key = WORKSPACE_LOCK_NS, workspace_id % (1 << 31)
+            conn.execute(text("SELECT pg_advisory_xact_lock(:ns, :key)"), {"ns": ns, "key": key})
+        else:
+            conn.exec_driver_sql("BEGIN IMMEDIATE")
     except BaseException as exc:
         db.rollback()
         if is_lock_error(exc):
@@ -172,3 +311,24 @@ def require_write(db: Session) -> None:
     tx = db.info.get(_WRITE_TX_KEY)
     if tx is None or tx is not db.get_transaction() or not tx.is_active:
         raise LedgerTransactionError("Ledger writes require write_transaction().")
+
+
+WORKSPACE_SETTING = "beanlog.workspace_id"
+
+
+@event.listens_for(Session, "after_begin")
+def _apply_workspace_context(session: Session, _transaction: Any, connection: Any) -> None:
+    """PostgreSQL: publish the session's workspace to row-level security.
+
+    Runs at the start of every transaction a session opens on a connection. The value is
+    transaction-local (``is_local => true``): it ends with COMMIT/ROLLBACK, so a pooled
+    connection handed to another request starts with no workspace and RLS returns no
+    rows (fail closed). Unbound request sessions set it to '' explicitly. Operator
+    sessions (``mark_system``) use the maintenance role and set nothing."""
+    if connection.dialect.name != POSTGRESQL or session.info.get(SYSTEM_KEY):
+        return
+    workspace_id = session.info.get(WORKSPACE_KEY)
+    connection.execute(
+        text("SELECT set_config(:name, :value, true)"),
+        {"name": WORKSPACE_SETTING, "value": "" if workspace_id is None else str(int(workspace_id))},
+    )

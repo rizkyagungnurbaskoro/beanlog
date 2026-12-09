@@ -34,6 +34,7 @@ COPY backend/requirements.txt ./
 RUN pip install -r requirements.txt && pip check
 COPY backend/alembic.ini ./
 COPY backend/alembic ./alembic
+COPY backend/alembic_postgresql ./alembic_postgresql
 COPY backend/app ./app
 COPY --from=frontend /build/dist ./frontend
 COPY deploy/entrypoint.sh /usr/local/bin/beanlog-entrypoint

@@ -41,6 +41,7 @@ def assert_busy(r):
     assert_clean(r)
 
 
+@pytest.mark.sqlite_only("holds SQLite's write lock with BEGIN IMMEDIATE; PostgreSQL: tests/test_pg_concurrency.py (advisory lock + lock_timeout)")
 def test_ledger_post_returns_503_then_succeeds_with_same_key(busy_api, migrated_db):
     bag = mk_bag(busy_api)["bag"]["id"]
     before = counts(migrated_db)
@@ -58,6 +59,7 @@ def test_ledger_post_returns_503_then_succeeds_with_same_key(busy_api, migrated_
     assert remaining(busy_api, bag) == G250 - 1_000
 
 
+@pytest.mark.sqlite_only("holds SQLite's write lock with BEGIN IMMEDIATE; PostgreSQL: tests/test_pg_concurrency.py (advisory lock + lock_timeout)")
 def test_every_ledger_write_maps_to_503(busy_api, migrated_db):
     cid = make_coffee(busy_api)["id"]
     bag = mk_bag(busy_api, cid)["bag"]["id"]
@@ -82,6 +84,7 @@ def test_every_ledger_write_maps_to_503(busy_api, migrated_db):
         con.close()
 
 
+@pytest.mark.sqlite_only("holds SQLite's write lock with BEGIN IMMEDIATE; PostgreSQL: tests/test_pg_concurrency.py (advisory lock + lock_timeout)")
 def test_patch_and_open_busy_503(busy_api, migrated_db):
     bag = mk_bag(busy_api)["bag"]["id"]
     con = sqlite3.connect(migrated_db.url.database, timeout=0.1, isolation_level=None)
@@ -98,6 +101,7 @@ def test_patch_and_open_busy_503(busy_api, migrated_db):
     assert busy_api.post(f"{B}/{bag}/open").status_code == 200
 
 
+@pytest.mark.sqlite_only("holds SQLite's write lock with BEGIN IMMEDIATE; PostgreSQL: tests/test_pg_concurrency.py (advisory lock + lock_timeout)")
 def test_busy_db_does_not_poison_the_app(busy_api, migrated_db):
     bag = mk_bag(busy_api)["bag"]["id"]
     for _ in range(3):

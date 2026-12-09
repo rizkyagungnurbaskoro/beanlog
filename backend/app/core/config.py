@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Literal, Optional
 from zoneinfo import ZoneInfo
 
-from pydantic import field_validator
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import URL, make_url
 from sqlalchemy.exc import ArgumentError
@@ -40,7 +40,7 @@ class Settings(BaseSettings):
 
     env: Literal["development", "test", "production"] = "development"
     data_dir: Optional[Path] = None
-    database_url: Optional[str] = None
+    database_url: Optional[str] = Field(default=None, repr=False)  # may hold a password
     # IANA timezone deciding what "today" means for date validation, e.g.
     # Asia/Jakarta, Asia/Kuala_Lumpur or UTC. Containers need OS tzdata
     # (e.g. the tzdata package in slim images); no Python dependency is added.
@@ -55,6 +55,20 @@ class Settings(BaseSettings):
     session_absolute_ttl_s: int = 90 * 24 * 3600
     # Comma-separated host names the /api answers on (empty = any host).
     allowed_hosts: str = ""
+    # PostgreSQL (Phase 7B, docs/postgresql.md). The password may be kept out of the URL
+    # and the environment by naming a file (Docker/Atlas secret) holding it.
+    database_password_file: Optional[Path] = None
+    # Operator tools (backups, photo maintenance, admin CLI) and one-shot migrations use
+    # their own roles on PostgreSQL; the runtime role never owns tables or bypasses RLS.
+    admin_database_url: Optional[str] = Field(default=None, repr=False)  # may hold a password
+    admin_database_password_file: Optional[Path] = None
+    migration_database_url: Optional[str] = Field(default=None, repr=False)  # may hold a password
+    migration_database_password_file: Optional[Path] = None
+    db_pool_size: int = Field(default=5, ge=1, le=50)
+    db_max_overflow: int = Field(default=5, ge=0, le=50)
+    db_pool_timeout_s: float = Field(default=10.0, gt=0, le=120)
+    db_statement_timeout_ms: int = Field(default=30_000, ge=100, le=600_000)
+    db_lock_timeout_ms: int = Field(default=5_000, ge=100, le=600_000)
 
     @field_validator("timezone")
     @classmethod
@@ -95,15 +109,51 @@ class Settings(BaseSettings):
 
     @property
     def resolved_database_url(self) -> str:
-        """SQLAlchemy URL string; BEANLOG_DATABASE_URL wins over data_dir."""
+        """SQLAlchemy URL string; BEANLOG_DATABASE_URL wins over data_dir.
+
+        A PostgreSQL URL that is invalid or incomplete raises ``ConfigError``: there is
+        never a fallback to SQLite once a database URL is configured."""
         if self.database_url is None:
             url = URL.create(
                 "sqlite",
                 database=str(self.resolved_data_dir / DATABASE_FILENAME),
             )
             return url.render_as_string(hide_password=False)
-        return _validate_sqlite_url(self.database_url).render_as_string(
-            hide_password=False
+        return validate_database_url(
+            self.database_url, self.database_password_file, "BEANLOG_DATABASE_URL", self.env
+        ).render_as_string(hide_password=False)
+
+    @property
+    def database_backend(self) -> Literal["sqlite", "postgresql"]:
+        """Backend named by the configuration, without connecting or reading files."""
+        if self.database_url is None:
+            return "sqlite"
+        try:
+            name = make_url(self.database_url).get_backend_name()
+        except ArgumentError:
+            raise ConfigError("BEANLOG_DATABASE_URL is not a valid database URL.") from None
+        return "postgresql" if name == "postgresql" else "sqlite"
+
+    def _role_url(self, raw: Optional[str], password_file: Optional[Path], name: str) -> Optional[str]:
+        if raw is None:
+            if password_file is not None:
+                raise ConfigError(f"{name}_PASSWORD_FILE is set without {name}.")
+            return None
+        url = validate_database_url(raw, password_file, name, self.env)
+        if url.get_backend_name() != "postgresql":
+            raise ConfigError(f"{name} is only used with PostgreSQL.")
+        return url.render_as_string(hide_password=False)
+
+    @property
+    def resolved_admin_database_url(self) -> Optional[str]:
+        """Maintenance role (PostgreSQL only); None when not configured."""
+        return self._role_url(self.admin_database_url, self.admin_database_password_file, "BEANLOG_ADMIN_DATABASE_URL")
+
+    @property
+    def resolved_migration_database_url(self) -> Optional[str]:
+        """Schema-owner role for migrations (PostgreSQL only); None when not configured."""
+        return self._role_url(
+            self.migration_database_url, self.migration_database_password_file, "BEANLOG_MIGRATION_DATABASE_URL"
         )
 
 
@@ -118,23 +168,70 @@ def _load_zone(name: str) -> ZoneInfo:
         ) from None
 
 
-def _validate_sqlite_url(raw: str) -> URL:
+def validate_database_url(
+    raw: str, password_file: Optional[Path], name: str = "BEANLOG_DATABASE_URL", env: str = "development"
+) -> URL:
+    """Parse and check a configured URL. Messages never contain the URL or a secret."""
     try:
         url = make_url(raw)
     except ArgumentError:
-        raise ConfigError("BEANLOG_DATABASE_URL is not a valid database URL.") from None
+        raise ConfigError(f"{name} is not a valid database URL.") from None
+    if url.get_backend_name() == "postgresql":
+        return _validate_postgresql_url(url, password_file, name, env)
+    if password_file is not None:
+        raise ConfigError(f"{name}_PASSWORD_FILE is only used with PostgreSQL.")
+    return _validate_sqlite_url(url, name)
+
+
+def _read_secret(path: Path, name: str) -> str:
+    if not path.is_absolute():
+        raise ConfigError(f"{name}_PASSWORD_FILE must be an absolute path.")
+    try:
+        value = path.read_text(encoding="utf-8").rstrip("\r\n")
+    except (OSError, UnicodeDecodeError):
+        raise ConfigError(f"{name}_PASSWORD_FILE cannot be read.") from None
+    if not value or "\n" in value:
+        raise ConfigError(f"{name}_PASSWORD_FILE must hold exactly one non-empty line.")
+    return value
+
+
+def _validate_postgresql_url(url: URL, password_file: Optional[Path], name: str, env: str) -> URL:
+    if url.get_driver_name() != "psycopg":
+        raise ConfigError(f"{name} must use the postgresql+psycopg:// scheme (psycopg 3).")
+    if not url.host or not url.database or not url.username:
+        raise ConfigError(f"{name} must name a host, a user and a database.")
+    if password_file is not None:
+        if url.password is not None:
+            raise ConfigError(f"{name} contains a password and {name}_PASSWORD_FILE is also set; use one.")
+        url = url.set(password=_read_secret(password_file, name))
+    allowed = {"sslmode", "sslrootcert", "target_session_attrs"}
+    unknown = set(url.query) - allowed
+    if unknown:
+        # options such as search_path, role or timeouts would silently change the
+        # security model; BeanLog sets its own session options.
+        raise ConfigError(f"{name} has unsupported query parameters ({len(unknown)}); allowed: {', '.join(sorted(allowed))}.")
+    if env == "production" and "sslmode" not in url.query:
+        raise ConfigError(f"{name} must state sslmode explicitly in production (e.g. sslmode=verify-full).")
+    if env == "production" and url.query.get("sslmode") in ("disable", "allow", "prefer") \
+            and url.host not in ("127.0.0.1", "localhost", "::1"):
+        # Over any network (including a container network) production requires TLS.
+        raise ConfigError(f"{name} must use sslmode=require, verify-ca or verify-full in production unless the server is on loopback.")
+    return url
+
+
+def _validate_sqlite_url(url: URL, name: str = "BEANLOG_DATABASE_URL") -> URL:
     if url.get_backend_name() != "sqlite" or url.get_driver_name() != "pysqlite":
         raise ConfigError(
-            "BEANLOG_DATABASE_URL must use the sqlite scheme "
-            "(sqlite:////absolute/path/beanlog.db)."
+            f"{name} must use the sqlite scheme "
+            "(sqlite:////absolute/path/beanlog.db) or postgresql+psycopg://."
         )
     if url.database in (None, "", ":memory:"):
         raise ConfigError(
-            "BEANLOG_DATABASE_URL must point to a file, not an in-memory database."
+            f"{name} must point to a file, not an in-memory database."
         )
     if not Path(url.database).is_absolute():
         raise ConfigError(
-            "BEANLOG_DATABASE_URL sqlite path must be absolute "
+            f"{name} sqlite path must be absolute "
             "(use four slashes: sqlite:////absolute/path/beanlog.db)."
         )
     return url

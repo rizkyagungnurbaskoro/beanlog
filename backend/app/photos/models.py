@@ -14,7 +14,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 from app.core.clock import utcnow
 from app.db.base import Base
 from app.db.ownership import HasPublicId, WorkspaceOwned
-from app.db.types import UTCDateTime
+from app.db.types import IdInteger, UTCDateTime
 from app.library.models import _flag, _not_blank
 
 MAX_PHOTO_BYTES = 10 * 1024 * 1024
@@ -71,7 +71,7 @@ class CoffeePhoto(WorkspaceOwned, HasPublicId, Base):
         {"sqlite_autoincrement": True},
     )
 
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    id: Mapped[int] = mapped_column(IdInteger, primary_key=True)
     # CASCADE: deleting a coffee (only possible without bags) removes its photo rows;
     # the service unlinks the files after commit.
     coffee_id: Mapped[int] = mapped_column(

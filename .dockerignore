@@ -7,6 +7,7 @@
 !backend/requirements.txt
 !backend/alembic.ini
 !backend/alembic/
+!backend/alembic_postgresql/
 !backend/app/
 
 # Frontend build inputs

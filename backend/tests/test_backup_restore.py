@@ -9,6 +9,8 @@ from app.core.config import get_settings
 from app.ops.backup import BackupError, backup, restore, verify_backup
 from app.ops.schema import SchemaState, alembic_config, schema_state
 
+pytestmark = pytest.mark.sqlite_only("SQLite file backup/restore (app.ops.backup); PostgreSQL uses pg_dump/pg_restore: tests/test_pg_backup.py")
+
 
 @pytest.fixture
 def data(tmp_path):

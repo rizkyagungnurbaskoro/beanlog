@@ -367,3 +367,33 @@ def test_ledger_guard_revision_is_additive_and_reversible(cfg, db_path):
     assert triggers() == before and "brew_correction_grant" not in tables(db_path)
     command.upgrade(cfg, "head")
     assert guard <= triggers()
+
+
+@pytest.mark.sqlite_only(reason="the SQLite session template; PostgreSQL clones its template database")
+def test_session_template_equals_a_fresh_migration(sqlite_template, tmp_path, monkeypatch):
+    """Tests copy one migrated database instead of migrating per test (tests/conftest.py).
+    The copy must be indistinguishable from `alembic upgrade head` on an empty database:
+    same schema objects (tables, indexes, triggers, with their SQL), same revision, same
+    rows (none), same autoincrement state and pragmas that live in the file."""
+    from app.core.config import get_settings
+    from tests.conftest import _alembic_upgrade_head
+
+    fresh = tmp_path / "fresh.db"
+    monkeypatch.setenv("BEANLOG_DATABASE_URL", f"sqlite:///{fresh}")
+    get_settings.cache_clear()
+    _alembic_upgrade_head()
+
+    def state(path):
+        con = sqlite3.connect(path)
+        try:
+            schema = con.execute("SELECT type, name, tbl_name, sql FROM sqlite_master ORDER BY type, name").fetchall()
+            tables = [r[1] for r in schema if r[0] == "table"]
+            rows = {t: con.execute(f'SELECT * FROM "{t}"').fetchall() for t in tables}
+            pragmas = [con.execute(f"PRAGMA {p}").fetchone()[0] for p in ("user_version", "application_id", "page_size", "auto_vacuum", "encoding")]
+            return schema, rows, pragmas
+        finally:
+            con.close()
+
+    template = state(sqlite_template)
+    assert template == state(fresh)
+    assert template[1]["alembic_version"] == [(ScriptDirectory.from_config(Config("alembic.ini")).get_current_head(),)]

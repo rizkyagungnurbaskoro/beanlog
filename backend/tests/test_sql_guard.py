@@ -52,7 +52,9 @@ def test_product_code_never_bypasses_the_guard():
     offenders = []
     for path in app.rglob("*.py"):
         rel = path.relative_to(app).as_posix()
-        if rel in {"db/session.py", "db/ownership.py"} or rel.startswith("ops/") or rel.endswith("models.py"):  # models: DDL only
+        # models: DDL only; devtools/pgdev.py: creates/drops disposable databases and roles
+        # with an administrator URL, never touches tenant rows (Phase 7B).
+        if rel in {"db/session.py", "db/ownership.py", "devtools/pgdev.py"} or rel.startswith("ops/") or rel.endswith("models.py"):
             continue
         for n, line in enumerate(path.read_text().splitlines(), 1):
             if pattern.search(line) and not line.lstrip().startswith("#"):

@@ -13,7 +13,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 from app.core.clock import utcnow
 from app.db.base import Base
 from app.db.ownership import new_public_id
-from app.db.types import UTCDateTime
+from app.db.types import IdInteger, PublicId, UTCDateTime
 
 _HASH = "typeof({c})='text' AND length({c})=64"
 
@@ -30,8 +30,8 @@ class UserAccount(Base):
         {"sqlite_autoincrement": True},
     )
 
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    public_id: Mapped[str] = mapped_column(String(36), nullable=False, unique=True, default=new_public_id)
+    id: Mapped[int] = mapped_column(IdInteger, primary_key=True)
+    public_id: Mapped[str] = mapped_column(PublicId(), nullable=False, unique=True, default=new_public_id)
     email: Mapped[str] = mapped_column(String, nullable=False)
     email_normalized: Mapped[str] = mapped_column(String, nullable=False, unique=True)
     display_name: Mapped[Optional[str]] = mapped_column(String)
@@ -51,8 +51,8 @@ class Workspace(Base):
         {"sqlite_autoincrement": True},
     )
 
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    public_id: Mapped[str] = mapped_column(String(36), nullable=False, unique=True, default=new_public_id)
+    id: Mapped[int] = mapped_column(IdInteger, primary_key=True)
+    public_id: Mapped[str] = mapped_column(PublicId(), nullable=False, unique=True, default=new_public_id)
     name: Mapped[str] = mapped_column(String, nullable=False)
     kind: Mapped[str] = mapped_column(String, nullable=False, default="personal")
     legacy_unclaimed: Mapped[bool] = mapped_column(nullable=False, default=False)
@@ -70,7 +70,7 @@ class WorkspaceMembership(Base):
         {"sqlite_autoincrement": True},
     )
 
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    id: Mapped[int] = mapped_column(IdInteger, primary_key=True)
     workspace_id: Mapped[int] = mapped_column(ForeignKey("workspace.id", ondelete="RESTRICT"), nullable=False)
     user_id: Mapped[int] = mapped_column(ForeignKey("user_account.id", ondelete="RESTRICT"), nullable=False, index=True)
     role: Mapped[str] = mapped_column(String, nullable=False, default="owner")
@@ -94,8 +94,8 @@ class AuthSession(Base):
         {"sqlite_autoincrement": True},
     )
 
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
-    public_id: Mapped[str] = mapped_column(String(36), nullable=False, unique=True, default=new_public_id)
+    id: Mapped[int] = mapped_column(IdInteger, primary_key=True)
+    public_id: Mapped[str] = mapped_column(PublicId(), nullable=False, unique=True, default=new_public_id)
     user_id: Mapped[int] = mapped_column(ForeignKey("user_account.id", ondelete="RESTRICT"), nullable=False, index=True)
     workspace_id: Mapped[int] = mapped_column(ForeignKey("workspace.id", ondelete="RESTRICT"), nullable=False)
     client: Mapped[str] = mapped_column(String, nullable=False)
@@ -119,7 +119,7 @@ class AuthRefreshToken(Base):
         {"sqlite_autoincrement": True},
     )
 
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    id: Mapped[int] = mapped_column(IdInteger, primary_key=True)
     session_id: Mapped[int] = mapped_column(ForeignKey("auth_session.id", ondelete="CASCADE"), nullable=False, index=True)
     token_hash: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False, default=utcnow)
@@ -151,7 +151,7 @@ class RegistrationInvite(Base):
         {"sqlite_autoincrement": True},
     )
 
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    id: Mapped[int] = mapped_column(IdInteger, primary_key=True)
     code_hash: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
     note: Mapped[Optional[str]] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False, default=utcnow)
@@ -166,7 +166,7 @@ class AuthEvent(Base):
     __tablename__ = "auth_event"
     __table_args__ = ({"sqlite_autoincrement": True},)
 
-    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    id: Mapped[int] = mapped_column(IdInteger, primary_key=True)
     event_type: Mapped[str] = mapped_column(String, nullable=False)
     user_id: Mapped[Optional[int]] = mapped_column(ForeignKey("user_account.id", ondelete="SET NULL"), index=True)
     session_id: Mapped[Optional[int]] = mapped_column(ForeignKey("auth_session.id", ondelete="SET NULL"))

@@ -329,6 +329,18 @@ def test_404_shapes(api):
         assert r.json() == {"detail": "Coffee not found.", "code": "not_found"}
 
 
+@pytest.mark.parametrize("big", [2**31, 3_000_000_000, 2**63 - 1])
+def test_ids_beyond_32_bits_are_not_found_not_500(api, big):
+    """Ids are 64-bit on both backends: a large id is simply unknown (PostgreSQL once bound
+    it as a 32-bit INTEGER and answered 500, Phase 7B review)."""
+    for path in (f"{C}/{big}", f"/api/v1/roasters/{big}", f"/api/v1/bags/{big}", f"/api/v1/brews/{big}",
+                 f"/api/v1/tastings/{big}", f"/api/v1/coffees/{big}/photos"):
+        r = api.get(path)
+        assert r.status_code == 404, (path, r.status_code, r.text)
+    r = api.post(C, json={"name": "Big id roaster", "roaster_id": big})
+    assert r.status_code == 422 and r.json()["code"] != "internal_error", r.text
+
+
 @pytest.mark.parametrize(
     "body",
     [{"id": 1}, {"is_archived": True}, {"archived_at": None}, {"wishlisted_at": None}, {"roaster": {}}, {"bogus": 1}],

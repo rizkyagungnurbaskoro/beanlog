@@ -100,6 +100,7 @@ def test_q_limits(api, catalog):
     assert api.get(C, params={"q": "a b c d e f g h"}).status_code == 200
 
 
+@pytest.mark.sqlite_only("documents SQLite's ASCII-only lower(); PostgreSQL folds Unicode (next test)")
 def test_ascii_only_case_insensitivity_documented_limitation(api):
     make_coffee(api, "Café Éclair", country="Éthiopie", personal_notes="ÉCLAT")
     assert names(api, q="café") == ["Café Éclair"]  # exact-case non-ASCII matches
@@ -109,6 +110,14 @@ def test_ascii_only_case_insensitivity_documented_limitation(api):
     assert names(api, q="ÉCLAT") == ["Café Éclair"]
     assert names(api, country="éthiopie") == []  # filters share the limitation
     assert names(api, country="Éthiopie") == ["Café Éclair"]
+
+
+@pytest.mark.postgresql_only
+def test_unicode_case_insensitivity_on_postgresql(api):
+    make_coffee(api, "Café Éclair", country="Éthiopie", personal_notes="ÉCLAT")
+    for q in ("café", "CAFÉ", "cafÉ", "éclat", "ÉCLAT"):
+        assert names(api, q=q) == ["Café Éclair"], q
+    assert names(api, country="éthiopie") == ["Café Éclair"]
 
 
 # --- filters -----------------------------------------------------------------

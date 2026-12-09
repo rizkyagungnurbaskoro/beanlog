@@ -7,6 +7,8 @@ import pytest
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
+pytestmark = pytest.mark.sqlite_only("SQLite CHECK constraints incl. typeof()/type affinity; PostgreSQL parity: tests/test_pg_parity.py")
+
 NOW = "2025-01-01 00:00:00"
 
 

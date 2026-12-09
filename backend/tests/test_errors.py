@@ -123,6 +123,19 @@ def test_unexpected_error_is_500_not_validation_error(api_no_raise, monkeypatch)
         assert "Traceback" not in resp.text
 
 
+def test_pool_exhaustion_is_503_busy(api_no_raise, monkeypatch):
+    """QueuePool timeout is not a DBAPIError; it is temporary, so 503 + Retry-After."""
+    from sqlalchemy.exc import TimeoutError as PoolTimeoutError
+
+    def exhausted(*_a, **_k):
+        raise PoolTimeoutError("QueuePool limit of size 5 overflow 5 reached")
+
+    monkeypatch.setattr(service, "list_coffees", exhausted)
+    resp = api_no_raise.get(C)
+    assert resp.status_code == 503 and resp.json()["code"] == "database_busy"
+    assert resp.headers["Retry-After"] and "QueuePool" not in resp.text
+
+
 def test_unexpected_error_propagates_with_default_client(api, monkeypatch):
     """With raise_server_exceptions on, the RuntimeError reaches the test (not swallowed as a 4xx)."""
     monkeypatch.setattr(service, "list_coffees", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("x")))

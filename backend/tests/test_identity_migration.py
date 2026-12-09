@@ -22,6 +22,8 @@ from app.identity.schema_checks import OWNED_TABLES, REQUIRED_INDEXES, REQUIRED_
 from app.ops.schema import missing_schema_objects
 from tests.auth_helpers import authed_client
 
+pytestmark = pytest.mark.sqlite_only("SQLite migration history (identity revision, upgrade/downgrade, sqlite_master); PostgreSQL: tests/test_pg_migrations.py")
+
 PHASE6 = "f8a3c6e2d915"
 HEAD = "9b2f6d1c7e45"
 BACKEND = Path(__file__).resolve().parents[1]
