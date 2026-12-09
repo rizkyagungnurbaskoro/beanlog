@@ -6,7 +6,7 @@
 - Configuration from environment variables; `/health` for liveness/readiness.
 - Target deployment: Atlas v0.2.1 (later phase). No microservices, Kubernetes, Redis or distributed databases.
 
-## Current state (through Phase 7A identity and workspaces; earlier phases below)
+## Current state (through Phase 7C sync and import; earlier phases below)
 - `backend/app/main.py`: `GET /health` (liveness), `GET /health/ready` (database connectivity), `GET /api/v1`, FastAPI `/docs`.
 - `backend/app/core/config.py`: environment-based settings. `backend/app/db/`: declarative `Base`, lazy engine/session wiring, `get_db` dependency.
 - `backend/alembic/`: revisions `3f9c2a7b1d40` (empty baseline) → `a41d7e9c5b82` (catalog) → `c7e25b94d1a3` (inventory) → `e3a9d7c41f58` (photos) → `b7d4e2a9c613` (brewing lab) → `d5c1e8f3a274` (brew correction guard, head).
@@ -182,6 +182,22 @@ journal = UNION ALL( brew_review ⋈ completed brew_session ,  tasting )   -- a 
 - **Inventory.** Low stock 25% (provisional default). Depletion: window 56 days, needs 3+ events spanning 14+ days, shown as a range (faster vs slower of window and 28-day rate); never blocks brewing or mutates inventory. Unused = in stock, not resting, no brew/consumption for 21 days. Repurchase = no stock left and (`repurchase=yes` or score >= 8, not `no`).
 - **Frontend.** One lazy `Intelligence` destination (7 subviews, URL-backed range filter, SVG charts always paired with printed values and a data table) plus contextual strips in Coffee Detail, Brewing Lab, Inventory, Wishlist and Sensory Journal reading the same API. Queries use key `intel` and are invalidated by inventory, catalogue, brewing and sensory mutations.
 
+### Sync and historical import (Phase 7C, ADR-12)
+Contract and policies: `docs/sync.md`; machine-readable contract `docs/contracts/sync-v1/`.
+- Module `app/sync/`: models (sync state, change log, devices, operations, import batches and
+  source records, brew observations, template runs, recipe favourites), `feed` (bootstrap and
+  incremental pages in one snapshot), `operations` (typed intents, idempotent per workspace),
+  `observations` (offline brews and stock-conflict resolution), `importer` (Brew Bench dry run
+  and atomic import), `templates` (declarative registry v1), `limits` (body-size middleware).
+- Change capture lives in the database (40 triggers on each backend, migrations
+  `c4f1a2b9d3e7` / `8c2d5e7f1a30`, with backfill of existing records) so every write path,
+  desktop or mobile, is captured atomically with its domain change; trigger parity is covered
+  by `tests/test_pg_parity.py`.
+- Service functions gained in-transaction variants (`create_bag_in_transaction`,
+  `update_bag_in_transaction`, `put_review_in_transaction`, `commit_now=False`) so an
+  operation and its idempotency record commit together; desktop behaviour is unchanged.
+- Ops: `app.ops.sync_compact` (tombstone retention); restores rotate cursor epochs.
+
 ### Identity and workspaces (Phase 7A, ADR-10)
 Full record: `docs/identity-and-workspaces.md`; PostgreSQL plan: `docs/postgresql-readiness.md`.
 - **Accounts and sessions** (`app/identity/`): `user_account` (Argon2id), one personal
@@ -230,6 +246,7 @@ Mount the persistent volume and set `BEANLOG_DATA_DIR` to its absolute path. The
 | 9 | 2026-12-02 | Coffee Intelligence: read-only analytics over existing records (no migration, no persisted derived data); central exclusion rules; per-currency integer money; coffee-level vs assessment-level taste summaries; deterministic evidence/hypothesis recommendations; no external AI or services | Implemented (owner review pending) |
 | 10 | 2026-12-09 | Identity and workspaces: shared database with `workspace_id` on every owned table (owner decision), one private workspace per account, opaque device sessions with rotating refresh tokens, HttpOnly cookies + CSRF header (web) and bearer (mobile contract), Argon2id (`argon2-cffi`), closed/invite registration, legacy data in an unclaimed workspace claimed by the operator CLI, UUIDv7 public ids, layered isolation (triggers, ORM criteria, SQL guard), transactional migration `9b2f6d1c7e45` | Implemented on `feat/identity-workspaces` (owner Phase 7A brief); items marked *Proposed* in the ADR await confirmation |
 | 11 | 2026-12-09 | PostgreSQL as a second first-class backend: psycopg 3.3.9; PostgreSQL ≥ 15; selected by URL scheme with no fallback; own Alembic baseline equivalent to SQLite head; owner/runtime/maintenance roles with least privilege; FORCE RLS keyed on a transaction-local workspace setting (fail closed); composite FKs replace isolation triggers; invariant triggers raise SQLSTATE 23B01 with the SQLite tokens; per-workspace and identity advisory locks at READ COMMITTED with no blind retries; one-shot verified SQLite→PostgreSQL import; `pg_dump`/`pg_restore` + post-restore session revocation. SQLite stays supported | Implemented on `feat/postgresql-readiness` (owner Phase 7B brief); Atlas hosting not implemented |
+| 12 | 2026-12-10 | Sync and historical import: per-workspace server revisions allocated by capture triggers through a locked counter row (gapless, commit-ordered); one change row per entity with tombstones; snapshot-consistent paged feed with opaque workspace-scoped cursors (epoch + compaction floor, 410 → bootstrap); typed mobile operations through the domain services with durable workspace-scoped op ids, five outcomes and per-field compare-and-set edits; offline brews that cannot deduct become immutable `brew_observation`s with explicit user resolution; historical Brew Bench import as atomic, idempotent observations with verbatim provenance and no ledger effect; declarative versioned recipe-template registry and immutable template runs; journal/intelligence include history as its own kind | Implemented on `feat/sync-import` (owner Phase 7C brief); items marked *Proposed* in `docs/sync.md` await confirmation |
 | 4 | 2026-11-29 | Inventory ledger: append-only integer-mg events (no `finish` event), `SUM(delta_mg)` as the only stock, bags never deleted, permanent cancellation, correction/finish/reopen rules, 50 kg bounds, DB triggers as backstop, `BEGIN IMMEDIATE` write transactions opened only by the outermost use case, persistent required idempotency keys (no pruning), `BEANLOG_TIMEZONE`, ISO 4217 money table, additive coffee stock fields | Approved (owner, Phase 3C) |
 
 ### ADR-3 deferred requirements (Phase 3D photos) — implemented, see "Photos"

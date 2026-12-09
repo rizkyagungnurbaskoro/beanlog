@@ -276,7 +276,7 @@ await step('22-filter-journal', async () => {
   const ctxOk = (await j('/journal?context=cafe&limit=100')).items.every((e) => e.context === 'cafe')
   await page.getByLabel(/^Coffee/).first().selectOption(String(sidama.id)); await page.waitForURL(new RegExp(`coffee=${sidama.id}`))
   const one = await shown(`context=cafe&coffee_id=${sidama.id}`)
-  const today = new Date().toISOString().slice(0, 10)
+  const today = new Date().toLocaleDateString('en-CA')  // the local date the app records (UTC broke 00:00-08:00 at +08)
   await go('/journal?from=2000-01-01&to=2000-12-31'); await page.getByText('Nothing matches these filters').waitFor()
   await go(`/journal?from=${today}&to=${today}&coffee=${sidama.id}`)
   const dated = await shown(`date_from=${today}&date_to=${today}&coffee_id=${sidama.id}`)
