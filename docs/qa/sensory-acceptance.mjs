@@ -1,8 +1,9 @@
 // Sensory Journal, cupping and exploration browser acceptance (Phase 5, brief §32): 27 journeys
 // plus console/network/layout checks. Not part of CI. Requires playwright-core and a system Chrome
 // outside this repository (no package.json change), an isolated backend and frontend (BASE / API env
-// vars) and a preview-seeded database. Never point it at personal data.
+// vars) and a preview-seeded database (sign-in: ACCEPT_CREDENTIALS=<data dir>/preview-account.txt). Never point it at personal data.
 import { chromium } from 'playwright-core'
+import { authorizeNodeFetch, signInContext } from './auth.mjs'
 import fs from 'node:fs'
 import path from 'node:path'
 import zlib from 'node:zlib'
@@ -33,9 +34,11 @@ function png(w, h, rgb) {
   return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', ihdr), chunk('IDAT', zlib.deflateSync(Buffer.concat(Array(h).fill(row)))), chunk('IEND', Buffer.alloc(0))])
 }
 
+await authorizeNodeFetch(API) // Phase 7A: every API call is authenticated
 const browser = await chromium.launch({ channel: 'chrome', headless: true })
 async function mkctx(opts = {}) {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, ...opts })
+  await signInContext(ctx, BASE)
   const page = await ctx.newPage()
   page.on('console', (m) => { if (m.type() === 'error') consoleErrors.push(`[${page.url()}] ${m.text()}`) })
   page.on('pageerror', (e) => consoleErrors.push(`[${page.url()}] PAGEERROR ${e.message}`))
@@ -187,6 +190,8 @@ await step('11-12-assess-sample-with-stages', async () => {
 
 await step('13-compare-samples', async () => {
   await page.getByRole('button', { name: 'Side by side' }).click()
+  // wait for the saved sample B ("yes") to reach the table, not just for its first render
+  await page.locator('.cup-table', { hasText: 'yes' }).waitFor({ timeout: 5000 }).catch(() => {})
   const table = await page.locator('.cup-table').innerText(); await shot('cupping_side_by_side')
   return { ok: /Acidity/.test(table) && /Enjoyment/.test(table) && /—/.test(table) && /yes/.test(table), msg: 'table rendered, dashes for missing' }
 })

@@ -1,5 +1,9 @@
 // Small typed HTTP layer. Requests go to same-origin `/api` (Vite proxies to
-// FastAPI in development), so no CORS configuration is needed.
+// FastAPI in development), so no CORS configuration is needed. Every request carries the
+// CSRF header and the HttpOnly session cookies; an expired access token is refreshed once
+// (shared across tabs) and the request retried.
+
+import { announce, CSRF_HEADER, refreshSession } from '../auth/session'
 
 export interface FieldError {
   in: string
@@ -8,7 +12,8 @@ export interface FieldError {
   message: string
 }
 
-export type ErrorKind = 'network' | 'not_found' | 'conflict' | 'validation' | 'busy' | 'too_large' | 'unsupported' | 'server'
+export type ErrorKind =
+  | 'network' | 'unauthorized' | 'forbidden' | 'not_found' | 'conflict' | 'validation' | 'busy' | 'too_large' | 'unsupported' | 'rate_limited' | 'server'
 
 export class ApiError extends Error {
   readonly status: number
@@ -38,11 +43,14 @@ export class ApiError extends Error {
 
 function kindOf(status: number): ErrorKind {
   if (status === 0 || status === 502 || status === 504) return 'network'
+  if (status === 401) return 'unauthorized'
+  if (status === 403) return 'forbidden'
   if (status === 404) return 'not_found'
   if (status === 409) return 'conflict'
   if (status === 413) return 'too_large'
   if (status === 415) return 'unsupported'
   if (status === 422) return 'validation'
+  if (status === 429) return 'rate_limited'
   if (status === 503) return 'busy'
   return 'server'
 }
@@ -101,8 +109,20 @@ function safeJson(text: string): unknown {
   }
 }
 
-export async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
-  const headers: Record<string, string> = { Accept: 'application/json', ...options.headers }
+// These answer 401 for wrong credentials or a dead refresh token: never refresh-and-retry them.
+const NO_RECOVERY = ['/api/v1/auth/login', '/api/v1/auth/refresh', '/api/v1/auth/logout', '/api/v1/auth/register']
+
+/** After a 401: refresh and retry when the access token merely expired; otherwise the
+ *  session is over (revoked, signed out elsewhere, disabled) and the app shows sign-in. */
+async function recover(status: number, code: string, path: string): Promise<boolean> {
+  if (status !== 401 || NO_RECOVERY.some((p) => path.startsWith(p))) return false
+  if (code === 'access_expired') return refreshSession()
+  announce({ type: 'signed-out' })
+  return false
+}
+
+export async function request<T>(path: string, options: RequestOptions = {}, retried = false): Promise<T> {
+  const headers: Record<string, string> = { Accept: 'application/json', ...CSRF_HEADER, ...options.headers }
   let body: BodyInit | undefined
   if (options.body !== undefined) {
     headers['Content-Type'] = 'application/json'
@@ -110,32 +130,42 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
   }
   let response: Response
   try {
-    response = await fetch(path, { method: options.method ?? 'GET', headers, body, signal: options.signal })
+    response = await fetch(path, { method: options.method ?? 'GET', headers, body, signal: options.signal, credentials: 'same-origin' })
   } catch (error) {
     if (error instanceof DOMException && error.name === 'AbortError') throw error
     throw new ApiError(0, 'network_error', NETWORK_MESSAGE)
   }
   if (response.status === 204) return undefined as T
   const parsed = safeJson(await response.text())
-  if (!response.ok) throw parseError(response.status, parsed)
+  if (!response.ok) {
+    const error = parseError(response.status, parsed)
+    if (!retried && (await recover(error.status, error.code, path))) return request<T>(path, options, true)
+    throw error
+  }
   return parsed as T
 }
 
 /** Raw-body upload through XHR so the UI can show real upload progress. */
-export function uploadFile<T>(path: string, file: Blob, onProgress?: (fraction: number) => void): Promise<T> {
-  return new Promise((resolve, reject) => {
+export function uploadFile<T>(path: string, file: Blob, onProgress?: (fraction: number) => void, retried = false): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
     const xhr = new XMLHttpRequest()
     xhr.open('POST', path)
     xhr.setRequestHeader('Content-Type', file.type)
     xhr.setRequestHeader('Accept', 'application/json')
+    xhr.setRequestHeader('X-BeanLog-CSRF', CSRF_HEADER['X-BeanLog-CSRF'])
     xhr.upload.onprogress = (event) => {
       if (event.lengthComputable && onProgress) onProgress(event.loaded / event.total)
     }
     xhr.onerror = () => reject(new ApiError(0, 'network_error', NETWORK_MESSAGE))
     xhr.onload = () => {
       const parsed = safeJson(xhr.responseText)
-      if (xhr.status >= 200 && xhr.status < 300) resolve(parsed as T)
-      else reject(parseError(xhr.status, parsed))
+      if (xhr.status >= 200 && xhr.status < 300) return resolve(parsed as T)
+      const error = parseError(xhr.status, parsed)
+      // an upload rejected for an expired token stored nothing: safe to send again once
+      if (retried) return reject(error)
+      void recover(error.status, error.code, path).then((ok) =>
+        ok ? uploadFile<T>(path, file, onProgress, true).then(resolve, reject) : reject(error),
+      )
     }
     xhr.send(file)
   })

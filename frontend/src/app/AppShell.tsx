@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { NavLink, Outlet, ScrollRestoration, useLocation, useNavigate, useSearchParams } from 'react-router'
 import { ButtonLink } from '../components/Button'
 import { Icon } from '../components/Layout'
+import { useAuth } from '../auth/auth-context'
 import './shell.css'
 
 const NAV = [
@@ -53,6 +54,17 @@ function SearchForm({ id }: { id: string }) {
   )
 }
 
+function AccountLink({ compact = false }: { compact?: boolean }) {
+  const { state } = useAuth()
+  const label = state.account.display_name || state.account.email
+  return (
+    <NavLink to="/account" className={compact ? 'account-link account-link--compact' : 'account-link'} aria-label={`Account: ${label}`}>
+      <span className="account-link__initial" aria-hidden="true">{label.slice(0, 1).toUpperCase()}</span>
+      {!compact && <span className="account-link__name">{label}</span>}
+    </NavLink>
+  )
+}
+
 export function AppShell() {
   return (
     <div className="shell">
@@ -76,6 +88,7 @@ export function AppShell() {
             </NavLink>
           ))}
         </nav>
+        <AccountLink />
         {PREVIEW && (
           <p className="rail__preview">
             Preview environment. All records are fictional demonstration data in an isolated database.
@@ -92,6 +105,7 @@ export function AppShell() {
           <Icon name="plus" size={16} />
           <span className="topbar__add-label">Add</span>
         </ButtonLink>
+        <AccountLink compact />
       </header>
 
       <main id="main" className="main" tabIndex={-1}>
