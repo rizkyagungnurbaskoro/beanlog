@@ -62,11 +62,35 @@ It verifies checksums and integrity, refuses a non-empty volume, and checks that
 - Keep migrations additive where possible, keep previous image tags locally, and never downgrade automatically.
 
 ## Atlas readiness note
-Atlas's built-in readiness probe half-closes its connection right after sending the request. uvicorn treats that as a disconnect and sends no response, so the probe times out even though the app is healthy. The image therefore declares a Docker `HEALTHCHECK` on `/health/ready`; Atlas counts a healthy container as ready. This is an Atlas behaviour to decide on separately.
+Atlas v0.2.1 closed its probe connection's write side right after the request. uvicorn treats that FIN as a disconnect and discards a response that is not yet written, so the probe reported `timeout` for a healthy app; the image's Docker `HEALTHCHECK` on `/health/ready` worked around it. Atlas `a746107` (local `main`, not yet released or pushed) keeps the connection open until the status line arrives. Verified on a disposable daemon: the real `beanlog:0.1.0-6443f3c` image with its health check removed is ready through Atlas's native HTTP probe in about 4 s. The `HEALTHCHECK` stays as ordinary container health reporting; readiness no longer depends on it. With an Atlas older than that commit the health check is still required.
+
+## After a reboot
+Both containers have `restart=unless-stopped`, so once Docker Desktop is running `atlas-proxy` and `beanlog` come back by themselves and the app serves at `http://beanlog.localhost:8080` **without the controller**. The controller is not started automatically: nothing in Atlas or this repository installs a macOS startup item. Docker Desktop must be set to start at login (Settings, General); that is a user setting this repository cannot verify.
+
+1. Open Docker Desktop and wait for the engine. `docker ps` should list `beanlog` (healthy) and `atlas-proxy`.
+2. Check the app: `curl -s http://beanlog.localhost:8080/health/ready` returns `{"status":"ok","database":"ok"}`.
+3. Start the controller (optional, needed only for `atlas apps ...`). The token is read from the env file and never printed:
+```bash
+cd ~ && (set -a; . ~/.config/atlas/controller.env; set +a; \
+  export DOCKER_HOST=unix://$HOME/.docker/run/docker.sock; \
+  nohup ~/.atlas/bin/atlas-controller >> ~/.atlas/controller.log 2>&1 < /dev/null &)
+tail -3 ~/.atlas/controller.log        # expect: Atlas Controller listening on 127.0.0.1:9000
+```
+4. From the Atlas checkout run `~/.atlas/bin/atlas init` once (idempotent), then `atlas apps list`.
+5. If `atlas-proxy` is not running: `atlas init`; if it still fails, `docker logs atlas-proxy` (an app that is down breaks old static upstream configs; start the app first).
+
+**Would a persistent user service help?** A per-user LaunchAgent (`~/Library/LaunchAgents`, `RunAtLoad`, `KeepAlive`) running a small wrapper script (like `~/.config/atlas/start-dashboard.sh`, reading the env file so the token never sits in the plist) is appropriate if you want `atlas` commands to work right after login. It needs no automatic-login setting and no system-wide change, and starts only after you sign in. It is **not installed**; install it only with your approval. Because the app and proxy already recover without the controller, the service is a convenience, not a recovery requirement.
+
+## Verification record (2026-12-09)
+- Backend `pytest`: **1135 passed** (81.8 s). Frontend: vitest **33 passed**, lint and `tsc -b` clean. Personal and preview databases unchanged (mtimes identical before and after).
+- Browser acceptance on isolated, throwaway backends (preview-seeded temp directories, never the alpha or personal data): Brewing Lab **23/23**, Sensory **27/27**, Intelligence **31/31** (no console errors, no failed requests, no horizontal overflow); the alpha UI script plus `scripts/alpha_acceptance.py seed` and `verify` on a production-mode instance: all checks passed.
+- Live alpha: `atlas apps restart beanlog` and `atlas apps redeploy --file deploy/atlas-beanlog.json` (same image, no `BEANLOG_MIGRATE`). Roaster, coffee, bag, brew, equipment, recipe and inventory API responses were identical before and after both; same volume `beanlog-alpha-data`. Docker events show `beanlog_previous` killed and stopped before the replacement was created and started, so the two never ran together on the volume.
+- Backup and restore, on a disposable daemon with the real image and scripts: backup (schema `f8a3c6e2d915`, 1 photo, state current), restore into a new empty volume, then `verify` passed with migration disabled. On a Linux host the helper container cannot write the script's `chmod 700` backup root (the script targets Docker Desktop), so that run created the root owned by uid 10001 and ran the same helper command by hand. Restore refusing a volume that is in use was observed; refusal of a non-empty idle volume was not exercised.
+- The 11 screenshots from the earlier session were reviewed: content is correct and consistent with the data. One observation: at phone width the bottom navigation lists nine destinations and wraps Wishlist onto a second row.
 
 ## Private-access boundary and residual risks
 Enforced and tested: the Atlas proxy and the app's `host_port` bind `127.0.0.1` only; requests to the Mac's LAN address on 8080, 8002 and 9000 are refused; the controller answers 401 without the token; the container is non-root, unprivileged, has no Docker socket and only the one volume; no tunnel or forward is configured.
 **Not protected:** any local user or process on the Mac, any browser tab (an unauthenticated API is exposed to CSRF or DNS rebinding), and any container. Measured: a container on the default bridge reaches the app through `host.docker.internal:8080`, `host.docker.internal:8002` and the `atlas-network` address; containers on `atlas-network` reach `beanlog:8000`. Do not store sensitive personal records in this alpha. Photographs keep EXIF and GPS data (ADR-5); a privacy review is required before any shared access. `/docs` and `/openapi.json` stay enabled.
 
 ## Limitations
-Atlas has no browser dashboard verification here (needs the operator password). Atlas's integration test tier was not run: it requires a disposable daemon and refuses Docker Desktop. A catch-all SPA route changes edge behaviour only for unknown paths (trailing-slash redirects and 405 vs 404 on unknown API paths).
+Atlas dashboard verification still needs the operator password (manual). The production browser workflows ran against the same code served by uvicorn from the source tree, not inside the container (the disposable VM has no browser and no forwarded ports). A catch-all SPA route changes edge behaviour only for unknown paths (trailing-slash redirects and 405 vs 404 on unknown API paths).
