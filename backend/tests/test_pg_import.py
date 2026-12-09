@@ -329,4 +329,6 @@ def _assert_empty(pg_cluster, name: str) -> None:
             assert con.execute(f"SELECT count(*) FROM {t}").fetchone()[0] == 0, t
         con.rollback()  # restores FORCE
         forced = con.execute("SELECT count(*) FROM pg_class WHERE relforcerowsecurity").fetchone()[0]
-        assert forced == 21
+        from app.ops import pg_schema
+
+        assert forced == len(pg_schema.RLS_TABLES) == 30

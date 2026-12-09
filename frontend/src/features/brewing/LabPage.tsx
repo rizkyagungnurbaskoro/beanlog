@@ -19,6 +19,7 @@ export function LabNav() {
       <Link to="/lab/experiments" className="link-plain">Experiments</Link>
       <Link to="/lab/recommend" className="link-plain">Recommend</Link>
       <Link to="/lab/equipment" className="link-plain">Equipment</Link>
+      <Link to="/lab/mobile" className="link-plain">Mobile &amp; import</Link>
     </nav>
   )
 }

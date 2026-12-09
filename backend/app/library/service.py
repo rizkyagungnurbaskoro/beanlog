@@ -181,12 +181,25 @@ def _roaster_warnings(db: Session, roaster: Roaster, touched: Optional[set[str]]
     return [ResponseWarning(code="possible_duplicate", detail="A roaster with this name already exists.", existing_id=existing_id)]
 
 
-def create_roaster(db: Session, data: RoasterCreate) -> tuple[Roaster, list[ResponseWarning]]:
+def _finish(db: Session, commit_now: bool) -> None:
+    """Commit (ordinary routes) or only flush (a caller composing several domain writes
+    in one transaction, e.g. a sync operation inside ``write_transaction``)."""
+    if commit_now:
+        commit(db)
+    else:
+        db.flush()
+
+
+def create_roaster(
+    db: Session, data: RoasterCreate, *, public_id: Optional[str] = None, commit_now: bool = True
+) -> tuple[Roaster, list[ResponseWarning]]:
     now = utcnow()
     roaster = Roaster(**data.model_dump(), created_at=now, updated_at=now)
+    if public_id is not None:
+        roaster.public_id = public_id
     with guarded(db):
         db.add(roaster)
-        commit(db)
+        _finish(db, commit_now)
         warnings = _roaster_warnings(db, roaster, None)
     return roaster, warnings
 
@@ -536,7 +549,7 @@ def _coffee_warnings(db: Session, coffee: Coffee, touched: Optional[set[str]]) -
 
 
 def _write_coffee(
-    db: Session, coffee: Coffee, fields: dict[str, Any], *, is_new: bool
+    db: Session, coffee: Coffee, fields: dict[str, Any], *, is_new: bool, commit_now: bool = True
 ) -> tuple[Coffee, list[ResponseWarning]]:
     _validate_coffee(db, coffee, fields)
     now = utcnow()
@@ -553,40 +566,43 @@ def _write_coffee(
             changed = _reconcile_notes(db, coffee, notes) or changed
         if changed and not is_new:
             coffee.updated_at = now
-        commit(db)
+        _finish(db, commit_now)
         result = get_coffee(db, coffee.id)
         warnings = _coffee_warnings(db, result, None if is_new else set(fields))
     return result, warnings
 
 
-def create_coffee(db: Session, data: CoffeeCreate) -> tuple[Coffee, list[ResponseWarning]]:
-    return _write_coffee(db, Coffee(), data.model_dump(exclude_unset=True), is_new=True)
+def create_coffee(
+    db: Session, data: CoffeeCreate, *, public_id: Optional[str] = None, commit_now: bool = True
+) -> tuple[Coffee, list[ResponseWarning]]:
+    coffee = Coffee() if public_id is None else Coffee(public_id=public_id)
+    return _write_coffee(db, coffee, data.model_dump(exclude_unset=True), is_new=True, commit_now=commit_now)
 
 
 def update_coffee(
-    db: Session, coffee_id: int, data: CoffeeUpdate
+    db: Session, coffee_id: int, data: CoffeeUpdate, *, commit_now: bool = True
 ) -> tuple[Coffee, list[ResponseWarning]]:
     coffee = get_coffee(db, coffee_id)
-    return _write_coffee(db, coffee, data.model_dump(exclude_unset=True), is_new=False)
+    return _write_coffee(db, coffee, data.model_dump(exclude_unset=True), is_new=False, commit_now=commit_now)
 
 
-def _set_coffee_archived(db: Session, coffee_id: int, archived: bool) -> Coffee:
+def _set_coffee_archived(db: Session, coffee_id: int, archived: bool, *, commit_now: bool = True) -> Coffee:
     coffee = get_coffee(db, coffee_id)
     if archived and coffee.archived_at is None:
         coffee.archived_at = coffee.updated_at = utcnow()
     elif not archived and coffee.archived_at is not None:
         coffee.archived_at = None
         coffee.updated_at = utcnow()
-    commit(db)
+    _finish(db, commit_now)
     return get_coffee(db, coffee_id)
 
 
-def archive_coffee(db: Session, coffee_id: int) -> Coffee:
-    return _set_coffee_archived(db, coffee_id, True)
+def archive_coffee(db: Session, coffee_id: int, *, commit_now: bool = True) -> Coffee:
+    return _set_coffee_archived(db, coffee_id, True, commit_now=commit_now)
 
 
-def restore_coffee(db: Session, coffee_id: int) -> Coffee:
-    return _set_coffee_archived(db, coffee_id, False)
+def restore_coffee(db: Session, coffee_id: int, *, commit_now: bool = True) -> Coffee:
+    return _set_coffee_archived(db, coffee_id, False, commit_now=commit_now)
 
 
 def delete_coffee(db: Session, coffee_id: int) -> None:
@@ -607,6 +623,13 @@ def delete_coffee(db: Session, coffee_id: int) -> None:
             "This coffee has recipes or experiments and cannot be deleted. Archive it instead.",
         )
     from app.sensory.models import Tasting  # local: sensory depends on library, not the reverse
+    from app.sync.models import BrewObservation  # local: sync depends on library, not the reverse
+
+    if db.scalar(select(exists_in(BrewObservation, BrewObservation.coffee_id == coffee_id))):
+        raise ConflictError(
+            "coffee_has_brewing_records",
+            "This coffee has recorded brews and cannot be deleted. Archive it instead.",
+        )
 
     if db.scalar(select(exists_in(Tasting,Tasting.coffee_id == coffee_id))):
         # Deliberately generic: it must not hint that a blind cupping sample is this coffee.

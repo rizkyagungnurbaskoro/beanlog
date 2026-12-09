@@ -1,0 +1,103 @@
+{
+  "app": "BrewBench",
+  "exportedAt": 1765000000000,
+  "beans": [
+    {
+      "id": "9A1F3C2E-6B7D-4E8F-A1B2-C3D4E5F60718",
+      "name": "Synthetic Halo Beriti",
+      "short": "Halo",
+      "roaster": "Fictional Roasters",
+      "roast": "light",
+      "roastDate": "2025-11-20",
+      "notes": ["jasmine", "bergamot", "peach"],
+      "about": "Synthetic washed Ethiopian for tests.",
+      "recipeIDs": ["fourSix", "hoffmann"],
+      "tip": "Grind a touch finer.",
+      "updatedAt": 1764900000000,
+      "deletedAt": null
+    },
+    {
+      "id": "1B2C3D4E-5F60-4718-9A1F-3C2E6B7D4E8F",
+      "name": "Synthetic Fazenda Blend",
+      "short": "Fazenda",
+      "roaster": "fictional roasters ",
+      "roast": "medium",
+      "roastDate": null,
+      "notes": [],
+      "about": "",
+      "recipeIDs": [],
+      "tip": "",
+      "updatedAt": 1764900000000,
+      "deletedAt": null
+    },
+    {
+      "id": "77777777-7777-4777-8777-777777777777",
+      "name": "Deleted Bean",
+      "roaster": "Nobody",
+      "roast": "light",
+      "notes": [],
+      "recipeIDs": [],
+      "updatedAt": 1764900000000,
+      "deletedAt": 1764950000000
+    }
+  ],
+  "brews": [
+    {
+      "id": "A0000000-0000-4000-8000-000000000001",
+      "recipeID": "fourSix",
+      "recipeName": "4:6 Method",
+      "dose": 20.0,
+      "roast": "light",
+      "ratio": 15.0,
+      "clicks": 24,
+      "seconds": 210,
+      "beanID": "9A1F3C2E-6B7D-4E8F-A1B2-C3D4E5F60718",
+      "beanName": "Synthetic Halo Beriti",
+      "rating": 5,
+      "tags": ["sweet", "clean"],
+      "note": "<script>alert('x')</script> best cup",
+      "brewedAt": 1764800000000,
+      "updatedAt": 1764800000000,
+      "deletedAt": null
+    },
+    {
+      "id": "A0000000-0000-4000-8000-000000000002",
+      "recipeID": "espClassic",
+      "recipeName": "Classic Espresso",
+      "dose": 18.25,
+      "roast": "medium",
+      "ratio": 2.0,
+      "clicks": 8,
+      "seconds": 0,
+      "beanID": "1B2C3D4E-5F60-4718-9A1F-3C2E6B7D4E8F",
+      "beanName": "Synthetic Fazenda Blend",
+      "rating": 0,
+      "tags": [],
+      "note": "",
+      "brewedAt": 1764700000000,
+      "updatedAt": 1764700000000,
+      "deletedAt": null
+    },
+    {
+      "id": "A0000000-0000-4000-8000-000000000003",
+      "recipeID": "retired-recipe",
+      "recipeName": "Old Recipe",
+      "dose": 15.0,
+      "roast": "light",
+      "ratio": 16.0,
+      "clicks": 20,
+      "seconds": 180,
+      "beanID": null,
+      "beanName": "Café sans bean",
+      "rating": 3,
+      "tags": ["odd"],
+      "note": "no bean record",
+      "brewedAt": 1764600000000,
+      "updatedAt": 1764600000000,
+      "deletedAt": null
+    }
+  ],
+  "favorites": [
+    {"recipeID": "fourSix", "isFavorite": true, "updatedAt": 1764800000000}
+  ]
+}

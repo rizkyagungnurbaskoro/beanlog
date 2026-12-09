@@ -75,6 +75,11 @@ LEDGER_GUARD = "d5c1e8f3a274"
 SENSORY = "f8a3c6e2d915"
 SENSORY_TABLES = {"visit", "cupping_session", "tasting", "visit_photo"}
 IDENTITY = "9b2f6d1c7e45"
+SYNC = "c4f1a2b9d3e7"
+SYNC_TABLES = {
+    "sync_workspace_state", "sync_change", "sync_device", "sync_operation", "import_batch",
+    "import_source_record", "brew_observation", "brew_template_run", "recipe_favorite",
+}
 IDENTITY_TABLES = {
     "user_account", "workspace", "workspace_membership", "auth_session",
     "auth_refresh_token", "auth_throttle", "registration_invite", "auth_event",
@@ -159,13 +164,14 @@ def test_head_is_library_revision_on_top_of_baseline(cfg):
     script = ScriptDirectory.from_config(cfg)
     assert len(script.get_heads()) == 1
     assert script.get_revision(LIBRARY).down_revision == BASELINE
-    assert head(cfg) == IDENTITY
+    assert head(cfg) == SYNC
     assert script.get_revision(INVENTORY).down_revision == LIBRARY
     assert script.get_revision(PHOTOS).down_revision == INVENTORY
     assert script.get_revision(BREWING).down_revision == PHOTOS
     assert script.get_revision(LEDGER_GUARD).down_revision == BREWING
     assert script.get_revision(SENSORY).down_revision == LEDGER_GUARD
     assert script.get_revision(IDENTITY).down_revision == SENSORY
+    assert script.get_revision(SYNC).down_revision == IDENTITY
 
 
 def test_empty_to_head_creates_library_schema(cfg, db_path):
@@ -200,7 +206,7 @@ def test_baseline_then_head_then_back(cfg, db_path):
     _check_head_version(cfg, db_path)
     assert tables(db_path) == (
         LIBRARY_TABLES | INVENTORY_TABLES | PHOTO_TABLES | BREWING_TABLES | SENSORY_TABLES
-        | IDENTITY_TABLES | {"alembic_version"}
+        | IDENTITY_TABLES | SYNC_TABLES | {"alembic_version"}
     )
 
 

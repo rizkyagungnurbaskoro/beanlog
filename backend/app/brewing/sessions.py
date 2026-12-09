@@ -277,7 +277,11 @@ def _experiment_arm(db: Session, experiment_id: int, coffee_id: int, version_id:
     return exp
 
 
-def _create(db: Session, data: SessionCreate) -> SessionRead:
+def _create(
+    db: Session, data: SessionCreate, *, public_id: Optional[str] = None, equipment_snapshot: bool = False
+) -> SessionRead:
+    """``equipment_snapshot``: the equipment was chosen when the brew happened (a synced
+    mobile brew), so an item archived since is accepted like an inherited one."""
     bag = _active_bag(db, data.bag_id)
     given = data.model_fields_set
     values: dict[str, Any] = {k: getattr(data, k) for k in _PLANNED}
@@ -311,6 +315,8 @@ def _create(db: Session, data: SessionCreate) -> SessionRead:
             [ledger.field_error("objective_text", "objective_text_not_applicable", "Choose an objective first.")]
         )
     equipment = {slot: getattr(data, slot) if slot in given else inherited.get(slot) for slot in _EQUIPMENT}
+    if equipment_snapshot:
+        inherited.update(equipment)
     names = resolve_equipment(db, equipment, inherited=inherited)
     now = clock.utcnow()
     session = BrewSession(
@@ -321,6 +327,8 @@ def _create(db: Session, data: SessionCreate) -> SessionRead:
         water_note=values.pop("water_note", data.water_note),
         created_at=now, updated_at=now, **values, **equipment, **names,
     )  # fmt: skip
+    if public_id is not None:
+        session.public_id = public_id
     db.add(session)
     db.flush()
     return session_read(db, session)
@@ -500,29 +508,34 @@ def void_session(db: Session, key: str, session_id: int, data: SessionVoid) -> R
 
 def put_review(db: Session, session_id: int, data: ReviewIn) -> ReviewRead:
     with write_transaction(db):
-        s = get_session(db, session_id)
-        if s.status != "completed":
-            raise ConflictError("review_requires_completed", "Only a completed brew can be reviewed.")
-        other_id = data.compared_to_session_id
-        if other_id is not None:
-            other = db.get(BrewSession, other_id)
-            if other is None or other.status == "draft" or other_id == session_id:
-                raise DomainValidationError(
-                    [ledger.field_error("compared_to_session_id", "invalid_comparison", "Compare with another completed brew.")]
-                )
-        values = data.model_dump()
-        values["observed_notes"] = json.dumps(values["observed_notes"], ensure_ascii=False)
-        review = db.get(BrewReview, session_id)
-        now = clock.utcnow()
-        if review is None:
-            review = BrewReview(session_id=session_id, created_at=now)
-            db.add(review)
-        for name, value in values.items():
-            setattr(review, name, value)
-        review.updated_at = now
-        db.flush()
-        result = review_read(review)
+        result = put_review_in_transaction(db, session_id, data)
     return result
+
+
+def put_review_in_transaction(db: Session, session_id: int, data: ReviewIn) -> ReviewRead:
+    """Create or replace a completed brew's review inside the caller's write transaction."""
+    s = get_session(db, session_id)
+    if s.status != "completed":
+        raise ConflictError("review_requires_completed", "Only a completed brew can be reviewed.")
+    other_id = data.compared_to_session_id
+    if other_id is not None:
+        other = db.get(BrewSession, other_id)
+        if other is None or other.status == "draft" or other_id == session_id:
+            raise DomainValidationError(
+                [ledger.field_error("compared_to_session_id", "invalid_comparison", "Compare with another completed brew.")]
+            )
+    values = data.model_dump()
+    values["observed_notes"] = json.dumps(values["observed_notes"], ensure_ascii=False)
+    review = db.get(BrewReview, session_id)
+    now = clock.utcnow()
+    if review is None:
+        review = BrewReview(session_id=session_id, created_at=now)
+        db.add(review)
+    for name, value in values.items():
+        setattr(review, name, value)
+    review.updated_at = now
+    db.flush()
+    return review_read(review)
 
 
 def delete_review(db: Session, session_id: int) -> None:

@@ -1,0 +1,68 @@
+{
+  "bootstrap": true,
+  "changes": [
+    {
+      "data": {
+        "archived_at": null,
+        "country": null,
+        "default_rest_days": null,
+        "enjoyment_rating": null,
+        "farm": null,
+        "id": "01a25c28-b483-7486-b43d-edc10d6f1007",
+        "is_blend": false,
+        "is_favorite": false,
+        "name": "Desk Coffee",
+        "personal_notes": null,
+        "photos": [],
+        "preferred_recipe": null,
+        "process": null,
+        "producer": null,
+        "region": null,
+        "repurchase": null,
+        "rev": 1,
+        "roast_level": null,
+        "roaster_id": null,
+        "tasting_notes": [],
+        "updated_at": "2026-12-09T18:55:01.250866Z",
+        "variety": null
+      },
+      "deleted": false,
+      "id": "01a25c28-b483-7486-b43d-edc10d6f1007",
+      "rev": 1,
+      "type": "coffee"
+    },
+    {
+      "data": {
+        "archived_at": null,
+        "country": null,
+        "default_rest_days": null,
+        "enjoyment_rating": null,
+        "farm": null,
+        "id": "94d13aea-7175-47e1-b014-b78fe614c95b",
+        "is_blend": false,
+        "is_favorite": false,
+        "name": "Phone Coffee",
+        "personal_notes": null,
+        "photos": [],
+        "preferred_recipe": null,
+        "process": null,
+        "producer": null,
+        "region": null,
+        "repurchase": null,
+        "rev": 2,
+        "roast_level": null,
+        "roaster_id": null,
+        "tasting_notes": [],
+        "updated_at": "2026-12-09T18:55:01.324727Z",
+        "variety": null
+      },
+      "deleted": false,
+      "id": "94d13aea-7175-47e1-b014-b78fe614c95b",
+      "rev": 2,
+      "type": "coffee"
+    }
+  ],
+  "has_more": true,
+  "next_cursor": "eyJiIjoxLCJlIjoiMTA0NDNmMWFlY2RlZGE2M2QxYTlkZTcwNjJlNjBlMDAiLCJyIjoyLCJ2IjoxLCJ3IjoiMDAwMDAwMDAtMDAwMC03MDAwLTgwMDAtMDAwMDAwMDAwMDAxIn0.f605942bcc877c9f",
+  "server_rev": 4
+}

@@ -1,0 +1,20 @@
+{
+  "results": [
+    {
+      "conflict": null,
+      "entity": {
+        "id": "62188fd5-1262-4ebf-8a9e-249bb8206f25",
+        "rev": 9,
+        "type": "brew"
+      },
+      "error": null,
+      "op_id": "a3eadee6-719c-432f-a211-ac333eb3c3bf",
+      "outcome": "applied",
+      "related": [],
+      "replayed": true,
+      "retry_after_s": null,
+      "type": "complete_brew"
+    }
+  ],
+  "server_rev": 11
+}

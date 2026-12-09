@@ -155,6 +155,7 @@ def restore(src: Path, dest: Path, require_mount: bool = True) -> dict:
         shutil.copy2(path, dest / rel)
     (dest / PHOTOS).mkdir(exist_ok=True)
     revoked = _revoke_restored_sessions(dest / DB_NAME)
+    epochs = rotate_sync_epochs(dest / DB_NAME)
     problems = integrity_problems(dest / DB_NAME)
     if problems:
         raise BackupError("restored database integrity: " + ", ".join(problems))
@@ -166,7 +167,23 @@ def restore(src: Path, dest: Path, require_mount: bool = True) -> dict:
     meta.setdefault("schema_revision", revision)
     meta.setdefault("photo_files", len(_photo_files(dest)))
     meta["sessions_revoked"] = revoked
+    meta["sync_epochs_rotated"] = epochs
     return meta
+
+
+def rotate_sync_epochs(db_path: Path) -> int:
+    """A restored database is a point in the past: a device cursor taken after the backup
+    would name revisions that no longer exist, or that are reissued for other changes.
+    A new epoch per workspace makes every cursor expire (410), so each device bootstraps
+    again (docs/sync.md, cursor expiry)."""
+    con = sqlite3.connect(db_path)
+    try:
+        if con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='sync_workspace_state'").fetchone() is None:
+            return 0
+        with con:
+            return con.execute("UPDATE sync_workspace_state SET epoch = lower(hex(randomblob(16)))").rowcount
+    finally:
+        con.close()
 
 
 def _revoke_restored_sessions(db_path: Path) -> int:

@@ -6,7 +6,7 @@ export const CONTEXT_LABELS: Record<JournalContext, string> = {
   brew: 'Brewing Lab', home: 'Home', cafe: 'Café', roastery: 'Roastery', cupping: 'Cupping', event: 'Event', other: 'Other',
 }
 
-export const ORIGIN_LABELS: Record<Origin, string> = { brew: 'Brew review', tasting: 'Tasting', cupping: 'Cupping sample', visit: 'Visit tasting' }
+export const ORIGIN_LABELS: Record<Origin, string> = { brew: 'Brew review', tasting: 'Tasting', cupping: 'Cupping sample', visit: 'Visit tasting', history: 'Brew history' }
 
 export const VISIT_KIND_LABELS: Record<VisitKind, string> = {
   roastery: 'Roastery', cafe: 'Café', festival: 'Festival', cupping_event: 'Cupping event', other: 'Other',
@@ -34,8 +34,11 @@ export function entryName(e: Pick<JournalEntry, 'coffee' | 'coffee_label' | 'ide
   return e.coffee?.name ?? e.coffee_label ?? 'Unidentified coffee'
 }
 
-export function entryHref(e: Pick<JournalEntry, 'source' | 'id'>): string {
-  return e.source === 'brew' ? `/lab/brews/${e.id}` : `/journal/tastings/${e.id}`
+export function entryHref(e: Pick<JournalEntry, 'source' | 'id'> & { detail?: string | null }): string {
+  if (e.source === 'brew') return `/lab/brews/${e.id}`
+  // Phase 7C: brews recorded outside the ledger live with their provenance in the Brewing Lab.
+  if (e.source === 'observation') return e.detail?.includes('Brew Bench') ? '/lab/imported' : '/lab/mobile'
+  return `/journal/tastings/${e.id}`
 }
 
 export function whenText(iso: string, timeKnown: boolean): string {

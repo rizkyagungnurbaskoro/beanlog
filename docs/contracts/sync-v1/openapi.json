@@ -1,0 +1,4958 @@
+{
+  "components": {
+    "schemas": {
+      "AccountRead": {
+        "properties": {
+          "display_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Name"
+          },
+          "email": {
+            "title": "Email",
+            "type": "string"
+          },
+          "public_id": {
+            "title": "Public Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "public_id",
+          "email",
+          "display_name"
+        ],
+        "title": "AccountRead",
+        "type": "object"
+      },
+      "AckIn": {
+        "additionalProperties": false,
+        "properties": {
+          "cursor": {
+            "maxLength": 512,
+            "minLength": 1,
+            "title": "Cursor",
+            "type": "string"
+          },
+          "device_id": {
+            "maxLength": 36,
+            "minLength": 36,
+            "title": "Device Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "device_id",
+          "cursor"
+        ],
+        "title": "AckIn",
+        "type": "object"
+      },
+      "AckOut": {
+        "additionalProperties": false,
+        "properties": {
+          "acknowledged_rev": {
+            "title": "Acknowledged Rev",
+            "type": "integer"
+          },
+          "device_id": {
+            "title": "Device Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "device_id",
+          "acknowledged_rev"
+        ],
+        "title": "AckOut",
+        "type": "object"
+      },
+      "BagChanges": {
+        "additionalProperties": false,
+        "properties": {
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Notes"
+          },
+          "opened_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Opened On"
+          },
+          "purchased_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Purchased On"
+          },
+          "rest_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Rest Days"
+          },
+          "roast_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Roast Date"
+          }
+        },
+        "title": "BagChanges",
+        "type": "object"
+      },
+      "BagData": {
+        "additionalProperties": false,
+        "properties": {
+          "cancelled_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cancelled At"
+          },
+          "coffee_id": {
+            "title": "Coffee Id",
+            "type": "string"
+          },
+          "currency": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Currency"
+          },
+          "finished_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Finished At"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "opened_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Opened On"
+          },
+          "price_minor": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price Minor"
+          },
+          "purchased_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Purchased On"
+          },
+          "purchased_weight_mg": {
+            "title": "Purchased Weight Mg",
+            "type": "integer"
+          },
+          "remaining_mg": {
+            "description": "Ledger balance at this revision; never written by clients.",
+            "title": "Remaining Mg",
+            "type": "integer"
+          },
+          "rest_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rest Days"
+          },
+          "rev": {
+            "title": "Rev",
+            "type": "integer"
+          },
+          "roast_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Roast Date"
+          },
+          "status": {
+            "enum": [
+              "active",
+              "finished",
+              "cancelled"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "rev",
+          "coffee_id",
+          "status",
+          "purchased_weight_mg",
+          "remaining_mg",
+          "purchased_on",
+          "roast_date",
+          "opened_on",
+          "rest_days",
+          "price_minor",
+          "currency",
+          "notes",
+          "finished_at",
+          "cancelled_at",
+          "updated_at"
+        ],
+        "title": "BagData",
+        "type": "object"
+      },
+      "BagNew": {
+        "additionalProperties": false,
+        "properties": {
+          "currency": {
+            "anyOf": [
+              {
+                "maxLength": 3,
+                "minLength": 3,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Currency"
+          },
+          "id": {
+            "maxLength": 36,
+            "minLength": 36,
+            "title": "Id",
+            "type": "string"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "maxLength": 4000,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Notes"
+          },
+          "opened_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Opened On"
+          },
+          "price": {
+            "anyOf": [
+              {
+                "maxLength": 32,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Price"
+          },
+          "purchased_on": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Purchased On"
+          },
+          "purchased_weight_mg": {
+            "maximum": 50000000,
+            "minimum": 1,
+            "title": "Purchased Weight Mg",
+            "type": "integer"
+          },
+          "rest_days": {
+            "anyOf": [
+              {
+                "maximum": 365,
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Rest Days"
+          },
+          "roast_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Roast Date"
+          }
+        },
+        "required": [
+          "id",
+          "purchased_weight_mg"
+        ],
+        "title": "BagNew",
+        "type": "object"
+      },
+      "BagOption": {
+        "additionalProperties": false,
+        "properties": {
+          "can_cover": {
+            "title": "Can Cover",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "purchased_on": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Purchased On"
+          },
+          "purchased_weight_mg": {
+            "title": "Purchased Weight Mg",
+            "type": "integer"
+          },
+          "remaining_mg": {
+            "title": "Remaining Mg",
+            "type": "integer"
+          },
+          "roast_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Roast Date"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "remaining_mg",
+          "purchased_weight_mg",
+          "roast_date",
+          "purchased_on",
+          "can_cover"
+        ],
+        "title": "BagOption",
+        "type": "object"
+      },
+      "BrewData": {
+        "additionalProperties": false,
+        "description": "A brew session. ``completed`` brews own exactly one inventory deduction.",
+        "properties": {
+          "bag_id": {
+            "title": "Bag Id",
+            "type": "string"
+          },
+          "brew_time_s": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brew Time S"
+          },
+          "brewed_at": {
+            "format": "date-time",
+            "title": "Brewed At",
+            "type": "string"
+          },
+          "brewer_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brewer Id"
+          },
+          "brewer_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brewer Name"
+          },
+          "coffee_id": {
+            "title": "Coffee Id",
+            "type": "string"
+          },
+          "completed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Completed At"
+          },
+          "dose_mg": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dose Mg"
+          },
+          "grind_setting": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Grind Setting"
+          },
+          "grinder_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Grinder Id"
+          },
+          "grinder_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Grinder Name"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "method": {
+            "title": "Method",
+            "type": "string"
+          },
+          "observations": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Observations"
+          },
+          "recipe_version_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recipe Version Id"
+          },
+          "rev": {
+            "title": "Rev",
+            "type": "integer"
+          },
+          "review": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/QuickReview"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "enum": [
+              "draft",
+              "completed",
+              "voided"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "template_run": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TemplateRunData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "void_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Void Reason"
+          },
+          "voided_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Voided At"
+          },
+          "water_mg": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Water Mg"
+          },
+          "water_temp_c": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Water Temp C"
+          }
+        },
+        "required": [
+          "id",
+          "rev",
+          "status",
+          "coffee_id",
+          "bag_id",
+          "recipe_version_id",
+          "method",
+          "dose_mg",
+          "water_mg",
+          "water_temp_c",
+          "grind_setting",
+          "brew_time_s",
+          "brewer_id",
+          "brewer_name",
+          "grinder_id",
+          "grinder_name",
+          "observations",
+          "brewed_at",
+          "completed_at",
+          "voided_at",
+          "void_reason",
+          "review",
+          "template_run",
+          "updated_at"
+        ],
+        "title": "BrewData",
+        "type": "object"
+      },
+      "BrewIn": {
+        "additionalProperties": false,
+        "description": "``complete_brew`` payload: what was actually brewed, observed on the device.",
+        "properties": {
+          "bag_id": {
+            "anyOf": [
+              {
+                "maxLength": 36,
+                "minLength": 36,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Bag Id"
+          },
+          "brew_id": {
+            "maxLength": 36,
+            "minLength": 36,
+            "title": "Brew Id",
+            "type": "string"
+          },
+          "brew_time_s": {
+            "anyOf": [
+              {
+                "maximum": 172800,
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Brew Time S"
+          },
+          "brewed_at": {
+            "description": "Observed time on the device (informational; never orders conflicts).",
+            "format": "date-time",
+            "title": "Brewed At",
+            "type": "string"
+          },
+          "brewer_id": {
+            "anyOf": [
+              {
+                "maxLength": 36,
+                "minLength": 36,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Brewer Id"
+          },
+          "coffee_id": {
+            "maxLength": 36,
+            "minLength": 36,
+            "title": "Coffee Id",
+            "type": "string"
+          },
+          "dose_mg": {
+            "maximum": 2000000,
+            "minimum": 1,
+            "title": "Dose Mg",
+            "type": "integer"
+          },
+          "grind_clicks": {
+            "anyOf": [
+              {
+                "maximum": 1000,
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Grind Clicks"
+          },
+          "grind_setting": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Grind Setting"
+          },
+          "grinder_id": {
+            "anyOf": [
+              {
+                "maxLength": 36,
+                "minLength": 36,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Grinder Id"
+          },
+          "method": {
+            "anyOf": [
+              {
+                "enum": [
+                  "pour_over",
+                  "immersion",
+                  "aeropress",
+                  "espresso",
+                  "cold_brew",
+                  "other"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Method"
+          },
+          "observations": {
+            "anyOf": [
+              {
+                "maxLength": 5000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Observations"
+          },
+          "recipe_version_id": {
+            "anyOf": [
+              {
+                "maxLength": 36,
+                "minLength": 36,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Recipe Version Id"
+          },
+          "review": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/QuickReviewIn"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "template": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TemplateRun"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "water_mg": {
+            "anyOf": [
+              {
+                "maximum": 50000000,
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Water Mg"
+          },
+          "water_temp_c": {
+            "anyOf": [
+              {
+                "maximum": 100,
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Water Temp C"
+          }
+        },
+        "required": [
+          "brew_id",
+          "coffee_id",
+          "brewed_at",
+          "dose_mg"
+        ],
+        "title": "BrewIn",
+        "type": "object"
+      },
+      "BrewObservationData": {
+        "additionalProperties": false,
+        "description": "A recorded brew that is not (or not yet) an inventory transaction.",
+        "properties": {
+          "bag_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Bag Id"
+          },
+          "brew_time_s": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brew Time S"
+          },
+          "brewed_at": {
+            "format": "date-time",
+            "title": "Brewed At",
+            "type": "string"
+          },
+          "coffee_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Coffee Id"
+          },
+          "coffee_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Coffee Name"
+          },
+          "dose_mg": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Dose Mg"
+          },
+          "enjoyment": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "BeanLog enjoyment 1-10 (mobile quick review).",
+            "title": "Enjoyment"
+          },
+          "grind_clicks": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Grind Clicks"
+          },
+          "grind_setting": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Grind Setting"
+          },
+          "grinder_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Grinder Id"
+          },
+          "grinder_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Grinder Name"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "method": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Method"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "origin": {
+            "enum": [
+              "import",
+              "mobile"
+            ],
+            "title": "Origin",
+            "type": "string"
+          },
+          "rating_5": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Original Brew Bench rating 1-5 (imports only); null = unrated.",
+            "title": "Rating 5"
+          },
+          "ratio_milli": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ratio Milli"
+          },
+          "recipe_version_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recipe Version Id"
+          },
+          "resolution_reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolution Reason"
+          },
+          "resolved_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolved At"
+          },
+          "resolved_brew_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolved Brew Id"
+          },
+          "rev": {
+            "title": "Rev",
+            "type": "integer"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SourceRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "stock_conflict": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Stock Conflict"
+          },
+          "stock_status": {
+            "enum": [
+              "historical",
+              "not_tracked",
+              "pending",
+              "resolved_deducted",
+              "resolved_no_deduction"
+            ],
+            "title": "Stock Status",
+            "type": "string"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tags",
+            "type": "array"
+          },
+          "template_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Template Id"
+          },
+          "template_known": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Template Known"
+          },
+          "template_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Template Name"
+          },
+          "template_run": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TemplateRunData"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "water_mg": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Water Mg"
+          },
+          "water_temp_c": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Water Temp C"
+          }
+        },
+        "required": [
+          "id",
+          "rev",
+          "origin",
+          "stock_status",
+          "coffee_id",
+          "coffee_name",
+          "bag_id",
+          "recipe_version_id",
+          "template_id",
+          "template_name",
+          "template_known",
+          "method",
+          "dose_mg",
+          "water_mg",
+          "ratio_milli",
+          "water_temp_c",
+          "brew_time_s",
+          "grind_clicks",
+          "grind_setting",
+          "grinder_id",
+          "grinder_name",
+          "brewed_at",
+          "rating_5",
+          "enjoyment",
+          "tags",
+          "note",
+          "stock_conflict",
+          "resolved_brew_id",
+          "resolution_reason",
+          "resolved_at",
+          "source",
+          "template_run",
+          "updated_at"
+        ],
+        "title": "BrewObservationData",
+        "type": "object"
+      },
+      "CalculatedParameters": {
+        "additionalProperties": false,
+        "properties": {
+          "finish_s": {
+            "anyOf": [
+              {
+                "maximum": 172800,
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Finish S"
+          },
+          "grind_clicks": {
+            "anyOf": [
+              {
+                "maximum": 1000,
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Grind Clicks"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/CalculatedStep"
+            },
+            "maxItems": 40,
+            "title": "Steps",
+            "type": "array"
+          },
+          "water_mg": {
+            "anyOf": [
+              {
+                "maximum": 50000000,
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Water Mg"
+          },
+          "water_temp_c": {
+            "anyOf": [
+              {
+                "maximum": 100,
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Water Temp C"
+          }
+        },
+        "title": "CalculatedParameters",
+        "type": "object"
+      },
+      "CalculatedStep": {
+        "additionalProperties": false,
+        "properties": {
+          "kind": {
+            "enum": [
+              "pour",
+              "wait",
+              "action"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "t_s": {
+            "maximum": 172800,
+            "minimum": 0,
+            "title": "T S",
+            "type": "integer"
+          },
+          "to_mg": {
+            "anyOf": [
+              {
+                "maximum": 50000000,
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "To Mg"
+          }
+        },
+        "required": [
+          "kind",
+          "t_s"
+        ],
+        "title": "CalculatedStep",
+        "type": "object"
+      },
+      "Change": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RoasterData"
+              },
+              {
+                "$ref": "#/components/schemas/CoffeeData"
+              },
+              {
+                "$ref": "#/components/schemas/BagData"
+              },
+              {
+                "$ref": "#/components/schemas/EquipmentData"
+              },
+              {
+                "$ref": "#/components/schemas/RecipeData"
+              },
+              {
+                "$ref": "#/components/schemas/RecipeVersionData"
+              },
+              {
+                "$ref": "#/components/schemas/BrewData"
+              },
+              {
+                "$ref": "#/components/schemas/BrewObservationData"
+              },
+              {
+                "$ref": "#/components/schemas/RecipeFavoriteData"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Data"
+          },
+          "deleted": {
+            "description": "Tombstone: the entity no longer exists; data is null.",
+            "title": "Deleted",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "rev": {
+            "title": "Rev",
+            "type": "integer"
+          },
+          "type": {
+            "enum": [
+              "roaster",
+              "coffee",
+              "bag",
+              "equipment",
+              "recipe",
+              "recipe_version",
+              "brew",
+              "brew_observation",
+              "recipe_favorite"
+            ],
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "rev",
+          "type",
+          "id",
+          "deleted",
+          "data"
+        ],
+        "title": "Change",
+        "type": "object"
+      },
+      "ChangePage": {
+        "additionalProperties": false,
+        "properties": {
+          "bootstrap": {
+            "description": "True while the client is still downloading its initial snapshot.",
+            "title": "Bootstrap",
+            "type": "boolean"
+          },
+          "changes": {
+            "items": {
+              "$ref": "#/components/schemas/Change"
+            },
+            "title": "Changes",
+            "type": "array"
+          },
+          "has_more": {
+            "title": "Has More",
+            "type": "boolean"
+          },
+          "next_cursor": {
+            "description": "Opaque. Persist it only after applying every change of this page.",
+            "title": "Next Cursor",
+            "type": "string"
+          },
+          "server_rev": {
+            "title": "Server Rev",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "changes",
+          "next_cursor",
+          "has_more",
+          "bootstrap",
+          "server_rev"
+        ],
+        "title": "ChangePage",
+        "type": "object"
+      },
+      "CoffeeChanges": {
+        "additionalProperties": false,
+        "properties": {
+          "archived": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Archived"
+          },
+          "country": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Country"
+          },
+          "enjoyment_rating": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Enjoyment Rating"
+          },
+          "is_favorite": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Is Favorite"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Name"
+          },
+          "personal_notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Personal Notes"
+          },
+          "process": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Process"
+          },
+          "region": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Region"
+          },
+          "repurchase": {
+            "anyOf": [
+              {
+                "enum": [
+                  "yes",
+                  "maybe",
+                  "no"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Repurchase"
+          },
+          "roast_level": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Roast Level"
+          },
+          "tasting_notes": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Tasting Notes"
+          },
+          "variety": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Variety"
+          }
+        },
+        "title": "CoffeeChanges",
+        "type": "object"
+      },
+      "CoffeeData": {
+        "additionalProperties": false,
+        "properties": {
+          "archived_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archived At"
+          },
+          "country": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Country"
+          },
+          "default_rest_days": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default Rest Days"
+          },
+          "enjoyment_rating": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Enjoyment Rating"
+          },
+          "farm": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Farm"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "is_blend": {
+            "title": "Is Blend",
+            "type": "boolean"
+          },
+          "is_favorite": {
+            "title": "Is Favorite",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "personal_notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Personal Notes"
+          },
+          "photos": {
+            "items": {
+              "$ref": "#/components/schemas/PhotoRef"
+            },
+            "title": "Photos",
+            "type": "array"
+          },
+          "preferred_recipe": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PreferredRecipeRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "process": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Process"
+          },
+          "producer": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Producer"
+          },
+          "region": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Region"
+          },
+          "repurchase": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Repurchase"
+          },
+          "rev": {
+            "title": "Rev",
+            "type": "integer"
+          },
+          "roast_level": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Roast Level"
+          },
+          "roaster_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Roaster Id"
+          },
+          "tasting_notes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tasting Notes",
+            "type": "array"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "variety": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Variety"
+          }
+        },
+        "required": [
+          "id",
+          "rev",
+          "roaster_id",
+          "name",
+          "country",
+          "region",
+          "farm",
+          "producer",
+          "variety",
+          "process",
+          "roast_level",
+          "is_blend",
+          "personal_notes",
+          "enjoyment_rating",
+          "repurchase",
+          "is_favorite",
+          "default_rest_days",
+          "tasting_notes",
+          "preferred_recipe",
+          "photos",
+          "archived_at",
+          "updated_at"
+        ],
+        "title": "CoffeeData",
+        "type": "object"
+      },
+      "EntityRef": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "rev": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rev"
+          },
+          "type": {
+            "enum": [
+              "roaster",
+              "coffee",
+              "bag",
+              "equipment",
+              "recipe",
+              "recipe_version",
+              "brew",
+              "brew_observation",
+              "recipe_favorite"
+            ],
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "id"
+        ],
+        "title": "EntityRef",
+        "type": "object"
+      },
+      "EquipmentData": {
+        "additionalProperties": false,
+        "properties": {
+          "archived_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archived At"
+          },
+          "brand": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brand"
+          },
+          "category": {
+            "title": "Category",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "rev": {
+            "title": "Rev",
+            "type": "integer"
+          },
+          "setting_convention": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Setting Convention"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "rev",
+          "category",
+          "name",
+          "brand",
+          "model",
+          "setting_convention",
+          "notes",
+          "archived_at",
+          "updated_at"
+        ],
+        "title": "EquipmentData",
+        "type": "object"
+      },
+      "HTTPValidationError": {
+        "properties": {
+          "detail": {
+            "items": {
+              "$ref": "#/components/schemas/ValidationError"
+            },
+            "title": "Detail",
+            "type": "array"
+          }
+        },
+        "title": "HTTPValidationError",
+        "type": "object"
+      },
+      "ImportOptions": {
+        "additionalProperties": false,
+        "properties": {
+          "coffee_matches": {
+            "additionalProperties": {
+              "maxLength": 36,
+              "minLength": 36,
+              "type": "string"
+            },
+            "description": "bean id -> existing coffee id (explicit match)",
+            "maxProperties": 2000,
+            "propertyNames": {
+              "maxLength": 36,
+              "minLength": 36
+            },
+            "title": "Coffee Matches",
+            "type": "object"
+          },
+          "grinder_id": {
+            "anyOf": [
+              {
+                "maxLength": 36,
+                "minLength": 36,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "grinder the clicks refer to; omitted = unknown",
+            "title": "Grinder Id"
+          },
+          "roaster_matches": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "roaster text -> existing roaster id or \"new\"",
+            "maxProperties": 2000,
+            "title": "Roaster Matches",
+            "type": "object"
+          },
+          "skip_invalid": {
+            "default": false,
+            "description": "import valid records and skip (report) invalid ones",
+            "title": "Skip Invalid",
+            "type": "boolean"
+          }
+        },
+        "title": "ImportOptions",
+        "type": "object"
+      },
+      "ImportRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "export": {
+            "additionalProperties": true,
+            "title": "Export",
+            "type": "object"
+          },
+          "options": {
+            "$ref": "#/components/schemas/ImportOptions"
+          }
+        },
+        "required": [
+          "export"
+        ],
+        "title": "ImportRequest",
+        "type": "object"
+      },
+      "LoginRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "client": {
+            "default": "web",
+            "enum": [
+              "web",
+              "mobile"
+            ],
+            "title": "Client",
+            "type": "string"
+          },
+          "device_label": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Device Label"
+          },
+          "email": {
+            "maxLength": 320,
+            "minLength": 1,
+            "title": "Email",
+            "type": "string"
+          },
+          "password": {
+            "maxLength": 1024,
+            "minLength": 1,
+            "title": "Password",
+            "type": "string"
+          }
+        },
+        "required": [
+          "email",
+          "password"
+        ],
+        "title": "LoginRequest",
+        "type": "object"
+      },
+      "ObservationList": {
+        "additionalProperties": false,
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/BrewObservationData"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total"
+        ],
+        "title": "ObservationList",
+        "type": "object"
+      },
+      "OperationBatch": {
+        "additionalProperties": false,
+        "properties": {
+          "device_id": {
+            "maxLength": 36,
+            "minLength": 36,
+            "title": "Device Id",
+            "type": "string"
+          },
+          "device_label": {
+            "anyOf": [
+              {
+                "maxLength": 80,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Device Label"
+          },
+          "operations": {
+            "items": {
+              "$ref": "#/components/schemas/OperationIn"
+            },
+            "maxItems": 50,
+            "minItems": 1,
+            "title": "Operations",
+            "type": "array"
+          }
+        },
+        "required": [
+          "device_id",
+          "operations"
+        ],
+        "title": "OperationBatch",
+        "type": "object"
+      },
+      "OperationBatchResult": {
+        "additionalProperties": false,
+        "properties": {
+          "results": {
+            "items": {
+              "$ref": "#/components/schemas/OperationResult"
+            },
+            "title": "Results",
+            "type": "array"
+          },
+          "server_rev": {
+            "title": "Server Rev",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "results",
+          "server_rev"
+        ],
+        "title": "OperationBatchResult",
+        "type": "object"
+      },
+      "OperationError": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "fields": {
+            "anyOf": [
+              {
+                "items": {
+                  "additionalProperties": true,
+                  "type": "object"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fields"
+          }
+        },
+        "required": [
+          "code",
+          "detail"
+        ],
+        "title": "OperationError",
+        "type": "object"
+      },
+      "OperationIn": {
+        "additionalProperties": false,
+        "properties": {
+          "op_id": {
+            "description": "Client-generated UUID, stable across retries.",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Op Id",
+            "type": "string"
+          },
+          "payload": {
+            "additionalProperties": true,
+            "title": "Payload",
+            "type": "object"
+          },
+          "type": {
+            "maxLength": 40,
+            "minLength": 1,
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "op_id",
+          "type",
+          "payload"
+        ],
+        "title": "OperationIn",
+        "type": "object"
+      },
+      "OperationResult": {
+        "additionalProperties": false,
+        "properties": {
+          "conflict": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Conflict"
+          },
+          "entity": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EntityRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OperationError"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "op_id": {
+            "title": "Op Id",
+            "type": "string"
+          },
+          "outcome": {
+            "enum": [
+              "applied",
+              "recorded_with_conflict",
+              "conflict",
+              "rejected",
+              "retry"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          },
+          "related": {
+            "items": {
+              "$ref": "#/components/schemas/EntityRef"
+            },
+            "title": "Related",
+            "type": "array"
+          },
+          "replayed": {
+            "default": false,
+            "title": "Replayed",
+            "type": "boolean"
+          },
+          "retry_after_s": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Retry After S"
+          },
+          "type": {
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "op_id",
+          "type",
+          "outcome"
+        ],
+        "title": "OperationResult",
+        "type": "object"
+      },
+      "PhotoRef": {
+        "additionalProperties": false,
+        "properties": {
+          "content_type": {
+            "title": "Content Type",
+            "type": "string"
+          },
+          "file_url": {
+            "description": "Authenticated, workspace-checked download path.",
+            "title": "File Url",
+            "type": "string"
+          },
+          "height": {
+            "title": "Height",
+            "type": "integer"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "is_primary": {
+            "title": "Is Primary",
+            "type": "boolean"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "position": {
+            "title": "Position",
+            "type": "integer"
+          },
+          "sha256": {
+            "title": "Sha256",
+            "type": "string"
+          },
+          "width": {
+            "title": "Width",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "is_primary",
+          "position",
+          "content_type",
+          "width",
+          "height",
+          "sha256",
+          "file_url"
+        ],
+        "title": "PhotoRef",
+        "type": "object"
+      },
+      "PreferredRecipeRef": {
+        "additionalProperties": false,
+        "properties": {
+          "recipe_id": {
+            "title": "Recipe Id",
+            "type": "string"
+          },
+          "recipe_version_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recipe Version Id"
+          }
+        },
+        "required": [
+          "recipe_id",
+          "recipe_version_id"
+        ],
+        "title": "PreferredRecipeRef",
+        "type": "object"
+      },
+      "PreferredValue": {
+        "additionalProperties": false,
+        "properties": {
+          "recipe_id": {
+            "anyOf": [
+              {
+                "maxLength": 36,
+                "minLength": 36,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "null: no preference",
+            "title": "Recipe Id"
+          },
+          "recipe_version_id": {
+            "anyOf": [
+              {
+                "maxLength": 36,
+                "minLength": 36,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Recipe Version Id"
+          }
+        },
+        "title": "PreferredValue",
+        "type": "object"
+      },
+      "QuickReview": {
+        "additionalProperties": false,
+        "properties": {
+          "enjoyment": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Enjoyment"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "observed_notes": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Observed Notes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "enjoyment",
+          "observed_notes",
+          "notes"
+        ],
+        "title": "QuickReview",
+        "type": "object"
+      },
+      "QuickReviewIn": {
+        "additionalProperties": false,
+        "properties": {
+          "enjoyment": {
+            "anyOf": [
+              {
+                "maximum": 10,
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Enjoyment"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "maxLength": 5000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Notes"
+          },
+          "observed_notes": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Observed Notes",
+            "type": "array"
+          }
+        },
+        "title": "QuickReviewIn",
+        "type": "object"
+      },
+      "RecipeData": {
+        "additionalProperties": false,
+        "properties": {
+          "archived_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archived At"
+          },
+          "coffee_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Coffee Id"
+          },
+          "current_version_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Current Version Id"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "method": {
+            "title": "Method",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "origin": {
+            "title": "Origin",
+            "type": "string"
+          },
+          "parent_recipe_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Recipe Id"
+          },
+          "rev": {
+            "title": "Rev",
+            "type": "integer"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "rev",
+          "name",
+          "method",
+          "coffee_id",
+          "origin",
+          "parent_recipe_id",
+          "description",
+          "current_version_id",
+          "archived_at",
+          "updated_at"
+        ],
+        "title": "RecipeData",
+        "type": "object"
+      },
+      "RecipeFavoriteData": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "recipe_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recipe Id"
+          },
+          "rev": {
+            "title": "Rev",
+            "type": "integer"
+          },
+          "template_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Template Id"
+          }
+        },
+        "required": [
+          "id",
+          "rev",
+          "template_id",
+          "recipe_id"
+        ],
+        "title": "RecipeFavoriteData",
+        "type": "object"
+      },
+      "RecipeVersionData": {
+        "additionalProperties": false,
+        "description": "Immutable: a version never changes after creation (new edits are new versions).",
+        "properties": {
+          "brewer_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brewer Id"
+          },
+          "brewer_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brewer Name"
+          },
+          "change_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Change Note"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "dose_mg": {
+            "title": "Dose Mg",
+            "type": "integer"
+          },
+          "filter_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Filter Id"
+          },
+          "filter_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Filter Name"
+          },
+          "grind_setting": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Grind Setting"
+          },
+          "grinder_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Grinder Id"
+          },
+          "grinder_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Grinder Name"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "recipe_id": {
+            "title": "Recipe Id",
+            "type": "string"
+          },
+          "rev": {
+            "title": "Rev",
+            "type": "integer"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/StepData"
+            },
+            "title": "Steps",
+            "type": "array"
+          },
+          "target_time_s": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Target Time S"
+          },
+          "version_number": {
+            "title": "Version Number",
+            "type": "integer"
+          },
+          "water_mg": {
+            "title": "Water Mg",
+            "type": "integer"
+          },
+          "water_note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Water Note"
+          },
+          "water_temp_c": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Water Temp C"
+          }
+        },
+        "required": [
+          "id",
+          "rev",
+          "recipe_id",
+          "version_number",
+          "dose_mg",
+          "water_mg",
+          "water_temp_c",
+          "grind_setting",
+          "target_time_s",
+          "brewer_id",
+          "brewer_name",
+          "grinder_id",
+          "grinder_name",
+          "filter_id",
+          "filter_name",
+          "water_note",
+          "notes",
+          "change_note",
+          "steps",
+          "created_at"
+        ],
+        "title": "RecipeVersionData",
+        "type": "object"
+      },
+      "RefreshRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "refresh_token": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Refresh Token"
+          }
+        },
+        "title": "RefreshRequest",
+        "type": "object"
+      },
+      "RegisterBag": {
+        "additionalProperties": false,
+        "properties": {
+          "bag": {
+            "$ref": "#/components/schemas/BagNew"
+          },
+          "coffee_id": {
+            "maxLength": 36,
+            "minLength": 36,
+            "title": "Coffee Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "coffee_id",
+          "bag"
+        ],
+        "title": "RegisterBag",
+        "type": "object"
+      },
+      "RegisterCoffee": {
+        "additionalProperties": false,
+        "properties": {
+          "bag": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BagNew"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "coffee_id": {
+            "maxLength": 36,
+            "minLength": 36,
+            "title": "Coffee Id",
+            "type": "string"
+          },
+          "country": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Country"
+          },
+          "is_favorite": {
+            "default": false,
+            "title": "Is Favorite",
+            "type": "boolean"
+          },
+          "name": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "personal_notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Personal Notes"
+          },
+          "process": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Process"
+          },
+          "region": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Region"
+          },
+          "roast_level": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Roast Level"
+          },
+          "roaster": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RoasterChoice"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "tasting_notes": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 20,
+            "title": "Tasting Notes",
+            "type": "array"
+          },
+          "variety": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Variety"
+          }
+        },
+        "required": [
+          "coffee_id",
+          "name"
+        ],
+        "title": "RegisterCoffee",
+        "type": "object"
+      },
+      "ResolveIn": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "deduct",
+              "record_without_deduction"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "bag_id": {
+            "anyOf": [
+              {
+                "maxLength": 36,
+                "minLength": 36,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "deduct: the bag the user chose (same coffee).",
+            "title": "Bag Id"
+          },
+          "dose_mg": {
+            "anyOf": [
+              {
+                "maximum": 2000000.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "deduct: defaults to the observed dose.",
+            "title": "Dose Mg"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          }
+        },
+        "required": [
+          "action"
+        ],
+        "title": "ResolveIn",
+        "type": "object"
+      },
+      "ResolveOut": {
+        "properties": {
+          "brew_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Brew Id"
+          },
+          "observation": {
+            "$ref": "#/components/schemas/BrewObservationData"
+          }
+        },
+        "required": [
+          "observation",
+          "brew_id"
+        ],
+        "title": "ResolveOut",
+        "type": "object"
+      },
+      "ResolveStock": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "enum": [
+              "deduct",
+              "record_without_deduction"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "bag_id": {
+            "anyOf": [
+              {
+                "maxLength": 36,
+                "minLength": 36,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "deduct: the bag the user chose (same coffee).",
+            "title": "Bag Id"
+          },
+          "dose_mg": {
+            "anyOf": [
+              {
+                "maximum": 2000000,
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "deduct: defaults to the observed dose.",
+            "title": "Dose Mg"
+          },
+          "observation_id": {
+            "maxLength": 36,
+            "minLength": 36,
+            "title": "Observation Id",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Reason"
+          }
+        },
+        "required": [
+          "action",
+          "observation_id"
+        ],
+        "title": "ResolveStock",
+        "type": "object"
+      },
+      "ReviewBrew": {
+        "additionalProperties": false,
+        "properties": {
+          "brew_id": {
+            "maxLength": 36,
+            "minLength": 36,
+            "title": "Brew Id",
+            "type": "string"
+          },
+          "review": {
+            "$ref": "#/components/schemas/QuickReviewIn"
+          }
+        },
+        "required": [
+          "brew_id",
+          "review"
+        ],
+        "title": "ReviewBrew",
+        "type": "object"
+      },
+      "RoasterChoice": {
+        "additionalProperties": false,
+        "description": "Exactly one: an existing roaster (``id``) or an explicit new one (``create``).",
+        "properties": {
+          "create": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RoasterNew"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "id": {
+            "anyOf": [
+              {
+                "maxLength": 36,
+                "minLength": 36,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Id"
+          }
+        },
+        "title": "RoasterChoice",
+        "type": "object"
+      },
+      "RoasterData": {
+        "additionalProperties": false,
+        "properties": {
+          "archived_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archived At"
+          },
+          "city": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "City"
+          },
+          "country": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Country"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "is_favorite": {
+            "title": "Is Favorite",
+            "type": "boolean"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "rev": {
+            "title": "Rev",
+            "type": "integer"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          },
+          "website": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Website"
+          }
+        },
+        "required": [
+          "id",
+          "rev",
+          "name",
+          "country",
+          "city",
+          "website",
+          "notes",
+          "is_favorite",
+          "archived_at",
+          "updated_at"
+        ],
+        "title": "RoasterData",
+        "type": "object"
+      },
+      "RoasterNew": {
+        "additionalProperties": false,
+        "properties": {
+          "city": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "City"
+          },
+          "country": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Country"
+          },
+          "id": {
+            "maxLength": 36,
+            "minLength": 36,
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "RoasterNew",
+        "type": "object"
+      },
+      "SetFavorite": {
+        "additionalProperties": false,
+        "properties": {
+          "favorite": {
+            "title": "Favorite",
+            "type": "boolean"
+          },
+          "recipe_id": {
+            "anyOf": [
+              {
+                "maxLength": 36,
+                "minLength": 36,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Recipe Id"
+          },
+          "template_id": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Template Id"
+          }
+        },
+        "required": [
+          "favorite"
+        ],
+        "title": "SetFavorite",
+        "type": "object"
+      },
+      "SetPreferred": {
+        "additionalProperties": false,
+        "properties": {
+          "base": {
+            "$ref": "#/components/schemas/PreferredValue",
+            "description": "The preference the client last had."
+          },
+          "coffee_id": {
+            "maxLength": 36,
+            "minLength": 36,
+            "title": "Coffee Id",
+            "type": "string"
+          },
+          "recipe_id": {
+            "anyOf": [
+              {
+                "maxLength": 36,
+                "minLength": 36,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "null clears the preference",
+            "title": "Recipe Id"
+          },
+          "recipe_version_id": {
+            "anyOf": [
+              {
+                "maxLength": 36,
+                "minLength": 36,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Recipe Version Id"
+          }
+        },
+        "required": [
+          "coffee_id",
+          "base"
+        ],
+        "title": "SetPreferred",
+        "type": "object"
+      },
+      "SourceRef": {
+        "additionalProperties": false,
+        "properties": {
+          "batch_id": {
+            "title": "Batch Id",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "source_id": {
+            "title": "Source Id",
+            "type": "string"
+          },
+          "system": {
+            "title": "System",
+            "type": "string"
+          }
+        },
+        "required": [
+          "system",
+          "kind",
+          "source_id",
+          "batch_id"
+        ],
+        "title": "SourceRef",
+        "type": "object"
+      },
+      "StepData": {
+        "additionalProperties": false,
+        "properties": {
+          "instruction": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Instruction"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "position": {
+            "title": "Position",
+            "type": "integer"
+          },
+          "start_s": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start S"
+          },
+          "water_target_mg": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Water Target Mg"
+          }
+        },
+        "required": [
+          "position",
+          "kind",
+          "start_s",
+          "water_target_mg",
+          "instruction"
+        ],
+        "title": "StepData",
+        "type": "object"
+      },
+      "SyncMeta": {
+        "additionalProperties": false,
+        "properties": {
+          "contract_version": {
+            "title": "Contract Version",
+            "type": "integer"
+          },
+          "max_operations_per_batch": {
+            "title": "Max Operations Per Batch",
+            "type": "integer"
+          },
+          "max_page_size": {
+            "title": "Max Page Size",
+            "type": "integer"
+          },
+          "max_request_bytes": {
+            "title": "Max Request Bytes",
+            "type": "integer"
+          },
+          "recipe_engine": {
+            "title": "Recipe Engine",
+            "type": "string"
+          },
+          "recipe_engine_version": {
+            "title": "Recipe Engine Version",
+            "type": "integer"
+          },
+          "server_rev": {
+            "title": "Server Rev",
+            "type": "integer"
+          },
+          "server_time": {
+            "format": "date-time",
+            "title": "Server Time",
+            "type": "string"
+          },
+          "templates": {
+            "items": {
+              "$ref": "#/components/schemas/TemplateSummary"
+            },
+            "title": "Templates",
+            "type": "array"
+          },
+          "tombstone_retention_days": {
+            "title": "Tombstone Retention Days",
+            "type": "integer"
+          },
+          "workspace_id": {
+            "title": "Workspace Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "contract_version",
+          "workspace_id",
+          "server_rev",
+          "server_time",
+          "max_page_size",
+          "max_operations_per_batch",
+          "max_request_bytes",
+          "tombstone_retention_days",
+          "recipe_engine",
+          "recipe_engine_version",
+          "templates"
+        ],
+        "title": "SyncMeta",
+        "type": "object"
+      },
+      "TemplateInputs": {
+        "additionalProperties": false,
+        "properties": {
+          "dose_mg": {
+            "maximum": 2000000,
+            "minimum": 1,
+            "title": "Dose Mg",
+            "type": "integer"
+          },
+          "ratio_milli": {
+            "anyOf": [
+              {
+                "maximum": 100000,
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Ratio Milli"
+          },
+          "roast": {
+            "enum": [
+              "light",
+              "medium"
+            ],
+            "title": "Roast",
+            "type": "string"
+          },
+          "strength": {
+            "anyOf": [
+              {
+                "maxLength": 20,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Strength"
+          }
+        },
+        "required": [
+          "dose_mg",
+          "roast"
+        ],
+        "title": "TemplateInputs",
+        "type": "object"
+      },
+      "TemplateRun": {
+        "additionalProperties": false,
+        "description": "What a mobile client reports for a brew made from an adaptive template.",
+        "properties": {
+          "calculated": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CalculatedParameters"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "engine_version": {
+            "maximum": 1000000,
+            "minimum": 1,
+            "title": "Engine Version",
+            "type": "integer"
+          },
+          "inputs": {
+            "$ref": "#/components/schemas/TemplateInputs"
+          },
+          "template_id": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Template Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "template_id",
+          "engine_version",
+          "inputs"
+        ],
+        "title": "TemplateRun",
+        "type": "object"
+      },
+      "TemplateRunData": {
+        "additionalProperties": false,
+        "properties": {
+          "calculated": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Calculated"
+          },
+          "engine_version": {
+            "title": "Engine Version",
+            "type": "integer"
+          },
+          "inputs": {
+            "additionalProperties": true,
+            "title": "Inputs",
+            "type": "object"
+          },
+          "template_id": {
+            "title": "Template Id",
+            "type": "string"
+          },
+          "template_known": {
+            "title": "Template Known",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "template_id",
+          "template_known",
+          "engine_version",
+          "inputs",
+          "calculated"
+        ],
+        "title": "TemplateRunData",
+        "type": "object"
+      },
+      "TemplateSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "base_ratio_milli": {
+            "title": "Base Ratio Milli",
+            "type": "integer"
+          },
+          "dripper": {
+            "title": "Dripper",
+            "type": "string"
+          },
+          "experimental": {
+            "title": "Experimental",
+            "type": "boolean"
+          },
+          "group": {
+            "title": "Group",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "method": {
+            "title": "Method",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "template_id": {
+            "title": "Template Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "template_id",
+          "name",
+          "group",
+          "kind",
+          "dripper",
+          "experimental",
+          "method",
+          "base_ratio_milli"
+        ],
+        "title": "TemplateSummary",
+        "type": "object"
+      },
+      "TokenResult": {
+        "description": "``access_token``/``refresh_token`` are present only for ``client: \"mobile\"``.",
+        "properties": {
+          "access_expires_at": {
+            "format": "date-time",
+            "title": "Access Expires At",
+            "type": "string"
+          },
+          "access_token": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Access Token"
+          },
+          "account": {
+            "$ref": "#/components/schemas/AccountRead"
+          },
+          "refresh_expires_at": {
+            "format": "date-time",
+            "title": "Refresh Expires At",
+            "type": "string"
+          },
+          "refresh_token": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Refresh Token"
+          },
+          "session": {
+            "$ref": "#/components/schemas/app__identity__router__SessionRead"
+          },
+          "token_type": {
+            "anyOf": [
+              {
+                "const": "Bearer",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Token Type"
+          },
+          "workspace": {
+            "$ref": "#/components/schemas/WorkspaceRead"
+          }
+        },
+        "required": [
+          "account",
+          "workspace",
+          "session",
+          "access_expires_at",
+          "refresh_expires_at"
+        ],
+        "title": "TokenResult",
+        "type": "object"
+      },
+      "UpdateBag": {
+        "additionalProperties": false,
+        "properties": {
+          "bag_id": {
+            "maxLength": 36,
+            "minLength": 36,
+            "title": "Bag Id",
+            "type": "string"
+          },
+          "base": {
+            "$ref": "#/components/schemas/BagChanges"
+          },
+          "changes": {
+            "$ref": "#/components/schemas/BagChanges"
+          }
+        },
+        "required": [
+          "bag_id",
+          "base",
+          "changes"
+        ],
+        "title": "UpdateBag",
+        "type": "object"
+      },
+      "UpdateCoffee": {
+        "additionalProperties": false,
+        "description": "Per-field compare-and-set: ``base`` holds the value the client last had for each field\nit changes. A field changed on the server meanwhile (to something else) is a conflict;\nany other server change (stock, other fields, child rows) merges.",
+        "properties": {
+          "base": {
+            "$ref": "#/components/schemas/CoffeeChanges"
+          },
+          "changes": {
+            "$ref": "#/components/schemas/CoffeeChanges"
+          },
+          "coffee_id": {
+            "maxLength": 36,
+            "minLength": 36,
+            "title": "Coffee Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "coffee_id",
+          "base",
+          "changes"
+        ],
+        "title": "UpdateCoffee",
+        "type": "object"
+      },
+      "ValidationError": {
+        "properties": {
+          "ctx": {
+            "title": "Context",
+            "type": "object"
+          },
+          "input": {
+            "title": "Input"
+          },
+          "loc": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "title": "Location",
+            "type": "array"
+          },
+          "msg": {
+            "title": "Message",
+            "type": "string"
+          },
+          "type": {
+            "title": "Error Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "loc",
+          "msg",
+          "type"
+        ],
+        "title": "ValidationError",
+        "type": "object"
+      },
+      "WorkspaceRead": {
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "public_id": {
+            "title": "Public Id",
+            "type": "string"
+          },
+          "role": {
+            "const": "owner",
+            "default": "owner",
+            "title": "Role",
+            "type": "string"
+          }
+        },
+        "required": [
+          "public_id",
+          "name"
+        ],
+        "title": "WorkspaceRead",
+        "type": "object"
+      },
+      "app__identity__router__SessionRead": {
+        "properties": {
+          "client": {
+            "enum": [
+              "web",
+              "mobile"
+            ],
+            "title": "Client",
+            "type": "string"
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Created At"
+          },
+          "current": {
+            "default": false,
+            "title": "Current",
+            "type": "boolean"
+          },
+          "device_label": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Device Label"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "last_seen_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Seen At"
+          },
+          "public_id": {
+            "title": "Public Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "public_id",
+          "client"
+        ],
+        "title": "SessionRead",
+        "type": "object"
+      }
+    }
+  },
+  "info": {
+    "title": "BeanLog sync contract",
+    "version": "1"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/api/v1/auth/login": {
+      "post": {
+        "operationId": "login_api_v1_auth_login_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoginRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Login",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/logout": {
+      "post": {
+        "description": "Ends this device's session. Works with an expired access token (the refresh\ntoken identifies the session) and is idempotent.",
+        "operationId": "logout_api_v1_auth_logout_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/RefreshRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Data"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Logout",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/logout-all": {
+      "post": {
+        "operationId": "logout_all_api_v1_auth_logout_all_post",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Logout All",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/refresh": {
+      "post": {
+        "operationId": "refresh_api_v1_auth_refresh_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/RefreshRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Data"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Refresh",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/brew-observations": {
+      "get": {
+        "operationId": "list_observations_api_v1_brew_observations_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "historical",
+                    "not_tracked",
+                    "pending",
+                    "resolved_deducted",
+                    "resolved_no_deduction"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "origin",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "import",
+                    "mobile"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Origin"
+            }
+          },
+          {
+            "in": "query",
+            "name": "batch_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Batch Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "maximum": 1000000,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ObservationList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "List Observations",
+        "tags": [
+          "sync"
+        ]
+      }
+    },
+    "/api/v1/brew-observations/{observation_id}": {
+      "get": {
+        "operationId": "get_observation_api_v1_brew_observations__observation_id__get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "observation_id",
+            "required": true,
+            "schema": {
+              "maxLength": 36,
+              "minLength": 36,
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+              "title": "Observation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BrewObservationData"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Observation",
+        "tags": [
+          "sync"
+        ]
+      }
+    },
+    "/api/v1/brew-observations/{observation_id}/bag-options": {
+      "get": {
+        "description": "Bags of the observation's coffee the user may choose to deduct from (never chosen for them).",
+        "operationId": "observation_bag_options_api_v1_brew_observations__observation_id__bag_options_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "observation_id",
+            "required": true,
+            "schema": {
+              "maxLength": 36,
+              "minLength": 36,
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+              "title": "Observation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/BagOption"
+                  },
+                  "title": "Response Observation Bag Options Api V1 Brew Observations  Observation Id  Bag Options Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Observation Bag Options",
+        "tags": [
+          "sync"
+        ]
+      }
+    },
+    "/api/v1/brew-observations/{observation_id}/resolve": {
+      "post": {
+        "description": "Resolve a pending stock conflict (explicit user decision). Requires ``Idempotency-Key``.",
+        "operationId": "resolve_observation_api_v1_brew_observations__observation_id__resolve_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "observation_id",
+            "required": true,
+            "schema": {
+              "maxLength": 36,
+              "minLength": 36,
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+              "title": "Observation Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResolveIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResolveOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Resolve Observation",
+        "tags": [
+          "sync"
+        ]
+      }
+    },
+    "/api/v1/imports": {
+      "get": {
+        "operationId": "import_batches_api_v1_imports_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Import Batches Api V1 Imports Get"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Import Batches",
+        "tags": [
+          "imports"
+        ]
+      }
+    },
+    "/api/v1/imports/brewbench": {
+      "post": {
+        "description": "Atomic import; idempotent per source record (re-importing creates nothing new).",
+        "operationId": "import_commit_api_v1_imports_brewbench_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Import Commit Api V1 Imports Brewbench Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Import Commit",
+        "tags": [
+          "imports"
+        ]
+      }
+    },
+    "/api/v1/imports/brewbench/validate": {
+      "post": {
+        "description": "Dry run: the full report, nothing written.",
+        "operationId": "import_validate_api_v1_imports_brewbench_validate_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "title": "Response Import Validate Api V1 Imports Brewbench Validate Post"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Import Validate",
+        "tags": [
+          "imports"
+        ]
+      }
+    },
+    "/api/v1/sync/ack": {
+      "post": {
+        "operationId": "sync_ack_api_v1_sync_ack_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AckIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AckOut"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Sync Ack",
+        "tags": [
+          "sync"
+        ]
+      }
+    },
+    "/api/v1/sync/changes": {
+      "get": {
+        "description": "Omit ``cursor`` to bootstrap. 410 ``cursor_expired``: discard local state and bootstrap again.",
+        "operationId": "sync_changes_api_v1_sync_changes_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 512,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 200,
+              "maximum": 500,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangePage"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Sync Changes",
+        "tags": [
+          "sync"
+        ]
+      }
+    },
+    "/api/v1/sync/meta": {
+      "get": {
+        "operationId": "sync_meta_api_v1_sync_meta_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SyncMeta"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "summary": "Sync Meta",
+        "tags": [
+          "sync"
+        ]
+      }
+    },
+    "/api/v1/sync/operations": {
+      "post": {
+        "operationId": "sync_operations_api_v1_sync_operations_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OperationBatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OperationBatchResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Sync Operations",
+        "tags": [
+          "sync"
+        ]
+      }
+    },
+    "/api/v1/sync/photos/{photo_id}/file": {
+      "get": {
+        "operationId": "sync_photo_file_api_v1_sync_photos__photo_id__file_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "photo_id",
+            "required": true,
+            "schema": {
+              "maxLength": 36,
+              "minLength": 36,
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$",
+              "title": "Photo Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Sync Photo File",
+        "tags": [
+          "sync"
+        ]
+      }
+    }
+  },
+  "x-operation-payloads": {
+    "complete_brew": {
+      "$ref": "#/components/schemas/BrewIn"
+    },
+    "register_bag": {
+      "$ref": "#/components/schemas/RegisterBag"
+    },
+    "register_coffee": {
+      "$ref": "#/components/schemas/RegisterCoffee"
+    },
+    "resolve_stock_conflict": {
+      "$ref": "#/components/schemas/ResolveStock"
+    },
+    "review_brew": {
+      "$ref": "#/components/schemas/ReviewBrew"
+    },
+    "set_preferred_recipe": {
+      "$ref": "#/components/schemas/SetPreferred"
+    },
+    "set_recipe_favorite": {
+      "$ref": "#/components/schemas/SetFavorite"
+    },
+    "update_bag": {
+      "$ref": "#/components/schemas/UpdateBag"
+    },
+    "update_coffee": {
+      "$ref": "#/components/schemas/UpdateCoffee"
+    }
+  }
+}

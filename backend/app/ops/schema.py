@@ -116,9 +116,10 @@ def missing_schema_objects(path: Path) -> list[str]:
     from app.inventory import schema_checks as inventory
     from app.photos import schema_checks as photos
     from app.sensory import schema_checks as sensory
+    from app.sync import schema_checks as sync
 
     required = {"trigger": set(), "index": set()}
-    for module in (inventory, photos, brewing, sensory, identity):
+    for module in (inventory, photos, brewing, sensory, identity, sync):
         required["trigger"] |= set(module.REQUIRED_TRIGGERS)
         required["index"] |= set(getattr(module, "REQUIRED_INDEXES", ()))
     conn = connect_readonly(path)

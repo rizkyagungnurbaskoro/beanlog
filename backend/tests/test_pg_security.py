@@ -363,6 +363,15 @@ GRANTS = {  # table: (runtime role, maintenance role); pinned so a new table nee
     "auth_throttle": ("DELETE,INSERT,SELECT,UPDATE", "DELETE,INSERT,SELECT,UPDATE"),
     "brew_correction_grant": ("DELETE,INSERT,SELECT", "SELECT"),
     "brew_experiment": ("DELETE,INSERT,SELECT,UPDATE", "SELECT"),
+    "brew_observation": ("INSERT,SELECT", "SELECT"),  # Phase 7C: UPDATE only on columns (SYNC_COLUMNS)
+    "brew_template_run": ("INSERT,SELECT", "SELECT"),
+    "import_batch": ("INSERT,SELECT", "SELECT"),
+    "import_source_record": ("INSERT,SELECT", "SELECT"),
+    "recipe_favorite": ("DELETE,INSERT,SELECT", "SELECT"),
+    "sync_change": ("INSERT,SELECT", "DELETE,SELECT"),  # maint: tombstone compaction
+    "sync_device": ("INSERT,SELECT", "SELECT"),
+    "sync_operation": ("INSERT,SELECT", "SELECT"),
+    "sync_workspace_state": ("INSERT,SELECT", "SELECT"),
     "brew_review": ("DELETE,INSERT,SELECT,UPDATE", "SELECT"),
     "brew_session": ("DELETE,INSERT,SELECT,UPDATE", "SELECT"),
     "coffee": ("DELETE,INSERT,SELECT,UPDATE", "SELECT"),
@@ -387,6 +396,34 @@ GRANTS = {  # table: (runtime role, maintenance role); pinned so a new table nee
     "workspace": ("INSERT,SELECT,UPDATE", "DELETE,INSERT,SELECT,UPDATE"),
     "workspace_membership": ("INSERT,SELECT", "DELETE,INSERT,SELECT,UPDATE"),
 }
+
+
+# Phase 7C: column-level UPDATE (table-level UPDATE above is absent for these tables).
+SYNC_COLUMNS = {
+    ("beanlog_app", "sync_workspace_state"): {"last_rev"},
+    ("beanlog_app", "sync_change"): {"rev", "deleted", "changed_at"},
+    ("beanlog_app", "sync_device"): {"label", "last_seen_at", "last_ack_rev"},
+    ("beanlog_app", "brew_observation"): {"enjoyment", "tags", "note", "stock_status", "resolution_reason",
+                                          "resolved_session_id", "resolved_at", "updated_at"},
+    ("beanlog_maint", "sync_workspace_state"): {"floor_rev", "epoch"},
+}
+
+
+def test_sync_column_update_grants_are_exact(api):
+    """The runtime role can advance revisions but never rewrite an epoch or the compaction
+    floor, and can change only an observation's review and resolution (security review M4)."""
+    con = _pg("owner")
+    try:
+        rows = con.execute(
+            "SELECT grantee, table_name, column_name FROM information_schema.column_privileges"
+            " WHERE privilege_type = 'UPDATE' AND grantee IN ('beanlog_app', 'beanlog_maint')"
+            " AND table_name IN ('sync_workspace_state', 'sync_change', 'sync_device', 'brew_observation')").fetchall()
+        got: dict = {}
+        for grantee, table, column in rows:
+            got.setdefault((grantee, table), set()).add(column)
+        assert got == SYNC_COLUMNS
+    finally:
+        con.close()
 
 
 def test_grant_matrix_is_exactly_as_designed(api):

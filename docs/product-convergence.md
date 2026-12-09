@@ -300,6 +300,12 @@ the *editing* depth differs, not the data.
 | 6 | Cut-over of the owner's account from Vapor to Core; Vapor read-only then retired | Verified export parity; rollback tested |
 | 7 | Mobile feature allocation (Today, stock visibility, camera capture) | **Do not begin until this document is reviewed** |
 
+Phase 7C (2026-12-10, ADR-12, `docs/sync.md`) implements roadmap phases 2 and 3 on the
+backend: the sync substrate (revisions, change feed, operation log, idempotent operations,
+ledger-integrated `complete_brew`) and the import tooling (dry run, provenance, non-deducting
+historical brews), verified with synthetic exports only. Not done here, by design: any change
+to Brew Bench or Vapor, any import of the owner's real data, and phase 4 (mobile adoption).
+
 ## 10. Risks and owner decisions
 
 **Owner decisions (recorded 2026-12-09, Phase 7A brief)**

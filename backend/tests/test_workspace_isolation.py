@@ -126,10 +126,11 @@ def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     ids = {t: [r[0] for r in con.execute(f"SELECT id FROM {t} ORDER BY id")] for t in
            ("coffee", "roaster", "coffee_bag", "inventory_event", "recipe", "recipe_version", "equipment",
             "brew_experiment", "tasting", "visit", "brew_session", "cupping_session", "coffee_photo", "visit_photo")}
+    public = {"photo_id": con.execute("SELECT public_id FROM coffee_photo ORDER BY id").fetchone()[0]}
     con.close()
     assert all(ids.values()), {k: len(v) for k, v in ids.items()}
     with authed_client(email=fields["email"], password=fields["password"]) as a, authed_client() as b, authed_client() as c:
-        yield {"a": a, "b": b, "c": c, "ws_a": ws_a, "ids": ids}
+        yield {"a": a, "b": b, "c": c, "ws_a": ws_a, "ids": ids, "public": public}
 
 
 def _get_routes_without_ids() -> list[str]:
@@ -138,7 +139,9 @@ def _get_routes_without_ids() -> list[str]:
 
 def _normalised(body):
     """Drop request-time values that legitimately differ between two calls."""
-    text = re.sub(r'"(generated_at|as_of|today)":"[^"]*"', '"\\1":"-"', body)
+    text = re.sub(r'"(generated_at|as_of|today|server_time)":"[^"]*"', '"\\1":"-"', body)
+    # sync: a workspace's own public id and the cursor that names it (Phase 7C)
+    text = re.sub(r'"(workspace_id|next_cursor)":"[^"]*"', '"\\1":"-"', text)
     return text
 
 
@@ -200,7 +203,11 @@ def test_every_route_refuses_foreign_ids(world):
             continue
         url = path
         for name in names:
-            url = url.replace("{" + name + "}", str(ids[_table_for(path, name)][0]))
+            if path.startswith("/api/v1/sync/") or path.startswith("/api/v1/brew-observations"):
+                value = world["public"].get(name, "01900000-0000-7000-8000-0000000000aa")  # public-id routes (7C)
+            else:
+                value = str(ids[_table_for(path, name)][0])
+            url = url.replace("{" + name + "}", value)
         headers = {"Idempotency-Key": f"probe-{checked:08d}"}
         if method == "GET":
             r = b.get(url)

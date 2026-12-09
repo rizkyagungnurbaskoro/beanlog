@@ -56,7 +56,7 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any, Iterable, Optional
 
-SQLITE_HEAD = "9b2f6d1c7e45"
+SQLITE_HEAD = "c4f1a2b9d3e7"
 MARKER = ".beanlog-import-incomplete"
 NOT_COPIED = ("auth_refresh_token", "auth_throttle")  # sign-in state does not travel
 PHOTO_TABLES = ("coffee_photo", "visit_photo")

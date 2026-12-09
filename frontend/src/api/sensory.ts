@@ -8,7 +8,7 @@ const API = '/api/v1'
 
 export type Context = 'home' | 'cafe' | 'roastery' | 'cupping' | 'event' | 'other'
 export type JournalContext = Context | 'brew'
-export type Origin = 'brew' | 'tasting' | 'cupping' | 'visit'
+export type Origin = 'brew' | 'tasting' | 'cupping' | 'visit' | 'history'
 export type VisitKind = 'roastery' | 'cafe' | 'festival' | 'cupping_event' | 'other'
 export type CuppingStatus = 'draft' | 'completed'
 
@@ -81,7 +81,7 @@ export interface TastingInput extends Partial<Intensities> {
 }
 
 export interface JournalEntry extends Intensities {
-  source: 'brew' | 'tasting'
+  source: 'brew' | 'tasting' | 'observation'
   id: number
   origin: Origin
   tasted_at: ISODateTime
@@ -118,7 +118,7 @@ export interface JournalQuery {
 }
 
 export interface Count { label: string; count: number }
-export interface Highlight { source: 'brew' | 'tasting'; id: number; tasted_at: ISODateTime; name: string; enjoyment: number; origin: Origin }
+export interface Highlight { source: 'brew' | 'tasting' | 'observation'; id: number; tasted_at: ISODateTime; name: string; enjoyment: number; origin: Origin }
 
 export interface Summary {
   entries: number

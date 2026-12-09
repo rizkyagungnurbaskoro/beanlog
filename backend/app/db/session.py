@@ -306,6 +306,17 @@ def write_transaction(db: Session) -> Iterator[None]:
         db.info.pop(_WRITE_TX_KEY, None)
 
 
+def read_snapshot(db: Session) -> None:
+    """Begin one consistent read-only snapshot as the session's first database access:
+    every query until the session ends sees the same committed state (sync feed, ADR-12).
+    SQLite: an explicit deferred ``BEGIN`` (the shared lock holds the snapshot); PostgreSQL:
+    REPEATABLE READ, read-only."""
+    if is_postgresql(db):
+        db.connection(execution_options={"isolation_level": "REPEATABLE READ", "postgresql_readonly": True})
+    else:
+        db.connection().exec_driver_sql("BEGIN")
+
+
 def require_write(db: Session) -> None:
     """Raise unless ``db`` is inside the active ``write_transaction``."""
     tx = db.info.get(_WRITE_TX_KEY)

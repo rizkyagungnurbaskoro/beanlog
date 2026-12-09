@@ -22,6 +22,7 @@ from app.identity import schema_checks as identity
 from app.inventory import schema_checks as inventory
 from app.photos import schema_checks as photos
 from app.sensory import schema_checks as sensory
+from app.sync import schema_checks as sync
 
 APP_ROLE = "beanlog_app"
 
@@ -32,14 +33,15 @@ SUPERSEDED: dict[str, str] = {
        for t in identity.OWNED_TABLES},
     **{f"trg_{t}_no_replace": "primary key (no INSERT OR REPLACE in PostgreSQL)"
        for t in identity.OWNED_TABLES if t not in {"coffee_bag", "inventory_event"}},
+    **{name: "composite same-workspace FKs + uuid public_id (Phase 7C tables)" for name in sync.ISOLATION_INSERT},
 }
 
 SQLITE_TRIGGERS: tuple[str, ...] = (
     *inventory.REQUIRED_TRIGGERS, *photos.REQUIRED_TRIGGERS, *brewing.REQUIRED_TRIGGERS,
-    *sensory.REQUIRED_TRIGGERS, *identity.REQUIRED_TRIGGERS,
+    *sensory.REQUIRED_TRIGGERS, *identity.REQUIRED_TRIGGERS, *sync.REQUIRED_TRIGGERS,
 )
 REQUIRED_TRIGGERS: frozenset[str] = frozenset(t for t in SQLITE_TRIGGERS if t not in SUPERSEDED)
-RLS_TABLES: tuple[str, ...] = (*identity.OWNED_TABLES, "idempotency_key")
+RLS_TABLES: tuple[str, ...] = (*identity.OWNED_TABLES, "idempotency_key", *sync.NEW_TABLES)
 POLICY = "workspace_isolation"
 
 

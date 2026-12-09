@@ -16,7 +16,8 @@
 | 7 (platform) | Docker, persistent volume, private Atlas alpha (`docs/deployment.md`); CI later | Alpha deployed 2026-12-09 (localhost only) |
 | 7A | Core identity and workspaces: accounts, device sessions, workspace ownership of every record, public ids, sign-in UI, isolation tests (ADR-10, `docs/identity-and-workspaces.md`) | Implemented on `feat/identity-workspaces`; alpha not upgraded |
 | 7B | PostgreSQL production readiness: second first-class backend, roles + RLS, parity, locking, concurrency tests, SQLite→PostgreSQL import, backup/restore (ADR-11, `docs/postgresql.md`) | Implemented on `feat/postgresql-readiness`; alpha and Atlas unchanged |
-| 7C | Next phase per the owner | Not started |
-| 8+ | Sync substrate, imports, mobile (Brew Bench) convergence (`docs/product-convergence.md` §9) | Not started |
+| 7C | Authoritative sync contract and historical Brew Bench import: change feed with cursors, typed idempotent mobile operations, offline brews with explicit stock-conflict resolution, atomic idempotent import with provenance, recipe-template contract, desktop import/conflict UI (ADR-12, `docs/sync.md`) | Implemented on `feat/sync-import`; Brew Bench, Vapor and the alpha unchanged |
+| 7D | Mobile client adoption of the contract (Brew Bench local store, durable outbox), per the owner | Not started |
+| 8+ | Private connectivity, cut-over, mobile feature allocation (`docs/product-convergence.md` §9) | Not started |
 
 Order of phases 3–6 is **Proposed**; owner may re-prioritise.

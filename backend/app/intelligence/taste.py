@@ -154,7 +154,7 @@ def taste_dna(facts: Facts, period: Period) -> dict:
     in_range = [a for a in facts.assessments if period.contains_date(a.day)]
     scores = coffee_scores(facts, period)
     scored_coffees = [s for s in scores.values() if s["score"] is not None]
-    by_kind = {k: sum(1 for a in in_range if a.kind == k) for k in ("brew", "tasting", "cupping")}
+    by_kind = {k: sum(1 for a in in_range if a.kind == k) for k in ("brew", "tasting", "cupping", "history")}
     return {
         "period": period.describe(), "caution": CAUTION,
         "sample": {"assessments": len(in_range), "rated": len(_scored(in_range)), "by_kind": by_kind,

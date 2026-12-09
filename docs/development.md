@@ -113,7 +113,8 @@ Installed at project scope with the `skills` CLI (v1.9.1) as copies in `.claude/
 ## Personal data and sync folders
 - `backend/data/beanlog.db` is personal. Tools, tests, the preview and agents never open, migrate or delete it; upgrade it yourself after a backup (`cd backend && .venv/bin/python -m alembic upgrade head`).
 - A file-sync service has repeatedly created `… 2` copies (files in Phase 3, empty folders since). Check `git status` before staging and never delete them blindly; consider excluding the project folder from sync.
-- Browser acceptance: `docs/qa/brewing-lab-acceptance.mjs` (Phase 4) and `docs/qa/sensory-acceptance.mjs` (Phase 5). Run them against an isolated preview only.
+- Browser acceptance: `docs/qa/brewing-lab-acceptance.mjs` (Phase 4), `docs/qa/sensory-acceptance.mjs` (Phase 5) and `docs/qa/sync-acceptance.mjs` (Phase 7C: import, conflict review and the sync contract over HTTP; set `EXPORT` to `backend/tests/fixtures/brewbench_export_synthetic.json` when running a copy). Run them against an isolated preview only.
+- Sync contract (Phase 7C): after changing a sync/import endpoint or schema, regenerate `docs/contracts/sync-v1/openapi.json` with `cd backend && .venv/bin/python -m app.sync.contract` (a test fails on drift).
 - **Personal database migration (owner task).** The personal database is still at the schema revision it had before Phase 4. Before using the Brewing Lab or the Sensory Journal with it: stop the app, back it up (below), then `cd backend && .venv/bin/python -m alembic upgrade head`. This applies, in order, `b7d4e2a9c613` (Brewing Lab), `d5c1e8f3a274` (brew-correction guard) and `f8a3c6e2d915` (Sensory Journal). All three are additive. Downgrading past them deletes their data.
 
 ### Backup procedure (recommended)
