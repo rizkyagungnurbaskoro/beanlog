@@ -6,7 +6,7 @@
 - Configuration from environment variables; `/health` for liveness/readiness.
 - Target deployment: Atlas v0.2.1 (later phase). No microservices, Kubernetes, Redis or distributed databases.
 
-## Current state (Phase 3E/3F — Coffee Library frontend; 3D photos, 3C inventory, 3B catalog, Phase 2 foundation below)
+## Current state (through Phase 7A identity and workspaces; earlier phases below)
 - `backend/app/main.py`: `GET /health` (liveness), `GET /health/ready` (database connectivity), `GET /api/v1`, FastAPI `/docs`.
 - `backend/app/core/config.py`: environment-based settings. `backend/app/db/`: declarative `Base`, lazy engine/session wiring, `get_db` dependency.
 - `backend/alembic/`: revisions `3f9c2a7b1d40` (empty baseline) → `a41d7e9c5b82` (catalog) → `c7e25b94d1a3` (inventory) → `e3a9d7c41f58` (photos) → `b7d4e2a9c613` (brewing lab) → `d5c1e8f3a274` (brew correction guard, head).
@@ -20,6 +20,10 @@
 | `BEANLOG_DATA_DIR` | `<backend>/data` (independent of CWD) | Default dir is auto-created. An explicit value must be an absolute, existing, writable directory or startup fails with a `ConfigError`. |
 | `BEANLOG_TIMEZONE` | `UTC` | IANA name (e.g. `Asia/Jakarta`, `Asia/Kuala_Lumpur`, `UTC`) defining "today" for freshness and date validation; validated with stdlib `zoneinfo` (invalid name fails settings load). Containers need the OS tzdata package (a system package, not a Python dependency). Stored timestamps stay UTC. |
 | `BEANLOG_DATABASE_URL` | `sqlite:///<DATA_DIR>/beanlog.db` | Wins over `DATA_DIR`. Parsed with SQLAlchemy `make_url`; only `sqlite` (pysqlite) with an absolute file path is accepted. |
+| `BEANLOG_REGISTRATION` | `closed` | Phase 7A. `closed` (accounts only via the operator CLI) or `invite` (single-use invite codes from `python -m app.identity.admin create-invite`). There is no open sign-up |
+| `BEANLOG_COOKIE_SECURE` | unset → `true` in `production`, else `false` | Phase 7A. `Secure` flag on the session cookies; set `false` only for a plain-HTTP loopback deployment that browsers do not treat as a secure context |
+| `BEANLOG_ALLOWED_HOSTS` | unset (any) | Phase 7A. Comma-separated `Host` values accepted on `/api` (others → 421); a DNS-rebinding guard for a private deployment, e.g. `beanlog.localhost:8080` |
+| `BEANLOG_ACCESS_TOKEN_TTL_S` / `BEANLOG_REFRESH_IDLE_TTL_S` / `BEANLOG_SESSION_ABSOLUTE_TTL_S` | 900 / 14 d / 90 d | Phase 7A session lifetimes |
 
 Precedence: real environment variables > `backend/.env` > defaults. `.env.example` documents the names.
 
@@ -171,6 +175,31 @@ journal = UNION ALL( brew_review ⋈ completed brew_session ,  tasting )   -- a 
 - **Inventory.** Low stock 25% (provisional default). Depletion: window 56 days, needs 3+ events spanning 14+ days, shown as a range (faster vs slower of window and 28-day rate); never blocks brewing or mutates inventory. Unused = in stock, not resting, no brew/consumption for 21 days. Repurchase = no stock left and (`repurchase=yes` or score >= 8, not `no`).
 - **Frontend.** One lazy `Intelligence` destination (7 subviews, URL-backed range filter, SVG charts always paired with printed values and a data table) plus contextual strips in Coffee Detail, Brewing Lab, Inventory, Wishlist and Sensory Journal reading the same API. Queries use key `intel` and are invalidated by inventory, catalogue, brewing and sensory mutations.
 
+### Identity and workspaces (Phase 7A, ADR-10)
+Full record: `docs/identity-and-workspaces.md`; PostgreSQL plan: `docs/postgresql-readiness.md`.
+- **Accounts and sessions** (`app/identity/`): `user_account` (Argon2id), one personal
+  `workspace` per account through `workspace_membership` (role `owner`), opaque device
+  sessions (`auth_session`) with 15-minute access tokens and rotating refresh tokens
+  (reuse detection, 30-s grace), persisted throttles, invites, an audit table. Routes:
+  `/api/v1/auth/{config,login,refresh,logout,logout-all,session,sessions,password,register}`.
+  Web: `HttpOnly; SameSite=Strict` cookies plus the `X-BeanLog-CSRF: 1` header on unsafe
+  requests. Mobile (defined, not yet used): bearer tokens in the body.
+- **Ownership**: `workspace_id` on all 21 owned tables (children included) and UUIDv7
+  `public_id` on 14. Product routes take `WorkspaceDB`, a session bound to the verified
+  principal's workspace. ORM criteria, an engine-level SQL guard and a flush hook apply
+  the workspace; DB triggers reject cross-workspace references, changes of
+  `workspace_id`/`public_id` and `INSERT OR REPLACE`. Unbound sessions fail closed;
+  operator tools mark themselves as system sessions. Idempotency keys are per workspace.
+- **HTTP hardening** (`app/core/http.py`): CSRF header and `Sec-Fetch-Site`, optional
+  host allowlist, `no-store` on `/api`, photo files `private, no-cache` with ETag/304.
+- **Operations**: `python -m app.identity.admin` (claim the legacy workspace, accounts,
+  invites, password reset, revoke sessions). Restore revokes all sessions. The preflight
+  refuses a database that lacks any required trigger or index.
+- **Frontend** (`src/auth/`): an `AuthProvider` gate with a sign-in screen; every
+  identity change drops the query cache; refresh is single-flight across tabs (Web
+  Locks); sign-out is broadcast to other tabs; `/account` lists devices, changes the
+  password and signs out.
+
 ### Preview data (developer tooling)
 `app/devtools/preview.py` (`init` / `seed` / `reset`) and `scripts/preview.sh`. Seeds only a directory carrying the `.beanlog-preview` marker (created only in an empty directory), never the default data dir, only an empty migrated database, once (re-running is a no-op). Records go through the real API in-process. Roasters, farms and producers are fictional; photos are generated geometric artwork captioned "Synthetic demo artwork, not a photograph". Never runs at application startup.
 
@@ -192,6 +221,7 @@ Mount the persistent volume and set `BEANLOG_DATA_DIR` to its absolute path. The
 | 7 | 2026-12-02 | Brewing Lab: equipment with name snapshots; recipe identity + immutable versions/steps; sessions with planned/actual snapshot and draft→completed→voided lifecycle; UNIQUE session↔consumption-event link with ledger-consistency triggers; absolute dose corrections and one-way void via append-only corrections; 0–5 intensity / 1–10 enjoyment reviews; experiments as baseline + variation recipes; rule-based explainable recommendations; integer-mg water, whole °C, seconds | Approved (owner Phase 4 mission brief) |
 | 8 | 2026-12-02 | Sensory Journal: one `tasting` table for all non-brew tastings (home/café/visit/cupping sample); the journal is a UNION ALL read model over brew reviews and tastings (no copies); 0–5 intensities incl. aftertaste, separate 1–5 balance, 1–10 enjoyment, NULL ≠ 0; free-text labels kept beside optional catalogue links; cupping draft→completed lifecycle with DB triggers and one-way blind reveal; visits with shared hardened photo storage; comparisons keep evidence types apart; no inventory effect | Approved (owner Phase 5 mission brief) |
 | 9 | 2026-12-02 | Coffee Intelligence: read-only analytics over existing records (no migration, no persisted derived data); central exclusion rules; per-currency integer money; coffee-level vs assessment-level taste summaries; deterministic evidence/hypothesis recommendations; no external AI or services | Implemented (owner review pending) |
+| 10 | 2026-12-09 | Identity and workspaces: shared database with `workspace_id` on every owned table (owner decision), one private workspace per account, opaque device sessions with rotating refresh tokens, HttpOnly cookies + CSRF header (web) and bearer (mobile contract), Argon2id (`argon2-cffi`), closed/invite registration, legacy data in an unclaimed workspace claimed by the operator CLI, UUIDv7 public ids, layered isolation (triggers, ORM criteria, SQL guard), transactional migration `9b2f6d1c7e45` | Implemented on `feat/identity-workspaces` (owner Phase 7A brief); items marked *Proposed* in the ADR await confirmation |
 | 4 | 2026-11-29 | Inventory ledger: append-only integer-mg events (no `finish` event), `SUM(delta_mg)` as the only stock, bags never deleted, permanent cancellation, correction/finish/reopen rules, 50 kg bounds, DB triggers as backstop, `BEGIN IMMEDIATE` write transactions opened only by the outermost use case, persistent required idempotency keys (no pruning), `BEANLOG_TIMEZONE`, ISO 4217 money table, additive coffee stock fields | Approved (owner, Phase 3C) |
 
 ### ADR-3 deferred requirements (Phase 3D photos) — implemented, see "Photos"

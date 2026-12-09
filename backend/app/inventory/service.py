@@ -8,12 +8,13 @@ from datetime import date
 from typing import Any, Optional
 
 from fastapi.responses import Response
-from sqlalchemy import Select, case, exists, func, select
+from sqlalchemy import Select, case, func, select
 from sqlalchemy.orm import Session, aliased, joinedload
 
 from app.brewing.models import BrewSession
 from app.core import clock
 from app.core.errors import ConflictError, DomainValidationError, NotFoundError, guarded
+from app.db.ownership import exists_in
 from app.db.session import write_transaction
 from app.inventory import freshness, ledger
 from app.inventory.idempotency import run_idempotent
@@ -368,7 +369,7 @@ def correct(
     db: Session, key: str, bag_id: int, event_id: int, data: CorrectionCreate
 ) -> Response:
     def handler() -> BagOperationResult:
-        if db.scalar(select(exists().where(BrewSession.consumption_event_id == event_id))):
+        if db.scalar(select(exists_in(BrewSession,BrewSession.consumption_event_id == event_id))):
             raise ConflictError(
                 "event_owned_by_brew",
                 "This use was recorded by a brew session; correct or void the brew instead.",

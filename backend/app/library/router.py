@@ -5,7 +5,7 @@ from typing import Annotated, Optional
 from fastapi import APIRouter, Depends, Path, Query, Response
 from sqlalchemy.orm import Session
 
-from app.db.session import get_db
+from app.identity.deps import WorkspaceDB
 from app.library import service
 from app.library.schemas import (
     MAX_ID,
@@ -27,7 +27,7 @@ from app.library.schemas import (
 
 router = APIRouter(prefix="/api/v1")
 
-DB = Annotated[Session, Depends(get_db)]
+DB = WorkspaceDB  # bound to the verified caller's workspace (ADR-10)
 EntityId = Annotated[int, Path(ge=1, le=MAX_ID)]
 Q = Annotated[Optional[str], Query(max_length=service.MAX_Q_LENGTH)]
 Text = Annotated[Optional[str], Query(max_length=200)]

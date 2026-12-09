@@ -109,7 +109,7 @@ def create_photo(db: Session, coffee_id: int, meta: UploadMeta, temp_path: Path)
             _require_coffee(db, coffee_id)
             _check_bag(db, coffee_id, meta.bag_id, "query")
             count = db.scalar(
-                select(func.count()).where(CoffeePhoto.coffee_id == coffee_id)
+                select(func.count()).select_from(CoffeePhoto).where(CoffeePhoto.coffee_id == coffee_id)
             ) or 0
             if count >= MAX_PHOTOS_PER_COFFEE:
                 raise ConflictError(

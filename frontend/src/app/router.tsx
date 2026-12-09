@@ -11,6 +11,7 @@ import { RoasterFormPage } from '../features/roasters/RoasterFormPage'
 import { RoastersPage } from '../features/roasters/RoastersPage'
 import { SearchPage } from '../features/search/SearchPage'
 import { WishlistPage } from '../features/wishlist/WishlistPage'
+import { AccountPage } from '../auth/AccountPage'
 import { AppShell } from './AppShell'
 import { NotFound, RouteError } from './RouteStates'
 
@@ -66,6 +67,7 @@ export const router = createBrowserRouter([
       { path: '/intelligence/exploration', lazy: () => import('../features/intelligence/Pages').then((m) => ({ Component: m.ExplorationIntelPage })) },
       { path: '/wishlist', element: <WishlistPage /> },
       { path: '/search', element: <SearchPage /> },
+      { path: '/account', element: <AccountPage /> },
       { path: '*', element: <NotFound /> },
     ],
   },

@@ -1,9 +1,10 @@
 // Coffee Intelligence browser acceptance (Phase 6). Not part of CI.
 // Requires playwright-core and a system Chrome outside this repository (no package.json change), an
-// ISOLATED backend and frontend (BASE / API env vars) and a preview-seeded database that you do not mind
+// ISOLATED backend and frontend (BASE / API env vars) and a preview-seeded database (sign-in: ACCEPT_CREDENTIALS=<data dir>/preview-account.txt) that you do not mind
 // being added to (it creates a blind cupping, a cancelled purchase and a large consumption). Never point
 // it at personal data. Run from a scratch directory that has playwright-core installed.
 import { chromium } from 'playwright-core'
+import { authorizeNodeFetch, signInContext } from './auth.mjs'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -26,9 +27,11 @@ const j = async (p, init = {}) => {
 const post = (p, body) => j(p, { method: 'POST', body: body === undefined ? undefined : JSON.stringify(body) })
 const put = (p, body) => j(p, { method: 'PUT', body: JSON.stringify(body) })
 
+await authorizeNodeFetch(API) // Phase 7A: every API call is authenticated
 const browser = await chromium.launch({ channel: 'chrome', headless: true })
 async function mkctx(opts = {}) {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, ...opts })
+  await signInContext(ctx, BASE)
   const page = await ctx.newPage()
   page.on('console', (m) => { if (m.type() === 'error') consoleErrors.push(`[${page.url()}] ${m.text()}`) })
   page.on('pageerror', (e) => consoleErrors.push(`[${page.url()}] PAGEERROR ${e.message}`))

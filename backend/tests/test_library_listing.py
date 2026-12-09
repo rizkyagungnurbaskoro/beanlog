@@ -5,6 +5,8 @@ fold ASCII letters only, so 'É' does not match 'é'. That is accepted for v0.1.
 """
 
 import pytest
+
+from tests.auth_helpers import AUTH_STATEMENTS
 from sqlalchemy import event
 
 from tests.helpers import make_coffee, make_roaster
@@ -248,7 +250,7 @@ def test_listing_has_constant_query_count(api, migrated_db):
     large = _count_statements(migrated_db, lambda: page.update(ls(api, limit=50)))
     assert len(page["items"]) == 20 and all(len(i["tasting_notes"]) == 3 for i in page["items"])
     assert large == small
-    assert large <= 5
+    assert large <= 5 + AUTH_STATEMENTS
 
 
 @pytest.mark.parametrize("path", ["/api/v1/coffees", "/api/v1/roasters"])

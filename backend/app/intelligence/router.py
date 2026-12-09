@@ -6,7 +6,7 @@ from typing import Annotated, Optional
 from fastapi import APIRouter, Depends, Path, Query
 from sqlalchemy.orm import Session
 
-from app.db.session import get_db
+from app.identity.deps import WorkspaceDB
 from app.intelligence import exploration as exploration_mod
 from app.intelligence import lab, overview as overview_mod, spending as spending_mod, stock as stock_mod, suggest, taste
 from app.intelligence.facts import load_facts
@@ -14,7 +14,7 @@ from app.intelligence.period import make_period
 from app.library.schemas import MAX_ID
 
 router = APIRouter(prefix="/api/v1/intelligence", tags=["intelligence"])
-DB = Annotated[Session, Depends(get_db)]
+DB = WorkspaceDB  # bound to the verified caller's workspace (ADR-10)
 From = Annotated[Optional[date], Query(description="First local day, inclusive")]
 To = Annotated[Optional[date], Query(description="Last local day, inclusive")]
 

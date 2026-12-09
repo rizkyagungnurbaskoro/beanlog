@@ -27,6 +27,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 from app.brewing.models import INTENSITY_MAX, MAX_DOSE_MG, MAX_WATER_MG, _in, _opt_text
 from app.core.clock import utcnow
 from app.db.base import Base
+from app.db.ownership import HasPublicId, WorkspaceOwned
 from app.db.types import UTCDateTime
 from app.library.models import _flag, _int_range, _not_blank
 from app.photos.models import CONTENT_TYPES, MAX_DIMENSION, MAX_PHOTO_BYTES, STORAGE_KEY_GLOB
@@ -45,7 +46,7 @@ def _json_array(col: str) -> str:
     return f"typeof({col})='text' AND json_valid({col}) AND json_type({col})='array'"
 
 
-class Visit(Base):
+class Visit(WorkspaceOwned, HasPublicId, Base):
     """A visit to a roastery, cafe, festival or cupping event. The venue is free text:
     a cafe is not a roaster; ``roaster_id`` links only when the venue IS a known roaster."""
 
@@ -79,7 +80,7 @@ class Visit(Base):
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False, default=utcnow, onupdate=utcnow)
 
 
-class CuppingSession(Base):
+class CuppingSession(WorkspaceOwned, HasPublicId, Base):
     """A personal cupping table. Samples are ``tasting`` rows (context 'cupping').
     Draft: samples can be added and removed. Completed: samples are fixed (trigger)
     but their observations stay editable. Blind mode hides sample identity in the API
@@ -122,7 +123,7 @@ class CuppingSession(Base):
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False, default=utcnow, onupdate=utcnow)
 
 
-class Tasting(Base):
+class Tasting(WorkspaceOwned, HasPublicId, Base):
     """One tasting experience outside the Brewing Lab (see module docstring)."""
 
     __tablename__ = "tasting"
@@ -191,7 +192,7 @@ class Tasting(Base):
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False, default=utcnow, onupdate=utcnow)
 
 
-class VisitPhoto(Base):
+class VisitPhoto(WorkspaceOwned, HasPublicId, Base):
     """A photo of a visit. Same storage, limits and validation as coffee photos
     (shared ``app.photos.storage``); the maintenance report counts both tables."""
 

@@ -18,6 +18,17 @@ def _point_at(monkeypatch, directory: Path) -> None:
     reset_db_state()
 
 
+def _preview_client(directory: Path):
+    """Signed in with the synthetic preview account the seeder created."""
+    from tests.auth_helpers import authed_client
+
+    fields = dict(
+        line.split(": ", 1) for line in (directory / preview.CREDENTIALS).read_text().splitlines() if ": " in line
+    )
+    assert (directory / preview.CREDENTIALS).stat().st_mode & 0o077 == 0  # owner-only file
+    return authed_client(email=fields["email"], password=fields["password"])
+
+
 def _migrate() -> None:
     cfg = Config(str(Path(__file__).resolve().parents[1] / "alembic.ini"))
     cfg.attributes["configure_logger"] = False
@@ -67,7 +78,7 @@ def test_seed_once_then_reset(tmp_path, monkeypatch):
     from fastapi.testclient import TestClient
     from app.main import app
 
-    with TestClient(app) as api:
+    with _preview_client(target) as api:
         summary = api.get("/api/v1/inventory/summary").json()
         assert summary["active_bag_count"] >= 8 and summary["resting_bag_count"] >= 3
         assert summary["low_stock_bag_count"] >= 1 and summary["unknown_freshness_count"] >= 1
@@ -117,8 +128,10 @@ def test_seed_refuses_database_with_other_records(tmp_path, monkeypatch):
     from fastapi.testclient import TestClient
     from app.main import app
 
-    with TestClient(app) as api:
-        api.post("/api/v1/roasters", json={"name": "My real roaster"})
+    from tests.auth_helpers import authed_client
+
+    with authed_client() as api:
+        assert api.post("/api/v1/roasters", json={"name": "My real roaster"}).status_code == 201
     reset_db_state()
     with pytest.raises(preview.PreviewError, match="non-demo"):
         preview.seed()
@@ -156,13 +169,13 @@ def test_seed_adds_brewing_demo_to_an_older_preview(tmp_path, monkeypatch):
     from fastapi.testclient import TestClient
     from app.main import app
 
-    with TestClient(app) as api:
+    with _preview_client(target) as api:
         before = api.get("/api/v1/coffees", params={"status": "all", "limit": 200}).json()["total"]
     reset_db_state()
     assert "Brewing Lab demo" in preview.seed()
     reset_db_state()
     assert "nothing was added" in preview.seed()
-    with TestClient(app) as api:
+    with _preview_client(target) as api:
         assert api.get("/api/v1/coffees", params={"status": "all", "limit": 200}).json()["total"] == before
         assert api.get("/api/v1/brews", params={"limit": 100}).json()["total"] == 5
 
@@ -184,14 +197,14 @@ def test_seed_adds_sensory_demo_to_a_phase4_preview(tmp_path, monkeypatch):
     from fastapi.testclient import TestClient
     from app.main import app
 
-    with TestClient(app) as api:
+    with _preview_client(target) as api:
         brews_before = api.get("/api/v1/brews", params={"status": "all", "limit": 100}).json()["total"]
         stock_before = api.get("/api/v1/inventory/summary").json()
     reset_db_state()
     assert "Sensory demo" in preview.seed()
     reset_db_state()
     assert "nothing was added" in preview.seed()
-    with TestClient(app) as api:
+    with _preview_client(target) as api:
         assert api.get("/api/v1/brews", params={"status": "all", "limit": 100}).json()["total"] == brews_before
         assert api.get("/api/v1/inventory/summary").json() == stock_before  # tastings never touch stock
         assert api.get("/api/v1/journal", params={"origin": "brew"}).json()["total"] == 5

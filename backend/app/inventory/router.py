@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, Path, Query
 from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
-from app.db.session import get_db
+from app.identity.deps import WorkspaceDB
 from app.inventory import service
 from app.inventory.idempotency import idempotency_key
 from app.inventory.schemas import (
@@ -35,7 +35,7 @@ from app.library.schemas import MAX_ID, Page
 
 router = APIRouter(prefix="/api/v1")
 
-DB = Annotated[Session, Depends(get_db)]
+DB = WorkspaceDB  # bound to the verified caller's workspace (ADR-10)
 Key = Annotated[str, Depends(idempotency_key)]
 EntityId = Annotated[int, Path(ge=1, le=MAX_ID)]
 Limit = Annotated[int, Query(ge=1, le=200)]

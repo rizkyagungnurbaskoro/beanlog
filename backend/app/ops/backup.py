@@ -154,6 +154,7 @@ def restore(src: Path, dest: Path, require_mount: bool = True) -> dict:
         (dest / rel).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(path, dest / rel)
     (dest / PHOTOS).mkdir(exist_ok=True)
+    revoked = _revoke_restored_sessions(dest / DB_NAME)
     problems = integrity_problems(dest / DB_NAME)
     if problems:
         raise BackupError("restored database integrity: " + ", ".join(problems))
@@ -164,7 +165,29 @@ def restore(src: Path, dest: Path, require_mount: bool = True) -> dict:
     meta["restored_schema_state"] = state.value
     meta.setdefault("schema_revision", revision)
     meta.setdefault("photo_files", len(_photo_files(dest)))
+    meta["sessions_revoked"] = revoked
     return meta
+
+
+def _revoke_restored_sessions(db_path: Path) -> int:
+    """A backup brings back sessions and refresh tokens that were revoked or rotated
+    after it was taken (ADR-10): end them all, so everyone signs in again."""
+    from datetime import datetime, timezone
+
+    con = sqlite3.connect(db_path)
+    try:
+        if con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='auth_session'").fetchone() is None:
+            return 0
+        now = datetime.now(timezone.utc).replace(tzinfo=None).isoformat(sep=" ")
+        with con:
+            cur = con.execute(
+                "UPDATE auth_session SET revoked_at = ?, revoke_reason = 'operator', access_token_hash = NULL "
+                "WHERE revoked_at IS NULL",
+                (now,),
+            )
+        return cur.rowcount
+    finally:
+        con.close()
 
 
 def main(argv: Optional[list[str]] = None, mode: str = "backup") -> int:

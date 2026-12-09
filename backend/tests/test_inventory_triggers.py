@@ -72,7 +72,7 @@ class Db:
     def coffee(self) -> int:
         self._n += 1
         return self.run(
-            "INSERT INTO coffee(name,is_blend,is_favorite,created_at,updated_at) VALUES (?,0,0,?,?)",
+            "INSERT INTO coffee (workspace_id, public_id, name,is_blend,is_favorite,created_at,updated_at) VALUES (1, substr(lower(hex(randomblob(18))),1,36), ?,0,0,?,?)",
             f"C{self._n}", NOW, NOW,
         ).lastrowid  # fmt: skip
 
@@ -86,12 +86,12 @@ class Db:
         }
         cols = ",".join(row)
         qs = ",".join("?" * len(row))
-        return self.run(f"INSERT INTO coffee_bag({cols}) VALUES ({qs})", *row.values()).lastrowid
+        return self.run(f"INSERT INTO coffee_bag (workspace_id, public_id, {cols}) VALUES (1, substr(lower(hex(randomblob(18))),1,36), {qs})", *row.values()).lastrowid
 
     def ev(self, bag, typ, delta, corr=None, reason=None) -> int:
         return self.run(
-            "INSERT INTO inventory_event(bag_id,event_type,delta_mg,corrects_event_id,reason,"
-            "occurred_at,created_at) VALUES (?,?,?,?,?,?,?)",
+            "INSERT INTO inventory_event (workspace_id, public_id, bag_id,event_type,delta_mg,corrects_event_id,reason,"
+            "occurred_at,created_at) VALUES (1, substr(lower(hex(randomblob(18))),1,36), ?,?,?,?,?,?,?)",
             bag, typ, delta, corr, reason, NOW, NOW,
         ).lastrowid  # fmt: skip
 
@@ -105,8 +105,8 @@ class Db:
 
     def ins_sql(self, typ, delta_sql, bag, corr="NULL", reason="NULL"):
         return (
-            "INSERT INTO inventory_event(bag_id,event_type,delta_mg,corrects_event_id,reason,"
-            f"occurred_at,created_at) VALUES ({bag},'{typ}',{delta_sql},{corr},{reason},'{NOW}','{NOW}')"
+            "INSERT INTO inventory_event (workspace_id, public_id, bag_id,event_type,delta_mg,corrects_event_id,reason,"
+            f"occurred_at,created_at) VALUES (1, substr(lower(hex(randomblob(18))),1,36), {bag},'{typ}',{delta_sql},{corr},{reason},'{NOW}','{NOW}')"
         )
 
 
@@ -215,7 +215,7 @@ def test_delta_magnitude_boundary(db):
 
 def test_purchase_weight_cannot_exceed_max(db):
     db.bad(
-        "INSERT INTO coffee_bag(coffee_id,purchased_weight_mg,created_at,updated_at) VALUES (?,?,?,?)",
+        "INSERT INTO coffee_bag (workspace_id, public_id, coffee_id,purchased_weight_mg,created_at,updated_at) VALUES (1, substr(lower(hex(randomblob(18))),1,36), ?,?,?,?)",
         db.coffee_id, MAX + 1, NOW, NOW,
     )  # fmt: skip
     db.bag(MAX)
@@ -267,8 +267,8 @@ def test_balance_overflow(db):
 
 def test_triggers_fire_per_row_under_insert_select(db):
     b = db.stocked(10_000)
-    cols = "INSERT INTO inventory_event(bag_id,event_type,delta_mg,occurred_at,created_at) "
-    sql = cols + f"SELECT {b},'consumption',-6000,'{NOW}','{NOW}' FROM (SELECT 1 UNION ALL SELECT 2)"
+    cols = "INSERT INTO inventory_event(workspace_id,public_id,bag_id,event_type,delta_mg,occurred_at,created_at) "
+    sql = cols + f"SELECT 1,substr(lower(hex(randomblob(18))),1,36),{b},'consumption',-6000,'{NOW}','{NOW}' FROM (SELECT 1 UNION ALL SELECT 2)"
     db.bad(sql, token="inventory_negative_balance")
     assert db.balance(b) == 10_000  # statement aborted as a whole
     one = sql.replace("(SELECT 1 UNION ALL SELECT 2)", "(SELECT 1)")
@@ -277,12 +277,12 @@ def test_triggers_fire_per_row_under_insert_select(db):
     # two purchases for one bag in one statement
     b2 = db.bag(1000)
     db.bad(
-        cols + f"SELECT {b2},'purchase',1000,'{NOW}','{NOW}' FROM (SELECT 1 UNION ALL SELECT 2)"
+        cols + f"SELECT 1,substr(lower(hex(randomblob(18))),1,36),{b2},'purchase',1000,'{NOW}','{NOW}' FROM (SELECT 1 UNION ALL SELECT 2)"
     )
     assert db.scalar("SELECT count(*) FROM inventory_event WHERE bag_id=?", b2) == 0
     # INSERT..SELECT from another bag's events cannot smuggle a purchase mismatch either
     db.bad(
-        cols + f"SELECT {b2},'purchase',delta_mg,'{NOW}','{NOW}' FROM inventory_event WHERE bag_id={b} AND event_type='purchase'",
+        cols + f"SELECT 1,substr(lower(hex(randomblob(18))),1,36),{b2},'purchase',delta_mg,'{NOW}','{NOW}' FROM inventory_event WHERE bag_id={b} AND event_type='purchase'",
         token="inventory_purchase_invalid",
     )
 
@@ -368,8 +368,8 @@ def test_events_cannot_be_deleted_or_rewritten_via_insert_paths(db):
     db.bad(f"DELETE FROM inventory_event WHERE id={e}", token="inventory_event_immutable")
     # upsert path: ON CONFLICT DO UPDATE runs the UPDATE trigger
     db.bad(
-        "INSERT INTO inventory_event(id,bag_id,event_type,delta_mg,occurred_at,created_at) "
-        f"SELECT {e},{b},'consumption',-2000,'{NOW}','{NOW}' WHERE true "
+        "INSERT INTO inventory_event(workspace_id,public_id,id,bag_id,event_type,delta_mg,occurred_at,created_at) "
+        f"SELECT 1,substr(lower(hex(randomblob(18))),1,36),{e},{b},'consumption',-2000,'{NOW}','{NOW}' WHERE true "
         "ON CONFLICT(id) DO UPDATE SET delta_mg=excluded.delta_mg",
         token="inventory_event_immutable",
     )
@@ -502,8 +502,8 @@ def test_cancelled_bag_is_read_only(db, assignment):
 
 def test_finished_and_cancelled_check(db):
     assert "CHECK constraint failed" in db.bad(
-        "INSERT INTO coffee_bag(coffee_id,purchased_weight_mg,finished_at,cancelled_at,created_at,updated_at) "
-        f"VALUES ({db.coffee_id},1000,'{NOW}','{NOW}','{NOW}','{NOW}')"
+        "INSERT INTO coffee_bag(workspace_id,public_id,coffee_id,purchased_weight_mg,finished_at,cancelled_at,created_at,updated_at) "
+        f"VALUES (1,substr(lower(hex(randomblob(18))),1,36),{db.coffee_id},1000,'{NOW}','{NOW}','{NOW}','{NOW}')"
     )
     db.bag(1000, finished_at=NOW)
     db.bag(1000, cancelled_at=NOW)
@@ -529,8 +529,8 @@ DATE_CASES = [
 @pytest.mark.parametrize("value,good", DATE_CASES)
 def test_bag_dates(db, col, value, good):
     sql = (
-        "INSERT INTO coffee_bag(coffee_id,purchased_weight_mg,created_at,updated_at,"
-        f"{col}) VALUES ({db.coffee_id},1000,'{NOW}','{NOW}',?)"
+        "INSERT INTO coffee_bag (workspace_id, public_id, coffee_id,purchased_weight_mg,created_at,updated_at,"
+        f"{col}) VALUES (1, substr(lower(hex(randomblob(18))),1,36), {db.coffee_id},1000,'{NOW}','{NOW}',?)"
     )
     if good:
         db.ok(sql, value)
@@ -540,14 +540,14 @@ def test_bag_dates(db, col, value, good):
 
 def test_bag_date_storage_class_and_order(db):
     db.bad(
-        "INSERT INTO coffee_bag(coffee_id,purchased_weight_mg,created_at,updated_at,roast_date) "
-        f"VALUES ({db.coffee_id},1000,'{NOW}','{NOW}',20260203)"
+        "INSERT INTO coffee_bag(workspace_id,public_id,coffee_id,purchased_weight_mg,created_at,updated_at,roast_date) "
+        f"VALUES (1,substr(lower(hex(randomblob(18))),1,36),{db.coffee_id},1000,'{NOW}','{NOW}',20260203)"
     )
     db.bag(1000, roast_date="2026-03-01", opened_on="2026-03-01")  # equal is fine
     db.bag(1000, roast_date="2026-03-01", opened_on="2026-03-02")
     assert "CHECK constraint failed" in db.bad(
-        "INSERT INTO coffee_bag(coffee_id,purchased_weight_mg,created_at,updated_at,roast_date,opened_on) "
-        f"VALUES ({db.coffee_id},1000,'{NOW}','{NOW}','2026-03-01','2026-02-28')"
+        "INSERT INTO coffee_bag(workspace_id,public_id,coffee_id,purchased_weight_mg,created_at,updated_at,roast_date,opened_on) "
+        f"VALUES (1,substr(lower(hex(randomblob(18))),1,36),{db.coffee_id},1000,'{NOW}','{NOW}','2026-03-01','2026-02-28')"
     )
 
 
@@ -572,8 +572,8 @@ def test_bag_date_storage_class_and_order(db):
 )
 def test_bag_price_currency(db, price, currency, good):
     sql = (
-        "INSERT INTO coffee_bag(coffee_id,purchased_weight_mg,created_at,updated_at,price_minor,currency) "
-        f"VALUES ({db.coffee_id},1000,'{NOW}','{NOW}',?,?)"
+        "INSERT INTO coffee_bag(workspace_id,public_id,coffee_id,purchased_weight_mg,created_at,updated_at,price_minor,currency) "
+        f"VALUES (1,substr(lower(hex(randomblob(18))),1,36),{db.coffee_id},1000,'{NOW}','{NOW}',?,?)"
     )
     if good:
         db.ok(sql, price, currency)
@@ -587,8 +587,8 @@ def test_bag_price_currency(db, price, currency, good):
 )
 def test_bag_weight_range_and_type(db, weight, good):
     sql = (
-        "INSERT INTO coffee_bag(coffee_id,purchased_weight_mg,created_at,updated_at) "
-        f"VALUES ({db.coffee_id},?,'{NOW}','{NOW}')"
+        "INSERT INTO coffee_bag(workspace_id,public_id,coffee_id,purchased_weight_mg,created_at,updated_at) "
+        f"VALUES (1,substr(lower(hex(randomblob(18))),1,36),{db.coffee_id},?,'{NOW}','{NOW}')"
     )
     if good:
         db.ok(sql, weight)
@@ -599,8 +599,8 @@ def test_bag_weight_range_and_type(db, weight, good):
 @pytest.mark.parametrize("days,good", [(0, True), (365, True), (-1, False), (366, False), (1.5, False)])
 def test_bag_rest_days(db, days, good):
     sql = (
-        "INSERT INTO coffee_bag(coffee_id,purchased_weight_mg,created_at,updated_at,rest_days) "
-        f"VALUES ({db.coffee_id},1000,'{NOW}','{NOW}',?)"
+        "INSERT INTO coffee_bag(workspace_id,public_id,coffee_id,purchased_weight_mg,created_at,updated_at,rest_days) "
+        f"VALUES (1,substr(lower(hex(randomblob(18))),1,36),{db.coffee_id},1000,'{NOW}','{NOW}',?)"
     )
     if good:
         db.ok(sql, days)
@@ -611,8 +611,8 @@ def test_bag_rest_days(db, days, good):
 @pytest.mark.parametrize("blank", sorted(BLANKS))
 def test_bag_notes_not_blank(db, blank):
     sql = (
-        "INSERT INTO coffee_bag(coffee_id,purchased_weight_mg,created_at,updated_at,notes) "
-        f"VALUES ({db.coffee_id},1000,'{NOW}','{NOW}',{{}})"
+        "INSERT INTO coffee_bag(workspace_id,public_id,coffee_id,purchased_weight_mg,created_at,updated_at,notes) "
+        f"VALUES (1,substr(lower(hex(randomblob(18))),1,36),{db.coffee_id},1000,'{NOW}','{NOW}',{{}})"
     )
     db.bad(sql.format(BLANKS[blank]))
     db.ok(sql.format("'fruity'"))
@@ -625,8 +625,8 @@ HASH = "a" * 64
 
 def _idem(key="key-12345678", op="op", h=HASH, status=201, body="'{}'"):
     return (
-        "INSERT INTO idempotency_key(key,operation,request_hash,status_code,response_json,created_at) "
-        f"VALUES (?,?,?,?,{body},'{NOW}')",
+        "INSERT INTO idempotency_key(workspace_id,key,operation,request_hash,status_code,response_json,created_at) "
+        f"VALUES (1,?,?,?,?,{body},'{NOW}')",
         (key, op, h, status),
     )
 
@@ -675,23 +675,23 @@ def test_insert_or_replace_cannot_rewrite_a_bag_even_without_foreign_keys(migrat
     try:
         assert con.execute("PRAGMA foreign_keys").fetchone()[0] == 0  # raw connection default
         con.execute(
-            "INSERT INTO coffee(name,is_blend,is_favorite,created_at,updated_at) VALUES ('c',0,0,?,?)",
+            "INSERT INTO coffee (workspace_id, public_id, name,is_blend,is_favorite,created_at,updated_at) VALUES (1, substr(lower(hex(randomblob(18))),1,36), 'c',0,0,?,?)",
             (NOW, NOW),
         )
         con.execute(
-            "INSERT INTO coffee_bag(coffee_id,purchased_weight_mg,created_at,updated_at) VALUES (1,250000,?,?)",
+            "INSERT INTO coffee_bag (workspace_id, public_id, coffee_id,purchased_weight_mg,created_at,updated_at) VALUES (1, substr(lower(hex(randomblob(18))),1,36), 1,250000,?,?)",
             (NOW, NOW),
         )
         con.execute(
-            "INSERT INTO inventory_event(bag_id,event_type,delta_mg,occurred_at,created_at) "
-            "VALUES (1,'purchase',250000,?,?)",
+            "INSERT INTO inventory_event (workspace_id, public_id, bag_id,event_type,delta_mg,occurred_at,created_at) "
+            "VALUES (1, substr(lower(hex(randomblob(18))),1,36), 1,'purchase',250000,?,?)",
             (NOW, NOW),
         )
         con.commit()
         with pytest.raises(sqlite3.IntegrityError, match="coffee_bag_immutable"):
             con.execute(
-                "INSERT OR REPLACE INTO coffee_bag(id,coffee_id,purchased_weight_mg,created_at,updated_at) "
-                "VALUES (1,1,1,?,?)",
+                "INSERT OR REPLACE INTO coffee_bag(workspace_id,public_id,id,coffee_id,purchased_weight_mg,created_at,updated_at) "
+                "VALUES (1,substr(lower(hex(randomblob(18))),1,36),1,1,1,?,?)",
                 (NOW, NOW),
             )
         assert con.execute("SELECT purchased_weight_mg FROM coffee_bag WHERE id=1").fetchone()[0] == 250000

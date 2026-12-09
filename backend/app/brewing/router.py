@@ -43,13 +43,13 @@ from app.brewing.schemas import (
     VersionCreate,
     VersionRead,
 )
-from app.db.session import get_db
+from app.identity.deps import WorkspaceDB
 from app.inventory.idempotency import idempotency_key
 from app.library.schemas import MAX_ID, Page
 
 router = APIRouter(prefix="/api/v1")
 
-DB = Annotated[Session, Depends(get_db)]
+DB = WorkspaceDB  # bound to the verified caller's workspace (ADR-10)
 Key = Annotated[str, Depends(idempotency_key)]
 EntityId = Annotated[int, Path(ge=1, le=MAX_ID)]
 OptId = Annotated[Optional[int], Query(ge=1, le=MAX_ID)]

@@ -1,5 +1,6 @@
 """Freshness derivation, timezone-dependent dates and money round-trips through the API."""
 
+from tests.auth_helpers import relogin
 from datetime import datetime, timezone
 
 import pytest
@@ -77,6 +78,7 @@ def test_future_roast_date_clamps_days_since_roast(api, clock):
 
 def test_leap_day(api, clock):
     clock.set(datetime(2028, 3, 1, 12, tzinfo=timezone.utc))
+    relogin(api)  # the fake clock jumped past the session's lifetime
     cid = make_coffee(api, default_rest_days=14)["id"]
     f = mk_bag(api, cid, roast_date="2028-02-29")["bag"]["freshness"]
     assert f["days_since_roast"] == 1 and f["ready_from"] == "2028-03-14"

@@ -45,12 +45,30 @@ class Settings(BaseSettings):
     # Asia/Jakarta, Asia/Kuala_Lumpur or UTC. Containers need OS tzdata
     # (e.g. the tzdata package in slim images); no Python dependency is added.
     timezone: str = "UTC"
+    # Identity (ADR-10). Registration is closed unless the operator enables invites.
+    registration: Literal["closed", "invite"] = "closed"
+    # Secure cookies; default on in production. Browsers treat http://localhost and
+    # *.localhost as secure contexts, so Secure cookies work on the loopback alpha too.
+    cookie_secure: Optional[bool] = None
+    access_token_ttl_s: int = 15 * 60
+    refresh_idle_ttl_s: int = 14 * 24 * 3600
+    session_absolute_ttl_s: int = 90 * 24 * 3600
+    # Comma-separated host names the /api answers on (empty = any host).
+    allowed_hosts: str = ""
 
     @field_validator("timezone")
     @classmethod
     def _validate_timezone(cls, value: str) -> str:
         _load_zone(value)
         return value
+
+    @property
+    def allowed_host_list(self) -> frozenset[str]:
+        return frozenset(h.strip().lower() for h in self.allowed_hosts.split(",") if h.strip())
+
+    @property
+    def secure_cookies(self) -> bool:
+        return self.env == "production" if self.cookie_secure is None else self.cookie_secure
 
     @property
     def resolved_data_dir(self) -> Path:

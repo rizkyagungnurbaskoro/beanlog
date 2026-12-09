@@ -34,6 +34,7 @@ from sqlalchemy.orm import Session
 
 from app.core import clock
 from app.core.errors import AppError, guarded
+from app.db.ownership import WorkspaceContextError, bound_workspace
 from app.db.session import write_transaction
 from app.inventory.models import IdempotencyKey
 
@@ -102,7 +103,10 @@ def run_idempotent(
     """
     digest = request_hash(operation, path, body)
     with write_transaction(db):
-        stored = db.get(IdempotencyKey, key)
+        workspace_id = bound_workspace(db)
+        if workspace_id is None:
+            raise WorkspaceContextError("Idempotent writes need a workspace context.")
+        stored = db.get(IdempotencyKey, (workspace_id, key))
         if stored is not None:
             if stored.operation != operation or stored.request_hash != digest:
                 raise IdempotencyError(
@@ -115,6 +119,7 @@ def run_idempotent(
             text = json.dumps(jsonable_encoder(result), separators=(",", ":"))
             db.add(
                 IdempotencyKey(
+                    workspace_id=workspace_id,
                     key=key,
                     operation=operation,
                     request_hash=digest,

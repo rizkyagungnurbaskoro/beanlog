@@ -1,7 +1,8 @@
 // Brewing Lab browser acceptance (Phase 4, brief §24): 20 journeys + console/network/error-state checks.
 // Not part of CI. Requires playwright-core and a system Chrome outside this repository (no package.json change),
-// an isolated backend and frontend (BASE / API env vars), and a preview-seeded database. Never point it at personal data.
+// an isolated backend and frontend (BASE / API env vars), and a preview-seeded database (sign-in: ACCEPT_CREDENTIALS=<data dir>/preview-account.txt). Never point it at personal data.
 import { chromium } from 'playwright-core'
+import { authorizeNodeFetch, signInContext } from './auth.mjs'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -22,9 +23,11 @@ async function step(id, fn, critical = true) {
 const j = async (p, init) => { const r = await fetch(API + p, init); return r.status === 204 ? null : r.json() }
 const EXPECTED = [/\/complete -> net::ERR_FAILED|ERR_FAILED/]
 
+await authorizeNodeFetch(API) // Phase 7A: every API call is authenticated
 const browser = await chromium.launch({ channel: 'chrome', headless: true })
 async function mkctx(opts = {}) {
   const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, ...opts })
+  await signInContext(ctx, BASE)
   const page = await ctx.newPage()
   page.on('console', (m) => { if (m.type() === 'error') consoleErrors.push(`[${page.url()}] ${m.text()}`) })
   page.on('pageerror', (e) => consoleErrors.push(`[${page.url()}] PAGEERROR ${e.message}`))

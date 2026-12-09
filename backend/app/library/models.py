@@ -13,6 +13,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.clock import utcnow
 from app.db.base import Base
+from app.db.ownership import HasPublicId, WorkspaceOwned
 from app.db.types import UTCDateTime
 
 
@@ -40,7 +41,7 @@ def _not_blank(col: str) -> str:
     return f"typeof({col})='text' AND length(trim({col}, char({_BLANK_CHARS})))>0"
 
 
-class Roaster(Base):
+class Roaster(WorkspaceOwned, HasPublicId, Base):
     __tablename__ = "roaster"
     __table_args__ = (
         CheckConstraint(_not_blank("name"), name="name_not_blank"),
@@ -67,7 +68,7 @@ class Roaster(Base):
         return self.archived_at is not None
 
 
-class Coffee(Base):
+class Coffee(WorkspaceOwned, HasPublicId, Base):
     __tablename__ = "coffee"
     __table_args__ = (
         CheckConstraint(_not_blank("name"), name="name_not_blank"),
@@ -146,7 +147,7 @@ class Coffee(Base):
         return self.wishlisted_at is not None
 
 
-class CoffeeTastingNote(Base):
+class CoffeeTastingNote(WorkspaceOwned, Base):
     __tablename__ = "coffee_tasting_note"
     __table_args__ = (
         UniqueConstraint("coffee_id", "position", name="uq_coffee_tasting_note_coffee_id_position"),

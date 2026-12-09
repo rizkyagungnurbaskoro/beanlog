@@ -2,6 +2,8 @@
 
 import pytest
 
+from tests.auth_helpers import AUTH_STATEMENTS
+
 from tests.helpers import make_coffee, make_roaster
 from tests.inv_helpers import (
     B, C, G250, KG50, consume, db_rows, events, field_codes, finish, cancel, get_bag, mk_bag, post,
@@ -427,4 +429,4 @@ def test_bag_list_statement_count_constant(api, migrated_db):
         mk_bag(api, make_coffee(api)["id"])
     assert api.get(B, params={"limit": 200}).json()["total"] == 15
     large = _count_statements(engine, lambda: api.get(B, params={"limit": 200}))
-    assert small == large and small <= 4
+    assert small == large and small <= 4 + AUTH_STATEMENTS

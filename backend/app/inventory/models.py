@@ -24,6 +24,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.clock import utcnow
 from app.db.base import Base
+from app.db.ownership import HasPublicId, WorkspaceOwned
 from app.db.types import UTCDateTime
 from app.library.models import _int_range, _not_blank
 
@@ -46,7 +47,7 @@ def _date_text(col: str) -> str:
 _EVENT_TYPE_LIST = ",".join(f"'{t}'" for t in EVENT_TYPES)
 
 
-class CoffeeBag(Base):
+class CoffeeBag(WorkspaceOwned, HasPublicId, Base):
     __tablename__ = "coffee_bag"
     __table_args__ = (
         CheckConstraint(
@@ -99,7 +100,7 @@ class CoffeeBag(Base):
     )
 
 
-class InventoryEvent(Base):
+class InventoryEvent(WorkspaceOwned, HasPublicId, Base):
     __tablename__ = "inventory_event"
     __table_args__ = (
         CheckConstraint(f"event_type IN ({_EVENT_TYPE_LIST})", name="event_type_values"),
@@ -152,7 +153,7 @@ class InventoryEvent(Base):
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False, default=utcnow)
 
 
-class IdempotencyKey(Base):
+class IdempotencyKey(WorkspaceOwned, Base):
     """Stored response of a completed write, replayed for a repeated key. Kept indefinitely."""
 
     __tablename__ = "idempotency_key"
@@ -171,6 +172,11 @@ class IdempotencyKey(Base):
         ),
     )
 
+    # Keys are scoped to a workspace (ADR-10): one workspace can never replay, or
+    # learn about, another workspace's stored response.
+    workspace_id: Mapped[int] = mapped_column(
+        ForeignKey("workspace.id", ondelete="RESTRICT"), primary_key=True
+    )
     key: Mapped[str] = mapped_column(String, primary_key=True)
     operation: Mapped[str] = mapped_column(String, nullable=False)
     request_hash: Mapped[str] = mapped_column(String, nullable=False)

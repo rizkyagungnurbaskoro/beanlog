@@ -7,6 +7,7 @@
 #   scripts/preview.sh stop     stop only the processes this script started
 #   scripts/preview.sh reset    stop, delete preview DB + photos, then run setup again
 #
+# Data: BEANLOG_PREVIEW_DIR (default backend/preview-data) selects another isolated preview.
 # Ports: BEANLOG_PREVIEW_API_PORT (default 8000) and BEANLOG_PREVIEW_WEB_PORT (default 5173),
 # e.g. BEANLOG_PREVIEW_API_PORT=8001 BEANLOG_PREVIEW_WEB_PORT=5174 scripts/preview.sh start
 #
@@ -17,7 +18,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BACKEND="$ROOT/backend"
 FRONTEND="$ROOT/frontend"
-PREVIEW_DIR="$BACKEND/preview-data"
+PREVIEW_DIR="${BEANLOG_PREVIEW_DIR:-$BACKEND/preview-data}"  # override for a second, isolated preview
 RUN_DIR="$PREVIEW_DIR/run"
 PY="$BACKEND/.venv/bin/python"
 API_PORT="${BEANLOG_PREVIEW_API_PORT:-8000}"
@@ -66,13 +67,16 @@ start() {
   elif port_busy "$WEB_PORT"; then echo "port $WEB_PORT is in use by another process; not starting the frontend (set BEANLOG_PREVIEW_WEB_PORT)" >&2; exit 1
   else
     # A production build served by `vite preview` (no dev-server lock, no HMR); /api is proxied.
-    (cd "$FRONTEND" && VITE_BEANLOG_PREVIEW=1 ./node_modules/.bin/vite build --logLevel warn >"$RUN_DIR/frontend-build.log" 2>&1)
-    (cd "$FRONTEND"; BEANLOG_API_ORIGIN="http://127.0.0.1:$API_PORT" nohup ./node_modules/.bin/vite preview --host 127.0.0.1 --port "$WEB_PORT" --strictPort >"$RUN_DIR/frontend.log" 2>&1 & echo $! >"$frontend_pid")
+    # Each preview builds into its own run directory, so a second preview never replaces
+    # the files another running preview serves (frontend/dist is left alone).
+    (cd "$FRONTEND" && VITE_BEANLOG_PREVIEW=1 ./node_modules/.bin/vite build --logLevel warn --outDir "$RUN_DIR/dist" --emptyOutDir >"$RUN_DIR/frontend-build.log" 2>&1)
+    (cd "$FRONTEND"; BEANLOG_API_ORIGIN="http://127.0.0.1:$API_PORT" nohup ./node_modules/.bin/vite preview --host 127.0.0.1 --port "$WEB_PORT" --strictPort --outDir "$RUN_DIR/dist" --bypass-lock >"$RUN_DIR/frontend.log" 2>&1 & echo $! >"$frontend_pid")
   fi
   wait_for "http://127.0.0.1:$API_PORT/health/ready" "backend"
-  wait_for "http://127.0.0.1:$WEB_PORT/api/v1/inventory/summary" "frontend (with API proxy)"
+  wait_for "http://127.0.0.1:$WEB_PORT/api/v1/auth/config" "frontend (with API proxy)"
   echo
   echo "BeanLog preview: http://127.0.0.1:$WEB_PORT   (API docs: http://127.0.0.1:$API_PORT/docs)"
+  echo "Sign in with the synthetic account in $PREVIEW_DIR/preview-account.txt"
 }
 
 stop_one() { # pidfile, label
@@ -110,5 +114,5 @@ case "${1:-}" in
   stop) stop ;;
   status) status ;;
   reset) reset ;;
-  *) sed -n '2,10p' "$0"; exit 1 ;;
+  *) sed -n '2,12p' "$0"; exit 1 ;;
 esac

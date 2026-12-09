@@ -12,6 +12,7 @@ from app.inventory import models as inventory_models  # noqa: F401
 from app.library import models as library_models  # noqa: F401
 from app.photos import models as photo_models  # noqa: F401
 from app.brewing import models as brewing_models  # noqa: F401
+from app.identity import models as identity_models  # noqa: F401
 from app.sensory import models as sensory_models  # noqa: F401
 
 config = context.config
@@ -45,7 +46,7 @@ def run_migrations_offline() -> None:
 
 def run_migrations_online() -> None:
     # Same engine factory as the app, so PRAGMA foreign_keys=ON stays on.
-    engine = create_db_engine(get_url(), poolclass=NullPool)
+    engine = create_db_engine(get_url(), poolclass=NullPool, transactional_ddl=True)
     with engine.connect() as connection:
         context.configure(
             connection=connection,

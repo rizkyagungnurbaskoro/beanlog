@@ -13,17 +13,25 @@ from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import Pool
 
 from app.core.config import ConfigError, get_settings
+from app.db.ownership import check_statement
 from app.core.errors import DatabaseBusyError, LedgerTransactionError, is_lock_error
 
 logger = logging.getLogger(__name__)
 
 
 def create_db_engine(
-    url: str, poolclass: Optional[type[Pool]] = None, busy_timeout_s: float = 5.0
+    url: str,
+    poolclass: Optional[type[Pool]] = None,
+    busy_timeout_s: float = 5.0,
+    transactional_ddl: bool = False,
 ) -> Engine:
     """Create a SQLite engine with foreign keys enforced on every connection.
 
     ``busy_timeout_s`` is how long a connection waits for the write lock.
+    ``transactional_ddl`` (migrations): pysqlite normally commits before DDL such as
+    ALTER TABLE or DROP TRIGGER, so a failed migration could leave half its changes.
+    With it, the driver's implicit transaction handling is off and SQLAlchemy emits
+    BEGIN itself, so every statement of a migration commits or rolls back together.
     """
     kwargs: dict[str, Any] = {}
     if poolclass is not None:
@@ -37,6 +45,19 @@ def create_db_engine(
         cursor = dbapi_connection.cursor()
         cursor.execute("PRAGMA foreign_keys=ON")
         cursor.close()
+        if transactional_ddl:
+            dbapi_connection.isolation_level = None
+
+    @event.listens_for(engine, "before_cursor_execute")
+    def _workspace_guard(_conn: Any, _cursor: Any, statement: str, params: Any, context: Any, _many: bool) -> None:
+        if context is not None:
+            check_statement(statement, context.execution_options, params)
+
+    if transactional_ddl:
+
+        @event.listens_for(engine, "begin")
+        def _begin(conn: Any) -> None:
+            conn.exec_driver_sql("BEGIN")
 
     return engine
 

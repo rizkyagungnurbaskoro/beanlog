@@ -289,9 +289,9 @@ def test_cupping_triggers_hold_without_the_service(api):
     post(api, f"{C}/{s['id']}/complete", {})
     con = raw()
     with pytest.raises(sqlite3.IntegrityError, match="sensory_cupping_completed"):
-        con.execute("INSERT INTO tasting (tasted_at,time_known,context,cupping_session_id,sample_label,sample_position,"
+        con.execute("INSERT INTO tasting (workspace_id,public_id,tasted_at,time_known,context,cupping_session_id,sample_label,sample_position,"
                     "is_preferred,observed_notes,stages,purchased,created_at,updated_at) VALUES "
-                    "('2026-01-01 00:00:00.000000',1,'cupping',?,'X',5,0,'[]','[]',0,"
+                    "(1,substr(lower(hex(randomblob(18))),1,36),'2026-01-01 00:00:00.000000',1,'cupping',?,'X',5,0,'[]','[]',0,"
                     "'2026-01-01 00:00:00.000000','2026-01-01 00:00:00.000000')", (s["id"],))  # fmt: skip
     with pytest.raises(sqlite3.IntegrityError, match="sensory_cupping_completed"):
         con.execute("DELETE FROM tasting WHERE cupping_session_id=?", (s["id"],))
@@ -387,8 +387,8 @@ def test_visit_photo_limit_trigger(api):
     con = raw()
     row = con.execute("SELECT storage_key, content_type, byte_size, width, height, sha256 FROM visit_photo LIMIT 1").fetchone()
     with pytest.raises(sqlite3.IntegrityError, match="sensory_visit_photo_limit"):
-        con.execute("INSERT INTO visit_photo (visit_id,storage_key,content_type,byte_size,width,height,sha256,position,created_at)"
-                    " VALUES (?,?,?,?,?,?,?,11,'2026-01-01 00:00:00.000000')",
+        con.execute("INSERT INTO visit_photo (workspace_id, public_id, visit_id,storage_key,content_type,byte_size,width,height,sha256,position,created_at)"
+                    " VALUES (1, substr(lower(hex(randomblob(18))),1,36), ?,?,?,?,?,?,?,11,'2026-01-01 00:00:00.000000')",
                     (v["id"], "f" * 32 + ".png", *row[1:5], "e" * 64))  # fmt: skip
     with pytest.raises(sqlite3.IntegrityError, match="sensory_visit_photo_immutable"):
         con.execute("UPDATE visit_photo SET sha256=? WHERE id=(SELECT min(id) FROM visit_photo)", ("d" * 64,))

@@ -1,0 +1,606 @@
+"""Accounts, sessions, refresh rotation, throttling and invites (ADR-10).
+
+Every function takes an *identity* session: a plain session that is never bound to a
+workspace (identity tables are not workspace-owned). Use cases that change counters,
+rotate tokens or create accounts run inside ``write_transaction`` so concurrent
+requests serialise on SQLite's write lock.
+
+Nothing here logs an email address, password, token or token digest.
+"""
+
+from __future__ import annotations
+
+import logging
+import re
+import unicodedata
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from typing import Optional
+
+from sqlalchemy import select, update
+from sqlalchemy.orm import Session
+
+from app.core import clock
+from app.core.config import get_settings
+from app.core.errors import AppError, ConflictError, DomainValidationError
+from app.db.session import write_transaction
+from app.identity import passwords, tokens
+from app.identity.models import (
+    AuthEvent,
+    AuthRefreshToken,
+    AuthSession,
+    AuthThrottle,
+    RegistrationInvite,
+    UserAccount,
+    Workspace,
+    WorkspaceMembership,
+)
+
+logger = logging.getLogger(__name__)
+
+THROTTLE_WINDOW = timedelta(minutes=15)
+LOGIN_ACCOUNT_LIMIT = 5
+LOGIN_CLIENT_LIMIT = 30
+REGISTER_CLIENT_LIMIT = 10
+REFRESH_GRACE = timedelta(seconds=30)
+INVITE_TTL = timedelta(days=7)
+MAX_EMAIL = 254
+_EMAIL = re.compile(r"[^@\s]{1,64}@[^@\s.]+(\.[^@\s.]+)+")
+
+
+# --- errors -------------------------------------------------------------------
+
+
+class AuthError(AppError):
+    status_code = 401
+
+    def __init__(self, code: str, detail: str) -> None:
+        super().__init__(detail, code=code, headers={"WWW-Authenticate": "Bearer"})
+
+
+def invalid_credentials() -> AuthError:
+    return AuthError("invalid_credentials", "The email or password is incorrect.")
+
+
+def session_invalid() -> AuthError:
+    return AuthError("session_invalid", "Your session has ended. Sign in again.")
+
+
+def access_expired() -> AuthError:
+    return AuthError("access_expired", "Your access token has expired; refresh the session.")
+
+
+def not_authenticated() -> AuthError:
+    return AuthError("not_authenticated", "Sign in to continue.")
+
+
+class TooManyAttempts(AppError):
+    status_code = 429
+    code = "too_many_attempts"
+
+    def __init__(self, retry_after_s: int) -> None:
+        super().__init__(
+            "Too many attempts. Try again later.",
+            headers={"Retry-After": str(max(1, retry_after_s))},
+        )
+
+
+class Forbidden(AppError):
+    status_code = 403
+
+    def __init__(self, code: str, detail: str) -> None:
+        super().__init__(detail, code=code)
+
+
+def _field_error(field: str, code: str, message: str) -> DomainValidationError:
+    return DomainValidationError([{"in": "body", "field": field, "code": code, "message": message}])
+
+
+# --- emails -------------------------------------------------------------------
+
+
+def normalise_email(raw: str) -> tuple[str, str]:
+    """(display form, normalised identifier). Raises 422 ``email_invalid``."""
+    display = unicodedata.normalize("NFKC", raw).strip()
+    normalised = display.lower()
+    if len(normalised) > MAX_EMAIL or _EMAIL.fullmatch(normalised) is None:
+        raise _field_error("email", "email_invalid", "Enter a valid email address.")
+    return display, normalised
+
+
+# --- audit and throttling -----------------------------------------------------
+
+
+def _audit(db: Session, event_type: str, user_id: Optional[int] = None, session_id: Optional[int] = None) -> None:
+    db.add(AuthEvent(event_type=event_type, user_id=user_id, session_id=session_id, created_at=clock.utcnow()))
+
+
+def _throttle_key(value: str) -> str:
+    return tokens.digest(value)
+
+
+def _retry_after(db: Session, scope: str, key: str, now: datetime) -> Optional[int]:
+    row = db.get(AuthThrottle, (scope, _throttle_key(key)))
+    if row is not None and row.locked_until is not None and row.locked_until > now:
+        return int((row.locked_until - now).total_seconds()) + 1
+    return None
+
+
+def _fail(db: Session, scope: str, key: str, limit: int, now: datetime) -> None:
+    pk = (scope, _throttle_key(key))
+    row = db.get(AuthThrottle, pk)
+    if row is None:
+        row = AuthThrottle(scope=scope, key_hash=pk[1], window_started_at=now, failures=0)
+        db.add(row)
+    elif row.window_started_at + THROTTLE_WINDOW <= now and (row.locked_until is None or row.locked_until <= now):
+        row.window_started_at, row.failures, row.locked_until = now, 0, None
+    row.failures += 1
+    if row.failures >= limit:
+        row.locked_until = now + THROTTLE_WINDOW
+
+
+def _refund(db: Session, scope: str, key: str) -> None:
+    """Undo one pre-counted attempt that turned out to succeed (never below zero,
+    never lifts an existing lock)."""
+    row = db.get(AuthThrottle, (scope, _throttle_key(key)))
+    if row is not None and row.failures > 0 and row.locked_until is None:
+        row.failures -= 1
+
+
+def _clear(db: Session, scope: str, key: str) -> None:
+    row = db.get(AuthThrottle, (scope, _throttle_key(key)))
+    if row is not None:
+        db.delete(row)
+
+
+# --- accounts -----------------------------------------------------------------
+
+
+def _new_account(db: Session, email: str, password: str, display_name: Optional[str]) -> UserAccount:
+    display, normalised = normalise_email(email)
+    problem = passwords.policy_problem(password, normalised)
+    if problem is not None:
+        raise _field_error("password", problem, "Choose a longer, less common password (at least 12 characters).")
+    if db.scalar(select(UserAccount.id).where(UserAccount.email_normalized == normalised)) is not None:
+        raise ConflictError("account_unavailable", "An account cannot be created with this email.")
+    now = clock.utcnow()
+    user = UserAccount(
+        email=display, email_normalized=normalised, display_name=(display_name or None),
+        password_hash=passwords.hash_password(password), password_changed_at=now,
+        created_at=now, updated_at=now,
+    )  # fmt: skip
+    db.add(user)
+    db.flush()
+    return user
+
+
+def _own(db: Session, user: UserAccount, workspace: Workspace) -> None:
+    db.add(WorkspaceMembership(workspace_id=workspace.id, user_id=user.id, role="owner", created_at=clock.utcnow()))
+
+
+def create_account(db: Session, email: str, password: str, display_name: Optional[str] = None) -> UserAccount:
+    """New account with a new, empty personal workspace (operator CLI and invites)."""
+    with write_transaction(db):
+        user = _new_account(db, email, password, display_name)
+        workspace = Workspace(name="Personal workspace", kind="personal", legacy_unclaimed=False, created_at=clock.utcnow())
+        db.add(workspace)
+        db.flush()
+        _own(db, user, workspace)
+        _audit(db, "account_created", user.id)
+    return user
+
+
+def claim_legacy(db: Session, email: str, password: str, display_name: Optional[str] = None) -> UserAccount:
+    """Attach the migration's unclaimed legacy workspace to a NEW account. Operator only."""
+    with write_transaction(db):
+        workspace = db.scalar(select(Workspace).where(Workspace.legacy_unclaimed.is_(True)))
+        if workspace is None:
+            raise ConflictError("no_legacy_workspace", "There is no unclaimed legacy workspace.")
+        user = _new_account(db, email, password, display_name)
+        workspace.legacy_unclaimed = False
+        _own(db, user, workspace)
+        _audit(db, "legacy_claimed", user.id)
+    return user
+
+
+def reset_password(db: Session, email: str, password: str) -> None:
+    """Operator recovery: set a new password and end every session of the account."""
+    with write_transaction(db):
+        _, normalised = normalise_email(email)
+        user = db.scalar(select(UserAccount).where(UserAccount.email_normalized == normalised))
+        if user is None:
+            raise ConflictError("account_not_found", "No such account.")
+        problem = passwords.policy_problem(password, normalised)
+        if problem is not None:
+            raise _field_error("password", problem, "Choose a longer, less common password.")
+        now = clock.utcnow()
+        user.password_hash, user.password_changed_at = passwords.hash_password(password), now
+        _revoke_all(db, user.id, "operator", now)
+        _audit(db, "password_reset_by_operator", user.id)
+
+
+def disable_account(db: Session, email: str) -> None:
+    """Operator: block sign-in and end every session; the workspace data is kept."""
+    with write_transaction(db):
+        _, normalised = normalise_email(email)
+        user = db.scalar(select(UserAccount).where(UserAccount.email_normalized == normalised))
+        if user is None:
+            raise ConflictError("account_not_found", "No such account.")
+        now = clock.utcnow()
+        user.disabled_at = user.disabled_at or now
+        _revoke_all(db, user.id, "operator", now)
+        _audit(db, "account_disabled_by_operator", user.id)
+
+
+# --- invites ------------------------------------------------------------------
+
+
+def create_invite(db: Session, note: Optional[str] = None, ttl: timedelta = INVITE_TTL) -> str:
+    """Return a single-use invite code; only its digest is stored."""
+    code = tokens.new_token(tokens.INVITE_PREFIX)
+    now = clock.utcnow()
+    with write_transaction(db):
+        db.add(RegistrationInvite(code_hash=tokens.digest(code), note=note, created_at=now, expires_at=now + ttl))
+        _audit(db, "invite_created")
+    return code
+
+
+def register(db: Session, *, email: str, password: str, invite_code: str, display_name: Optional[str], client_addr: str) -> UserAccount:
+    if get_settings().registration != "invite":
+        raise Forbidden("registration_closed", "Registration is closed.")
+    now = clock.utcnow()
+    failed: Optional[AppError] = None
+    with write_transaction(db):
+        retry = _retry_after(db, "register_client", client_addr, now)
+        if retry is not None:
+            raise TooManyAttempts(retry)
+        invite = None
+        if tokens.well_formed(invite_code, tokens.INVITE_PREFIX):
+            invite = db.scalar(select(RegistrationInvite).where(RegistrationInvite.code_hash == tokens.digest(invite_code)))
+        if invite is None or invite.used_at is not None or invite.expires_at <= now:
+            _fail(db, "register_client", client_addr, REGISTER_CLIENT_LIMIT, now)
+            failed = Forbidden("invite_invalid", "This invite code is not valid.")
+        else:
+            try:
+                user = _new_account(db, email, password, display_name)
+            except ConflictError as exc:
+                # an existing email: counts against the client like a bad invite, so an
+                # invite holder cannot probe many addresses (the invite stays unused)
+                _fail(db, "register_client", client_addr, REGISTER_CLIENT_LIMIT, now)
+                failed = exc
+        if failed is None and invite is not None:
+            workspace = Workspace(name="Personal workspace", kind="personal", legacy_unclaimed=False, created_at=now)
+            db.add(workspace)
+            db.flush()
+            _own(db, user, workspace)
+            invite.used_at, invite.used_by_user_id = now, user.id
+            _audit(db, "account_registered", user.id)
+    if failed is not None:
+        raise failed
+    return user
+
+
+# --- sessions -----------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Principal:
+    user_id: int
+    user_public_id: str
+    email: str
+    display_name: Optional[str]
+    workspace_id: int
+    workspace_public_id: str
+    workspace_name: str
+    session_id: int
+    session_public_id: str
+    client: str
+
+
+@dataclass(frozen=True)
+class IssuedTokens:
+    session: AuthSession
+    access_token: str
+    refresh_token: str
+    access_expires_at: datetime
+    refresh_expires_at: datetime
+
+
+def _owned_workspace(db: Session, user_id: int) -> Optional[Workspace]:
+    return db.scalar(
+        select(Workspace)
+        .join(WorkspaceMembership, WorkspaceMembership.workspace_id == Workspace.id)
+        .where(WorkspaceMembership.user_id == user_id, WorkspaceMembership.role == "owner")
+    )
+
+
+def _issue(db: Session, session: AuthSession, now: datetime, previous: Optional[AuthRefreshToken] = None) -> IssuedTokens:
+    s = get_settings()
+    access = tokens.new_token(tokens.ACCESS_PREFIX)
+    refresh = tokens.new_token(tokens.REFRESH_PREFIX)
+    access_exp = min(now + timedelta(seconds=s.access_token_ttl_s), session.expires_at)
+    refresh_exp = min(now + timedelta(seconds=s.refresh_idle_ttl_s), session.expires_at)
+    session.previous_access_token_hash = session.access_token_hash
+    session.access_token_hash = tokens.digest(access)
+    session.access_expires_at = access_exp
+    session.last_seen_at = now
+    row = AuthRefreshToken(
+        session_id=session.id, token_hash=tokens.digest(refresh), created_at=now,
+        expires_at=refresh_exp, parent_id=previous.id if previous is not None else None,
+    )  # fmt: skip
+    db.add(row)
+    db.flush()
+    return IssuedTokens(session, access, refresh, access_exp, refresh_exp)
+
+
+def login(db: Session, *, email: str, password: str, client: str, device_label: Optional[str], client_addr: str) -> IssuedTokens:
+    """Generic 401 for every credential failure; 429 while throttled."""
+    now = clock.utcnow()
+    try:
+        _, normalised = normalise_email(email)
+    except DomainValidationError:
+        normalised = None
+    account_key = normalised or "invalid"
+    # Count the attempt *before* the slow verify, in its own short write transaction, so
+    # a parallel burst cannot run more guesses than the limit; success refunds it.
+    with write_transaction(db):
+        for scope, key in (("login_account", account_key), ("login_client", client_addr)):
+            retry = _retry_after(db, scope, key, now)
+            if retry is not None:
+                break
+        else:
+            _fail(db, "login_account", account_key, LOGIN_ACCOUNT_LIMIT, now)
+            _fail(db, "login_client", client_addr, LOGIN_CLIENT_LIMIT, now)
+    if retry is not None:
+        raise TooManyAttempts(retry)
+    user = None
+    if normalised is not None:
+        user = db.scalar(select(UserAccount).where(UserAccount.email_normalized == normalised))
+    ok = passwords.verify_password(user.password_hash if user else None, password)
+    workspace = _owned_workspace(db, user.id) if (ok and user is not None) else None
+    ok = ok and user is not None and user.disabled_at is None and workspace is not None
+    db.rollback()  # end the read transaction before taking the write lock
+
+    with write_transaction(db):
+        if not ok:
+            _audit(db, "login_failed", user.id if user else None)  # attempt already counted
+        else:
+            assert user is not None and workspace is not None
+            user = db.get(UserAccount, user.id)
+            assert user is not None
+            if passwords.needs_rehash(user.password_hash):
+                user.password_hash = passwords.hash_password(password)
+            _clear(db, "login_account", account_key)
+            _refund(db, "login_client", client_addr)
+            settings = get_settings()
+            session = AuthSession(
+                user_id=user.id, workspace_id=workspace.id, client=client,
+                device_label=(device_label or None), access_expires_at=now,
+                expires_at=now + timedelta(seconds=settings.session_absolute_ttl_s),
+                created_at=now, last_seen_at=now,
+            )  # fmt: skip
+            db.add(session)
+            db.flush()
+            issued = _issue(db, session, now)
+            _audit(db, "login_succeeded", user.id, session.id)
+    if not ok:
+        raise invalid_credentials()
+    return issued
+
+
+def _session_usable(db: Session, session: AuthSession, now: datetime) -> bool:
+    if session.revoked_at is not None or session.expires_at <= now:
+        return False
+    user = db.get(UserAccount, session.user_id)
+    if user is None or user.disabled_at is not None:
+        return False
+    member = db.scalar(
+        select(WorkspaceMembership.id).where(
+            WorkspaceMembership.workspace_id == session.workspace_id,
+            WorkspaceMembership.user_id == session.user_id,
+        )
+    )
+    return member is not None
+
+
+def refresh(db: Session, refresh_token: str) -> IssuedTokens:
+    """Rotate under the write lock.
+
+    * Unused token: mark it used, retire its unused siblings, issue a child.
+    * Used token presented again within ``REFRESH_GRACE`` of its use: issue another
+      child (a sibling of the first) without retiring anything. Covers a lost response
+      and two tabs refreshing at once, whatever order their cookies land in; whichever
+      sibling is used first retires the rest.
+    * Used token outside the grace period, or a sibling retired by another child's use:
+      reuse. The whole session is revoked.
+    """
+    if not tokens.well_formed(refresh_token, tokens.REFRESH_PREFIX):
+        raise session_invalid()
+    now = clock.utcnow()
+    revoked = False
+    issued: Optional[IssuedTokens] = None
+    with write_transaction(db):
+        row = db.scalar(select(AuthRefreshToken).where(AuthRefreshToken.token_hash == tokens.digest(refresh_token)))
+        session = db.get(AuthSession, row.session_id) if row is not None else None
+        if row is None or session is None or not _session_usable(db, session, now):
+            pass
+        elif row.used_at is None:
+            if row.expires_at > now:
+                row.used_at = now
+                siblings = db.scalars(
+                    select(AuthRefreshToken).where(
+                        AuthRefreshToken.session_id == row.session_id,
+                        AuthRefreshToken.parent_id.is_(row.parent_id) if row.parent_id is None
+                        else AuthRefreshToken.parent_id == row.parent_id,
+                        AuthRefreshToken.id != row.id,
+                        AuthRefreshToken.used_at.is_(None),
+                    )
+                ).all()
+                for sibling in siblings:
+                    # retired, not used: expired at once, so presenting it later is reuse
+                    # (the grace branch requires an unexpired token), never a grace re-issue
+                    sibling.used_at, sibling.expires_at = now, now
+                issued = _issue(db, session, now, previous=row)
+        elif now - row.used_at <= REFRESH_GRACE and row.expires_at > now:
+            issued = _issue(db, session, now, previous=row)
+            _audit(db, "refresh_grace_reissue", session.user_id, session.id)
+        else:
+            _revoke(db, session, "reuse_detected", now)
+            _audit(db, "refresh_reuse_detected", session.user_id, session.id)
+            revoked = True
+    if issued is None:
+        if revoked:
+            logger.warning("refresh token reuse detected; session revoked")
+        raise session_invalid()
+    return issued
+
+
+def authenticate_access(db: Session, access_token: str) -> Principal:
+    """Resolve an access token to a principal: one read joining the session, the
+    account (not disabled) and a live membership of the session's workspace. The
+    membership and account state are checked on every request; the workspace id on
+    the session row is only a cached choice, never trusted alone."""
+    if not tokens.well_formed(access_token, tokens.ACCESS_PREFIX):
+        raise session_invalid()
+    now = clock.utcnow()
+    digest = tokens.digest(access_token)
+    row = db.execute(
+        select(AuthSession, UserAccount, Workspace)
+        .join(UserAccount, UserAccount.id == AuthSession.user_id)
+        .join(Workspace, Workspace.id == AuthSession.workspace_id)
+        .join(
+            WorkspaceMembership,
+            (WorkspaceMembership.workspace_id == AuthSession.workspace_id)
+            & (WorkspaceMembership.user_id == AuthSession.user_id),
+        )
+        .where(AuthSession.access_token_hash == digest)
+    ).first()
+    if row is None:
+        superseded = db.scalar(
+            select(AuthSession.id).where(
+                AuthSession.previous_access_token_hash == digest,
+                AuthSession.revoked_at.is_(None),
+                AuthSession.expires_at > now,
+            )
+        )
+        raise access_expired() if superseded is not None else session_invalid()
+    session, user, workspace = row
+    if session.revoked_at is not None or session.expires_at <= now or user.disabled_at is not None:
+        raise session_invalid()
+    if session.access_expires_at <= now:
+        raise access_expired()
+    return Principal(
+        user_id=user.id, user_public_id=user.public_id, email=user.email, display_name=user.display_name,
+        workspace_id=workspace.id, workspace_public_id=workspace.public_id, workspace_name=workspace.name,
+        session_id=session.id, session_public_id=session.public_id, client=session.client,
+    )  # fmt: skip
+
+
+def _revoke(db: Session, session: AuthSession, reason: str, now: datetime) -> None:
+    if session.revoked_at is None:
+        session.revoked_at, session.revoke_reason = now, reason
+        session.access_token_hash = None
+
+
+def _revoke_all(db: Session, user_id: int, reason: str, now: datetime, keep: Optional[int] = None) -> None:
+    sessions = db.scalars(
+        select(AuthSession).where(AuthSession.user_id == user_id, AuthSession.revoked_at.is_(None))
+    ).all()
+    for s in sessions:
+        if s.id != keep:
+            _revoke(db, s, reason, now)
+
+
+def logout(db: Session, principal: Principal) -> None:
+    with write_transaction(db):
+        session = db.get(AuthSession, principal.session_id)
+        if session is not None:
+            _revoke(db, session, "logout", clock.utcnow())
+            _audit(db, "logout", principal.user_id, principal.session_id)
+
+
+def logout_with_refresh(db: Session, refresh_token: str) -> None:
+    """Sign-out when the access token has already expired: the refresh cookie
+    identifies the device session. Unknown tokens are ignored (idempotent)."""
+    if not tokens.well_formed(refresh_token, tokens.REFRESH_PREFIX):
+        return
+    with write_transaction(db):
+        row = db.scalar(select(AuthRefreshToken).where(AuthRefreshToken.token_hash == tokens.digest(refresh_token)))
+        session = db.get(AuthSession, row.session_id) if row is not None else None
+        if session is not None and session.revoked_at is None:
+            _revoke(db, session, "logout", clock.utcnow())
+            _audit(db, "logout", session.user_id, session.id)
+
+
+def logout_all(db: Session, principal: Principal) -> None:
+    with write_transaction(db):
+        _revoke_all(db, principal.user_id, "logout_all", clock.utcnow())
+        _audit(db, "logout_all", principal.user_id, principal.session_id)
+
+
+def list_sessions(db: Session, principal: Principal) -> list[AuthSession]:
+    now = clock.utcnow()
+    return list(
+        db.scalars(
+            select(AuthSession)
+            .where(AuthSession.user_id == principal.user_id, AuthSession.revoked_at.is_(None), AuthSession.expires_at > now)
+            .order_by(AuthSession.last_seen_at.desc(), AuthSession.id.desc())
+        )
+    )
+
+
+def revoke_device(db: Session, principal: Principal, session_public_id: str) -> None:
+    """Revoke one of the caller's own sessions. Another user's id is "not found"."""
+    from app.core.errors import NotFoundError
+
+    with write_transaction(db):
+        session = db.scalar(
+            select(AuthSession).where(
+                AuthSession.public_id == session_public_id, AuthSession.user_id == principal.user_id
+            )
+        )
+        if session is None or session.revoked_at is not None:
+            raise NotFoundError("Session")
+        _revoke(db, session, "device_revoked", clock.utcnow())
+        _audit(db, "session_revoked", principal.user_id, session.id)
+
+
+def change_password(db: Session, principal: Principal, current: str, new: str) -> None:
+    """Requires the current password; ends every other session of the account."""
+    now = clock.utcnow()
+    user = db.get(UserAccount, principal.user_id)
+    account_key = user.email_normalized if user is not None else "invalid"
+    db.rollback()  # end the read before taking the write lock
+    # Same budget as sign-in, charged before verifying: a stolen 15-minute access token
+    # must not become an unlimited password oracle.
+    with write_transaction(db):
+        retry = _retry_after(db, "login_account", account_key, now)
+        if retry is None:
+            _fail(db, "login_account", account_key, LOGIN_ACCOUNT_LIMIT, now)
+    if retry is not None:
+        raise TooManyAttempts(retry)
+    user = db.get(UserAccount, principal.user_id)
+    ok = user is not None and passwords.verify_password(user.password_hash, current)
+    db.rollback()
+    if not ok:
+        raise _field_error("current_password", "password_incorrect", "The current password is incorrect.")
+    with write_transaction(db):
+        user = db.get(UserAccount, principal.user_id)
+        assert user is not None
+        problem = passwords.policy_problem(new, user.email_normalized)
+        if problem is not None:
+            raise _field_error("new_password", problem, "Choose a longer, less common password (at least 12 characters).")
+        user.password_hash, user.password_changed_at = passwords.hash_password(new), now
+        _revoke_all(db, user.id, "password_changed", now, keep=principal.session_id)
+        _clear(db, "login_account", user.email_normalized)
+        _audit(db, "password_changed", user.id, principal.session_id)
+
+
+def revoke_expired_access(db: Session) -> int:  # pragma: no cover - operator housekeeping
+    """Clear access digests of expired sessions (housekeeping; not required for safety)."""
+    now = clock.utcnow()
+    with write_transaction(db):
+        result = db.execute(
+            update(AuthSession).where(AuthSession.expires_at <= now, AuthSession.access_token_hash.is_not(None)).values(access_token_hash=None)
+        )
+    return int(result.rowcount or 0)  # type: ignore[attr-defined]

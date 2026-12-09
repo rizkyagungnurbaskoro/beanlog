@@ -1,3 +1,4 @@
+from tests.auth_helpers import relogin
 import pytest
 
 from tests.helpers import codes, fields_of, make_coffee, make_roaster
@@ -268,6 +269,7 @@ def test_harvest_year_unusual_uses_clock(api, clock):
     assert [x["code"] for x in make_coffee(api, harvest_year=1999)["warnings"]] == ["harvest_year_unusual"]
     assert make_coffee(api, harvest_year=2000)["warnings"] == []
     clock.set(clock.now.replace(year=2030))
+    relogin(api)  # the fake clock jumped past the session's lifetime
     assert make_coffee(api, harvest_year=2027)["warnings"] == []
 
 

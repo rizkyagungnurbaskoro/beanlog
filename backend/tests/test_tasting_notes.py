@@ -5,6 +5,8 @@ from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.db.ownership import bind_workspace
+
 from app.library import service
 from app.library.schemas import CoffeeCreate, CoffeeUpdate
 from tests.helpers import make_coffee
@@ -159,6 +161,7 @@ def test_failure_mid_reconciliation_changes_nothing_via_api(api_no_raise, migrat
 
 def test_failure_mid_reconciliation_session_stays_usable(migrated_db, monkeypatch):
     with Session(migrated_db) as s:
+        bind_workspace(s, 1)
         coffee, _ = service.create_coffee(s, CoffeeCreate(name="X", country="Peru", tasting_notes=["A", "B"]))
         cid = coffee.id
         before = db_notes(migrated_db, cid)

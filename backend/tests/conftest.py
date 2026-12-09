@@ -64,9 +64,24 @@ def db_session():
         session.close()
 
 
+@pytest.fixture(scope="session", autouse=True)
+def _fast_password_hashing():
+    """Argon2id with tiny parameters for speed; production parameters are asserted in
+    test_identity.py against the real module constants."""
+    from argon2 import PasswordHasher, Type
+
+    from app.identity import passwords
+
+    original = passwords._hasher, passwords._DUMMY_HASH
+    passwords._hasher = PasswordHasher(time_cost=1, memory_cost=1024, parallelism=1, type=Type.ID)
+    passwords._DUMMY_HASH = passwords._hasher.hash("dummy-for-tests")
+    yield
+    passwords._hasher, passwords._DUMMY_HASH = original
+
+
 @pytest.fixture
 def client():
-    with TestClient(app) as c:
+    with TestClient(app, headers={"X-BeanLog-CSRF": "1"}) as c:
         yield c
     app.dependency_overrides.clear()
 
@@ -87,12 +102,25 @@ def migrated_db(isolated_db):
     cfg.attributes["configure_logger"] = False
     command.upgrade(cfg, "head")
     reset_db_state()  # fresh engine for the app under test
-    return get_engine()
+    engine = get_engine()
+    # Workspace 1: target of raw-SQL fixtures (workspace_id = 1); the `api` account
+    # claims it. Other synthetic accounts get their own workspaces.
+    from sqlalchemy import text as _text
+
+    with engine.begin() as conn:
+        conn.execute(_text(
+            "INSERT INTO workspace (id, public_id, name, kind, legacy_unclaimed, created_at) "
+            "VALUES (1, '00000000-0000-7000-8000-000000000001', 'Fixture workspace', 'personal', 1, '2025-01-01 00:00:00')"
+        ))
+    return engine
 
 
 @pytest.fixture
 def api(migrated_db):
-    with TestClient(app) as c:
+    """Signed in as a synthetic account in its own workspace (Phase 7A)."""
+    from tests.auth_helpers import authed_client
+
+    with authed_client(claim=True) as c:
         yield c
     app.dependency_overrides.clear()
 
@@ -100,7 +128,9 @@ def api(migrated_db):
 @pytest.fixture
 def api_no_raise(migrated_db):
     """Client that returns 500 responses instead of re-raising server exceptions."""
-    with TestClient(app, raise_server_exceptions=False) as c:
+    from tests.auth_helpers import authed_client
+
+    with authed_client(claim=True, raise_server_exceptions=False) as c:
         yield c
     app.dependency_overrides.clear()
 

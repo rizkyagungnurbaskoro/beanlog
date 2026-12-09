@@ -249,3 +249,45 @@
 .section-title h2 {
   font-size: var(--text-md);
 }
+
+/* Account (Phase 7A): bottom of the rail; an initial in the compact top bar. */
+.account-link {
+  margin-top: auto;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) 0 0;
+  border-top: 1px solid var(--color-border);
+  color: var(--color-text);
+  text-decoration: none;
+  font-size: var(--text-sm);
+  min-width: 0;
+}
+.account-link ~ .rail__preview {
+  margin-top: 0;
+}
+.account-link__initial {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 1px solid var(--color-border-strong);
+  font-size: var(--text-xs);
+  font-weight: 600;
+}
+.account-link__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.account-link.active .account-link__initial {
+  border-color: var(--color-accent);
+  color: var(--color-accent);
+}
+.account-link--compact {
+  margin-top: 0;
+  padding: 0;
+  border-top: 0;
+}

@@ -1,6 +1,8 @@
 """write_transaction / require_write: lock discipline, cleanup and busy mapping."""
 
 import sqlite3
+
+from app.db.ownership import bind_workspace
 import threading
 
 import pytest
@@ -27,7 +29,9 @@ def make_session(db_file):
     def factory(busy_timeout_s=5.0):
         eng = create_db_engine(f"sqlite:///{db_file}", busy_timeout_s=busy_timeout_s)
         engines.append(eng)
-        return sessionmaker(bind=eng)()
+        s = sessionmaker(bind=eng)()
+        bind_workspace(s, 1)  # workspace 1 is created by `migrated_db`
+        return s
 
     yield factory
     for e in engines:
@@ -57,8 +61,8 @@ def roaster_count(db_file):
 
 def add_roaster(s, name="R"):
     s.execute(
-        text("INSERT INTO roaster(name,is_favorite,created_at,updated_at) VALUES (:n,0,:t,:t)"),
-        {"n": name, "t": NOW},
+        text("INSERT INTO roaster (workspace_id, public_id, name,is_favorite,created_at,updated_at) VALUES (:ws, substr(lower(hex(randomblob(18))),1,36), :n,0,:t,:t)"),
+        {"n": name, "t": NOW, "ws": 1},
     )
 
 
@@ -68,9 +72,9 @@ def test_lock_held_before_any_read(session, db_file):
         with write_transaction(session):
             session.execute(text("SELECT 1")).all()
             with pytest.raises(sqlite3.OperationalError, match="locked"):
-                other.execute("INSERT INTO roaster(name,is_favorite,created_at,updated_at) VALUES ('x',0,'a','a')")
+                other.execute("INSERT INTO roaster (workspace_id, public_id, name,is_favorite,created_at,updated_at) VALUES (1, substr(lower(hex(randomblob(18))),1,36), 'x',0,'a','a')")
             assert other.execute("SELECT count(*) FROM roaster").fetchone()[0] == 0  # reads still work
-        other.execute("INSERT INTO roaster(name,is_favorite,created_at,updated_at) VALUES ('x',0,'a','a')")
+        other.execute("INSERT INTO roaster (workspace_id, public_id, name,is_favorite,created_at,updated_at) VALUES (1, substr(lower(hex(randomblob(18))),1,36), 'x',0,'a','a')")
     finally:
         other.close()
 
@@ -261,7 +265,7 @@ def test_is_lock_error_truth_table(exc, expected):
 
 
 def test_read_sessions_hold_no_lock_and_do_not_block_writers(session, make_session, db_file):
-    session.execute(text("SELECT count(*) FROM roaster")).all()  # ordinary read, tx left open
+    session.execute(text("SELECT count(*) FROM roaster WHERE roaster.workspace_id = :ws"), {"ws": 1}).all()  # ordinary read, tx left open
     other = make_session()
     with write_transaction(other):
         add_roaster(other)
@@ -274,9 +278,9 @@ def test_reader_unaffected_while_write_lock_held(session, make_session):
     reader = make_session()
     with write_transaction(session):
         add_roaster(session)
-        assert reader.execute(text("SELECT count(*) FROM roaster")).scalar() == 0
+        assert reader.execute(text("SELECT count(*) FROM roaster WHERE roaster.workspace_id = :ws"), {"ws": 1}).scalar() == 0
     reader.rollback()
-    assert reader.execute(text("SELECT count(*) FROM roaster")).scalar() == 1
+    assert reader.execute(text("SELECT count(*) FROM roaster WHERE roaster.workspace_id = :ws"), {"ws": 1}).scalar() == 1
     reader.close()
 
 
@@ -291,11 +295,11 @@ def test_default_get_db_session_unaffected(migrated_db):
 def test_two_writers_serialize_on_last_grams(make_session, db_file):
     """Both read the balance then consume it all; the lock forces one to see the other's write."""
     con = raw(db_file, timeout=5)
-    con.execute("INSERT INTO coffee(name,is_blend,is_favorite,created_at,updated_at) VALUES ('c',0,0,'a','a')")
-    con.execute("INSERT INTO coffee_bag(coffee_id,purchased_weight_mg,created_at,updated_at) VALUES (1,10000,'a','a')")
+    con.execute("INSERT INTO coffee (workspace_id, public_id, name,is_blend,is_favorite,created_at,updated_at) VALUES (1, substr(lower(hex(randomblob(18))),1,36), 'c',0,0,'a','a')")
+    con.execute("INSERT INTO coffee_bag (workspace_id, public_id, coffee_id,purchased_weight_mg,created_at,updated_at) VALUES (1, substr(lower(hex(randomblob(18))),1,36), 1,10000,'a','a')")
     con.execute(
-        "INSERT INTO inventory_event(bag_id,event_type,delta_mg,occurred_at,created_at) "
-        "VALUES (1,'purchase',10000,'a','a')"
+        "INSERT INTO inventory_event (workspace_id, public_id, bag_id,event_type,delta_mg,occurred_at,created_at) "
+        "VALUES (1, substr(lower(hex(randomblob(18))),1,36), 1,'purchase',10000,'a','a')"
     )
     con.close()
 
@@ -312,15 +316,16 @@ def test_two_writers_serialize_on_last_grams(make_session, db_file):
                     assert release.wait(5)
                 else:
                     pass
-                bal = s.execute(text("SELECT coalesce(sum(delta_mg),0) FROM inventory_event WHERE bag_id=1")).scalar()
+                bal = s.execute(text("SELECT coalesce(sum(delta_mg),0) FROM inventory_event WHERE bag_id=1 AND inventory_event.workspace_id = :ws"), {"ws": 1}).scalar()
                 if bal < 10000:
                     results[name] = "saw_updated_balance"
                     return
                 s.execute(
                     text(
-                        "INSERT INTO inventory_event(bag_id,event_type,delta_mg,occurred_at,created_at) "
-                        "VALUES (1,'consumption',-10000,'a','a')"
-                    )
+                        "INSERT INTO inventory_event (workspace_id, public_id, bag_id,event_type,delta_mg,occurred_at,created_at) "
+                        "VALUES (:ws, substr(lower(hex(randomblob(18))),1,36), 1,'consumption',-10000,'a','a')"
+                    ),
+                    {"ws": 1},
                 )
                 results[name] = "consumed"
         except Exception as exc:  # noqa: BLE001
@@ -348,11 +353,11 @@ def test_two_writers_serialize_on_last_grams(make_session, db_file):
 
 def test_race_without_reading_loser_fails_on_trigger(make_session, db_file):
     con = raw(db_file, timeout=5)
-    con.execute("INSERT INTO coffee(name,is_blend,is_favorite,created_at,updated_at) VALUES ('c',0,0,'a','a')")
-    con.execute("INSERT INTO coffee_bag(coffee_id,purchased_weight_mg,created_at,updated_at) VALUES (1,10000,'a','a')")
+    con.execute("INSERT INTO coffee (workspace_id, public_id, name,is_blend,is_favorite,created_at,updated_at) VALUES (1, substr(lower(hex(randomblob(18))),1,36), 'c',0,0,'a','a')")
+    con.execute("INSERT INTO coffee_bag (workspace_id, public_id, coffee_id,purchased_weight_mg,created_at,updated_at) VALUES (1, substr(lower(hex(randomblob(18))),1,36), 1,10000,'a','a')")
     con.execute(
-        "INSERT INTO inventory_event(bag_id,event_type,delta_mg,occurred_at,created_at) "
-        "VALUES (1,'purchase',10000,'a','a')"
+        "INSERT INTO inventory_event (workspace_id, public_id, bag_id,event_type,delta_mg,occurred_at,created_at) "
+        "VALUES (1, substr(lower(hex(randomblob(18))),1,36), 1,'purchase',10000,'a','a')"
     )
     con.close()
     barrier = threading.Barrier(2)
@@ -367,9 +372,10 @@ def test_race_without_reading_loser_fails_on_trigger(make_session, db_file):
                 with write_transaction(s):
                     s.execute(
                         text(
-                            "INSERT INTO inventory_event(bag_id,event_type,delta_mg,occurred_at,created_at) "
-                            "VALUES (1,'consumption',-10000,'a','a')"
-                        )
+                            "INSERT INTO inventory_event (workspace_id, public_id, bag_id,event_type,delta_mg,occurred_at,created_at) "
+                            "VALUES (:ws, substr(lower(hex(randomblob(18))),1,36), 1,'consumption',-10000,'a','a')"
+                        ),
+                        {"ws": 1},
                     )
                 res = "ok"
             except Exception as exc:  # noqa: BLE001
