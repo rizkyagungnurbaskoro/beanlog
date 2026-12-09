@@ -26,7 +26,7 @@ import { fieldError } from '../../lib/hooks'
 import { todayISO } from '../../lib/format'
 import { useCoffeeOptions } from '../brewing/params'
 import { AssessmentFields, CoffeeIdentity, DescriptorInput, EntryRow, Notes, OriginTag, ProfileBars, SensoryNav } from './parts'
-import { type Assessment, CONTEXT_LABELS, invalidateSensory, contextOptions, entryName, hasProfile, normalizeNote, ORIGIN_LABELS, SCALE_NOTE, STAGE_SUGGESTIONS, whenText } from './sensoryFormat'
+import { type Assessment, CONTEXT_LABELS, invalidateSensory, contextOptions, entryHref, entryName, hasProfile, normalizeNote, ORIGIN_LABELS, SCALE_NOTE, STAGE_SUGGESTIONS, whenText } from './sensoryFormat'
 import { TasteStrip } from '../intelligence/Contextual'
 
 const PAGE = 25
@@ -185,7 +185,7 @@ function SummaryAside({ summary }: { summary: ReturnType<typeof useQuery<Awaited
       {s.highest_rated.length > 0 && (
         <section>
           <h2>Highest enjoyment</h2>
-          <ol>{s.highest_rated.map((h) => <li key={`${h.source}-${h.id}`} className="sx-stat"><Link className="link" to={h.source === 'brew' ? `/lab/brews/${h.id}` : `/journal/tastings/${h.id}`}>{h.name}</Link><span className="num muted">{h.enjoyment}/10</span></li>)}</ol>
+          <ol>{s.highest_rated.map((h) => <li key={`${h.source}-${h.id}`} className="sx-stat"><Link className="link" to={entryHref(h)}>{h.name}</Link><span className="num muted">{h.enjoyment}/10</span></li>)}</ol>
         </section>
       )}
       {(s.countries.length > 0 || s.processes.length > 0) && (

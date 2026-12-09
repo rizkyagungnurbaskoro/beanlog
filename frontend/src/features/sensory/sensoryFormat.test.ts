@@ -29,3 +29,12 @@ describe('sensory format helpers', () => {
     expect(contextOptions(true)).toContain('cupping')
   })
 })
+
+describe('entryHref (Phase 7C history)', () => {
+  it('sends brew history to its provenance page, never to a tasting', () => {
+    expect(entryHref({ source: 'observation', id: 4, detail: '4:6 Method · Brew Bench history' })).toBe('/lab/imported')
+    expect(entryHref({ source: 'observation', id: 5, detail: 'Brew · mobile, stock not deducted' })).toBe('/lab/mobile')
+    expect(entryHref({ source: 'brew', id: 6 })).toBe('/lab/brews/6')
+    expect(entryHref({ source: 'tasting', id: 7 })).toBe('/journal/tastings/7')
+  })
+})
