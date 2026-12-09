@@ -5,6 +5,7 @@
     python -m app.identity.admin create-account --email you@example.com [--name "You"]
     python -m app.identity.admin create-invite  [--days 7] [--note "for Sam"]
     python -m app.identity.admin reset-password --email you@example.com
+    python -m app.identity.admin disable-account --email someone@example.com
     python -m app.identity.admin revoke-all-sessions
 
 Passwords are read interactively (twice, not echoed) or, for automation, from standard
@@ -76,6 +77,8 @@ def main(argv: Optional[list[str]] = None) -> int:
     inv.add_argument("--days", type=int, default=7)
     inv.add_argument("--note")
     sub.add_parser("revoke-all-sessions")
+    dis = sub.add_parser("disable-account")
+    dis.add_argument("--email", required=True)
     args = parser.parse_args(argv)
 
     db = get_session_factory()()
@@ -96,6 +99,9 @@ def main(argv: Optional[list[str]] = None) -> int:
                 raise SystemExit("--days must be between 1 and 30.")
             code = service.create_invite(db, args.note, timedelta(days=args.days))
             print(f"Invite code (shown once, valid {args.days} days, single use): {code}")
+        elif args.command == "disable-account":
+            service.disable_account(db, args.email)
+            print("Account disabled; its sessions were ended. Its workspace data is kept.")
         elif args.command == "revoke-all-sessions":
             print(f"Ended {revoke_all_sessions()} session(s).")
     except AppError as exc:

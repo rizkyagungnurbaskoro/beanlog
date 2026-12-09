@@ -49,9 +49,9 @@ def create_db_engine(
             dbapi_connection.isolation_level = None
 
     @event.listens_for(engine, "before_cursor_execute")
-    def _workspace_guard(_conn: Any, _cursor: Any, statement: str, _params: Any, context: Any, _many: bool) -> None:
+    def _workspace_guard(_conn: Any, _cursor: Any, statement: str, params: Any, context: Any, _many: bool) -> None:
         if context is not None:
-            check_statement(statement, context.execution_options)
+            check_statement(statement, context.execution_options, params)
 
     if transactional_ddl:
 

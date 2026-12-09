@@ -389,6 +389,15 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     conn = op.get_bind()
+    # The Phase 6 schema is single-user: downgrading would merge every account's private
+    # records into one archive. Refuse unless at most one workspace owns any row.
+    owners = " UNION ".join(f"SELECT DISTINCT workspace_id FROM {t}" for t, _, _ in OWNED)
+    count = conn.execute(text(f"SELECT count(*) FROM ({owners} UNION SELECT DISTINCT workspace_id FROM idempotency_key)")).scalar()
+    if count and count > 1:
+        raise RuntimeError(
+            f"{count} workspaces own records; downgrading would merge private data into one archive. "
+            "Export or remove the other workspaces' data first."
+        )
     dup = conn.execute(
         text('SELECT "key" FROM idempotency_key GROUP BY "key" HAVING count(*) > 1 LIMIT 1')
     ).fetchone()

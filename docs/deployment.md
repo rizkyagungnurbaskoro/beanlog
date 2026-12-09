@@ -88,6 +88,28 @@ tail -3 ~/.atlas/controller.log        # expect: Atlas Controller listening on 1
 - Backup and restore, on a disposable daemon with the real image and scripts: backup (schema `f8a3c6e2d915`, 1 photo, state current), restore into a new empty volume, then `verify` passed with migration disabled. On a Linux host the helper container cannot write the script's `chmod 700` backup root (the script targets Docker Desktop), so that run created the root owned by uid 10001 and ran the same helper command by hand. Restore refusing a volume that is in use was observed; refusal of a non-empty idle volume was not exercised.
 - The 11 screenshots from the earlier session were reviewed: content is correct and consistent with the data. One observation: at phone width the bottom navigation lists nine destinations and wraps Wishlist onto a second row.
 
+## Phase 7A identity and the alpha (not upgraded)
+The running alpha is **unchanged**: it still serves the Phase 6 image on volume
+`beanlog-alpha-data` with schema `f8a3c6e2d915`, and nothing in Phase 7A touched its
+container, volume or configuration. When the owner decides to upgrade it:
+1. Take a coordinated backup (`deploy/alpha-backup.sh`) and verify it.
+2. Build the 7A image and deploy `deploy/atlas-beanlog-migrate.json`. This runs
+   migration `9b2f6d1c7e45`, which is transactional and moves existing fictional data
+   into one *unclaimed* workspace. Then redeploy the normal spec.
+3. Claim the data: `docker exec -it <container> python -m app.identity.admin claim-legacy --email …`
+   (password prompted). Until this runs, the API shows an empty archive and the data
+   stays untouched.
+4. Cookies: `BEANLOG_ENV=production` makes them `Secure`. Chrome and Firefox treat
+   `http://beanlog.localhost` as a secure context and accept them. If another browser
+   refuses them, set `BEANLOG_COOKIE_SECURE=false` for this loopback-only deployment.
+   Consider `BEANLOG_ALLOWED_HOSTS=beanlog.localhost:8080` as a DNS-rebinding guard.
+5. Run `scripts/alpha_acceptance.py` and `docs/qa/alpha-ui-acceptance.mjs`. These
+   predate sign-in and need the same changes the Phase 4–6 suites received
+   (`docs/qa/auth.mjs`).
+After the upgrade the API is no longer anonymous: the CSRF and DNS-rebinding exposure
+described below is reduced to the sign-in endpoints. The preflight also refuses to start
+when any required trigger or index is missing, and a restore ends every session.
+
 ## Private-access boundary and residual risks
 Enforced and tested: the Atlas proxy and the app's `host_port` bind `127.0.0.1` only; requests to the Mac's LAN address on 8080, 8002 and 9000 are refused; the controller answers 401 without the token; the container is non-root, unprivileged, has no Docker socket and only the one volume; no tunnel or forward is configured.
 **Not protected:** any local user or process on the Mac, any browser tab (an unauthenticated API is exposed to CSRF or DNS rebinding), and any container. Measured: a container on the default bridge reaches the app through `host.docker.internal:8080`, `host.docker.internal:8002` and the `atlas-network` address; containers on `atlas-network` reach `beanlog:8000`. Do not store sensitive personal records in this alpha. Photographs keep EXIF and GPS data (ADR-5); a privacy review is required before any shared access. `/docs` and `/openapi.json` stay enabled.

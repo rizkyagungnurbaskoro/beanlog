@@ -12,8 +12,15 @@ export type AuthNotice = { type: 'signed-in'; account: string } | { type: 'signe
 
 type Listener = (notice: AuthNotice, local: boolean) => void
 const listeners = new Set<Listener>()
+
+// Bumped on every sign-in or sign-out seen by this tab. A request started under one
+// identity is never retried under another (the shared cookie may already belong to a
+// different account after another tab signed in).
+let epoch = 0
+export const identityEpoch = (): number => epoch
 const channel: BroadcastChannel | null = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('beanlog-auth')
 channel?.addEventListener('message', (event: MessageEvent<AuthNotice>) => {
+  epoch++
   for (const l of listeners) l(event.data, false)
 })
 
@@ -24,6 +31,7 @@ export function onAuthNotice(listener: Listener): () => void {
 
 /** Tell this tab's listeners and every other tab. */
 export function announce(notice: AuthNotice): void {
+  epoch++
   for (const l of listeners) l(notice, true)
   channel?.postMessage(notice)
 }

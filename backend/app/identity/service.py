@@ -139,6 +139,14 @@ def _fail(db: Session, scope: str, key: str, limit: int, now: datetime) -> None:
         row.locked_until = now + THROTTLE_WINDOW
 
 
+def _refund(db: Session, scope: str, key: str) -> None:
+    """Undo one pre-counted attempt that turned out to succeed (never below zero,
+    never lifts an existing lock)."""
+    row = db.get(AuthThrottle, (scope, _throttle_key(key)))
+    if row is not None and row.failures > 0 and row.locked_until is None:
+        row.failures -= 1
+
+
 def _clear(db: Session, scope: str, key: str) -> None:
     row = db.get(AuthThrottle, (scope, _throttle_key(key)))
     if row is not None:
@@ -211,6 +219,19 @@ def reset_password(db: Session, email: str, password: str) -> None:
         _audit(db, "password_reset_by_operator", user.id)
 
 
+def disable_account(db: Session, email: str) -> None:
+    """Operator: block sign-in and end every session; the workspace data is kept."""
+    with write_transaction(db):
+        _, normalised = normalise_email(email)
+        user = db.scalar(select(UserAccount).where(UserAccount.email_normalized == normalised))
+        if user is None:
+            raise ConflictError("account_not_found", "No such account.")
+        now = clock.utcnow()
+        user.disabled_at = user.disabled_at or now
+        _revoke_all(db, user.id, "operator", now)
+        _audit(db, "account_disabled_by_operator", user.id)
+
+
 # --- invites ------------------------------------------------------------------
 
 
@@ -240,7 +261,14 @@ def register(db: Session, *, email: str, password: str, invite_code: str, displa
             _fail(db, "register_client", client_addr, REGISTER_CLIENT_LIMIT, now)
             failed = Forbidden("invite_invalid", "This invite code is not valid.")
         else:
-            user = _new_account(db, email, password, display_name)
+            try:
+                user = _new_account(db, email, password, display_name)
+            except ConflictError as exc:
+                # an existing email: counts against the client like a bad invite, so an
+                # invite holder cannot probe many addresses (the invite stays unused)
+                _fail(db, "register_client", client_addr, REGISTER_CLIENT_LIMIT, now)
+                failed = exc
+        if failed is None and invite is not None:
             workspace = Workspace(name="Personal workspace", kind="personal", legacy_unclaimed=False, created_at=now)
             db.add(workspace)
             db.flush()
@@ -313,11 +341,18 @@ def login(db: Session, *, email: str, password: str, client: str, device_label: 
     except DomainValidationError:
         normalised = None
     account_key = normalised or "invalid"
-    for scope, key in (("login_account", account_key), ("login_client", client_addr)):
-        retry = _retry_after(db, scope, key, now)
-        if retry is not None:
-            db.rollback()
-            raise TooManyAttempts(retry)
+    # Count the attempt *before* the slow verify, in its own short write transaction, so
+    # a parallel burst cannot run more guesses than the limit; success refunds it.
+    with write_transaction(db):
+        for scope, key in (("login_account", account_key), ("login_client", client_addr)):
+            retry = _retry_after(db, scope, key, now)
+            if retry is not None:
+                break
+        else:
+            _fail(db, "login_account", account_key, LOGIN_ACCOUNT_LIMIT, now)
+            _fail(db, "login_client", client_addr, LOGIN_CLIENT_LIMIT, now)
+    if retry is not None:
+        raise TooManyAttempts(retry)
     user = None
     if normalised is not None:
         user = db.scalar(select(UserAccount).where(UserAccount.email_normalized == normalised))
@@ -328,9 +363,7 @@ def login(db: Session, *, email: str, password: str, client: str, device_label: 
 
     with write_transaction(db):
         if not ok:
-            _fail(db, "login_account", account_key, LOGIN_ACCOUNT_LIMIT, now)
-            _fail(db, "login_client", client_addr, LOGIN_CLIENT_LIMIT, now)
-            _audit(db, "login_failed", user.id if user else None)
+            _audit(db, "login_failed", user.id if user else None)  # attempt already counted
         else:
             assert user is not None and workspace is not None
             user = db.get(UserAccount, user.id)
@@ -338,6 +371,7 @@ def login(db: Session, *, email: str, password: str, client: str, device_label: 
             if passwords.needs_rehash(user.password_hash):
                 user.password_hash = passwords.hash_password(password)
             _clear(db, "login_account", account_key)
+            _refund(db, "login_client", client_addr)
             settings = get_settings()
             session = AuthSession(
                 user_id=user.id, workspace_id=workspace.id, client=client,
@@ -377,7 +411,8 @@ def refresh(db: Session, refresh_token: str) -> IssuedTokens:
       child (a sibling of the first) without retiring anything. Covers a lost response
       and two tabs refreshing at once, whatever order their cookies land in; whichever
       sibling is used first retires the rest.
-    * Used token outside the grace period: reuse. The whole session is revoked.
+    * Used token outside the grace period, or a sibling retired by another child's use:
+      reuse. The whole session is revoked.
     """
     if not tokens.well_formed(refresh_token, tokens.REFRESH_PREFIX):
         raise session_invalid()
@@ -402,7 +437,9 @@ def refresh(db: Session, refresh_token: str) -> IssuedTokens:
                     )
                 ).all()
                 for sibling in siblings:
-                    sibling.used_at = now
+                    # retired, not used: expired at once, so presenting it later is reuse
+                    # (the grace branch requires an unexpired token), never a grace re-issue
+                    sibling.used_at, sibling.expires_at = now, now
                 issued = _issue(db, session, now, previous=row)
         elif now - row.used_at <= REFRESH_GRACE and row.expires_at > now:
             issued = _issue(db, session, now, previous=row)
@@ -530,13 +567,22 @@ def revoke_device(db: Session, principal: Principal, session_public_id: str) -> 
 
 def change_password(db: Session, principal: Principal, current: str, new: str) -> None:
     """Requires the current password; ends every other session of the account."""
+    now = clock.utcnow()
+    user = db.get(UserAccount, principal.user_id)
+    account_key = user.email_normalized if user is not None else "invalid"
+    db.rollback()  # end the read before taking the write lock
+    # Same budget as sign-in, charged before verifying: a stolen 15-minute access token
+    # must not become an unlimited password oracle.
+    with write_transaction(db):
+        retry = _retry_after(db, "login_account", account_key, now)
+        if retry is None:
+            _fail(db, "login_account", account_key, LOGIN_ACCOUNT_LIMIT, now)
+    if retry is not None:
+        raise TooManyAttempts(retry)
     user = db.get(UserAccount, principal.user_id)
     ok = user is not None and passwords.verify_password(user.password_hash, current)
     db.rollback()
-    now = clock.utcnow()
     if not ok:
-        with write_transaction(db):
-            _fail(db, "login_account", principal.email.lower(), LOGIN_ACCOUNT_LIMIT, now)
         raise _field_error("current_password", "password_incorrect", "The current password is incorrect.")
     with write_transaction(db):
         user = db.get(UserAccount, principal.user_id)
@@ -546,6 +592,7 @@ def change_password(db: Session, principal: Principal, current: str, new: str) -
             raise _field_error("new_password", problem, "Choose a longer, less common password (at least 12 characters).")
         user.password_hash, user.password_changed_at = passwords.hash_password(new), now
         _revoke_all(db, user.id, "password_changed", now, keep=principal.session_id)
+        _clear(db, "login_account", user.email_normalized)
         _audit(db, "password_changed", user.id, principal.session_id)
 
 

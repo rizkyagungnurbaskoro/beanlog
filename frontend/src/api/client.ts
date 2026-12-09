@@ -3,7 +3,7 @@
 // CSRF header and the HttpOnly session cookies; an expired access token is refreshed once
 // (shared across tabs) and the request retried.
 
-import { announce, CSRF_HEADER, refreshSession } from '../auth/session'
+import { announce, CSRF_HEADER, identityEpoch, refreshSession } from '../auth/session'
 
 export interface FieldError {
   in: string
@@ -114,14 +114,15 @@ const NO_RECOVERY = ['/api/v1/auth/login', '/api/v1/auth/refresh', '/api/v1/auth
 
 /** After a 401: refresh and retry when the access token merely expired; otherwise the
  *  session is over (revoked, signed out elsewhere, disabled) and the app shows sign-in. */
-async function recover(status: number, code: string, path: string): Promise<boolean> {
+async function recover(status: number, code: string, path: string, startedIn: number): Promise<boolean> {
   if (status !== 401 || NO_RECOVERY.some((p) => path.startsWith(p))) return false
-  if (code === 'access_expired') return refreshSession()
+  if (code === 'access_expired') return (await refreshSession()) && identityEpoch() === startedIn
   announce({ type: 'signed-out' })
   return false
 }
 
 export async function request<T>(path: string, options: RequestOptions = {}, retried = false): Promise<T> {
+  const startedIn = identityEpoch()
   const headers: Record<string, string> = { Accept: 'application/json', ...CSRF_HEADER, ...options.headers }
   let body: BodyInit | undefined
   if (options.body !== undefined) {
@@ -139,7 +140,7 @@ export async function request<T>(path: string, options: RequestOptions = {}, ret
   const parsed = safeJson(await response.text())
   if (!response.ok) {
     const error = parseError(response.status, parsed)
-    if (!retried && (await recover(error.status, error.code, path))) return request<T>(path, options, true)
+    if (!retried && (await recover(error.status, error.code, path, startedIn))) return request<T>(path, options, true)
     throw error
   }
   return parsed as T
@@ -147,6 +148,7 @@ export async function request<T>(path: string, options: RequestOptions = {}, ret
 
 /** Raw-body upload through XHR so the UI can show real upload progress. */
 export function uploadFile<T>(path: string, file: Blob, onProgress?: (fraction: number) => void, retried = false): Promise<T> {
+  const startedIn = identityEpoch()
   return new Promise<T>((resolve, reject) => {
     const xhr = new XMLHttpRequest()
     xhr.open('POST', path)
@@ -163,7 +165,7 @@ export function uploadFile<T>(path: string, file: Blob, onProgress?: (fraction: 
       const error = parseError(xhr.status, parsed)
       // an upload rejected for an expired token stored nothing: safe to send again once
       if (retried) return reject(error)
-      void recover(error.status, error.code, path).then((ok) =>
+      void recover(error.status, error.code, path, startedIn).then((ok) =>
         ok ? uploadFile<T>(path, file, onProgress, true).then(resolve, reject) : reject(error),
       )
     }

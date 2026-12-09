@@ -146,6 +146,30 @@ _owned_tables: Optional[frozenset[str]] = None
 _REF = re.compile(
     r'\b(FROM|JOIN|UPDATE|INTO)\s+"?(\w+)"?(?:\s+AS\s+"?(\w+)"?)?', re.IGNORECASE
 )
+# the rest of a comma-separated FROM list: ", table [AS alias]" repeated
+_FROM_LIST = re.compile(r'\bFROM\s+((?:"?\w+"?(?:\s+AS\s+"?\w+"?)?\s*,\s*)+"?\w+"?(?:\s+AS\s+"?\w+"?)?)', re.IGNORECASE)
+_ITEM = re.compile(r'^\s*"?(\w+)"?(?:\s+AS\s+"?(\w+)"?)?\s*$', re.IGNORECASE)
+
+
+def _references(statement: str) -> list[tuple[str, str, str]]:
+    refs = list(_REF.findall(statement))
+    for group in _FROM_LIST.findall(statement):
+        for item in group.split(","):
+            m = _ITEM.match(item)
+            if m:
+                refs.append(("FROM", m.group(1), m.group(2) or ""))
+    return refs
+
+
+def _param_values(params: Any) -> list[Any]:
+    if isinstance(params, dict):
+        return list(params.values())
+    if isinstance(params, (list, tuple)):
+        out: list[Any] = []
+        for p in params:
+            out.extend(_param_values(p) if isinstance(p, (list, tuple, dict)) else [p])
+        return out
+    return []
 
 
 def owned_tables() -> frozenset[str]:
@@ -159,30 +183,41 @@ def owned_tables() -> frozenset[str]:
     return _owned_tables
 
 
-def check_statement(statement: str, options: Any) -> None:
-    """SQL-level guard for statements executed by a bound or unbound request session.
+def check_statement(statement: str, options: Any, params: Any = None) -> None:
+    """SQL-level guard for statements executed through a bound or unbound request
+    session (ORM and Core statements passed to ``Session.execute``).
 
-    Bound: each owned table (or its alias) in FROM/JOIN/UPDATE must be qualified by a
-    ``<name>.workspace_id`` predicate somewhere in the statement, and an INSERT into an
-    owned table must name ``workspace_id``. Unbound: owned tables are refused outright.
-    A heuristic over SQLAlchemy's rendered SQL, deliberately strict: a false alarm is a
-    500, a miss could be a leak."""
+    Bound: each owned table (or its alias) in FROM (comma lists included), JOIN or
+    UPDATE must be qualified by ``<name>.workspace_id = ?`` (or ``IN``), and the
+    statement's parameters must contain the bound workspace id; an INSERT into an owned
+    table must name ``workspace_id`` with the bound id among its parameters. Unbound:
+    owned tables are refused outright. A heuristic over SQLAlchemy's rendered SQL,
+    deliberately strict: a false alarm is a 500, a miss could be a leak.
+
+    Not covered: SQL sent through ``Session.connection().execute`` or
+    ``exec_driver_sql`` (no ORM event fires); product code never does this, which
+    ``tests/test_sql_guard.py`` enforces. ORM flushes and attribute refreshes are also
+    outside it; they act on rows already loaded through filtered queries and are checked
+    by ``before_flush`` and the database triggers."""
     bound = options.get(_WS_OPTION)
     unbound = options.get(_UNBOUND_OPTION)
     if bound is None and not unbound:
         return
     owned = owned_tables()
-    for kind, table, alias in _REF.findall(statement):
+    values = _param_values(params) if bound is not None else []
+    for kind, table, alias in _references(statement):
         if table not in owned:
             continue
         if unbound:
             raise WorkspaceContextError(f"Unbound session touched owned table {table}.")
+        if bound not in values:
+            raise WorkspaceContextError(f"Statement on {table} does not carry the bound workspace id.")
         if kind.upper() == "INTO":
             if "workspace_id" not in statement:
                 raise WorkspaceContextError(f"INSERT into {table} without workspace_id.")
             continue
         name = alias or table
-        if f"{name}.workspace_id" not in statement:
+        if not re.search(rf"\b{re.escape(name)}\.workspace_id\s*(=\s*\?|IN\s*\()", statement):
             raise WorkspaceContextError(f"Statement on {table} lacks a workspace predicate.")
 
 

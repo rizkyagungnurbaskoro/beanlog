@@ -61,8 +61,8 @@ def roaster_count(db_file):
 
 def add_roaster(s, name="R"):
     s.execute(
-        text("INSERT INTO roaster (workspace_id, public_id, name,is_favorite,created_at,updated_at) VALUES (1, substr(lower(hex(randomblob(18))),1,36), :n,0,:t,:t)"),
-        {"n": name, "t": NOW},
+        text("INSERT INTO roaster (workspace_id, public_id, name,is_favorite,created_at,updated_at) VALUES (:ws, substr(lower(hex(randomblob(18))),1,36), :n,0,:t,:t)"),
+        {"n": name, "t": NOW, "ws": 1},
     )
 
 
@@ -265,7 +265,7 @@ def test_is_lock_error_truth_table(exc, expected):
 
 
 def test_read_sessions_hold_no_lock_and_do_not_block_writers(session, make_session, db_file):
-    session.execute(text("SELECT count(*) FROM roaster WHERE roaster.workspace_id = 1")).all()  # ordinary read, tx left open
+    session.execute(text("SELECT count(*) FROM roaster WHERE roaster.workspace_id = :ws"), {"ws": 1}).all()  # ordinary read, tx left open
     other = make_session()
     with write_transaction(other):
         add_roaster(other)
@@ -278,9 +278,9 @@ def test_reader_unaffected_while_write_lock_held(session, make_session):
     reader = make_session()
     with write_transaction(session):
         add_roaster(session)
-        assert reader.execute(text("SELECT count(*) FROM roaster WHERE roaster.workspace_id = 1")).scalar() == 0
+        assert reader.execute(text("SELECT count(*) FROM roaster WHERE roaster.workspace_id = :ws"), {"ws": 1}).scalar() == 0
     reader.rollback()
-    assert reader.execute(text("SELECT count(*) FROM roaster WHERE roaster.workspace_id = 1")).scalar() == 1
+    assert reader.execute(text("SELECT count(*) FROM roaster WHERE roaster.workspace_id = :ws"), {"ws": 1}).scalar() == 1
     reader.close()
 
 
@@ -316,15 +316,16 @@ def test_two_writers_serialize_on_last_grams(make_session, db_file):
                     assert release.wait(5)
                 else:
                     pass
-                bal = s.execute(text("SELECT coalesce(sum(delta_mg),0) FROM inventory_event WHERE bag_id=1 AND inventory_event.workspace_id = 1")).scalar()
+                bal = s.execute(text("SELECT coalesce(sum(delta_mg),0) FROM inventory_event WHERE bag_id=1 AND inventory_event.workspace_id = :ws"), {"ws": 1}).scalar()
                 if bal < 10000:
                     results[name] = "saw_updated_balance"
                     return
                 s.execute(
                     text(
                         "INSERT INTO inventory_event (workspace_id, public_id, bag_id,event_type,delta_mg,occurred_at,created_at) "
-                        "VALUES (1, substr(lower(hex(randomblob(18))),1,36), 1,'consumption',-10000,'a','a')"
-                    )
+                        "VALUES (:ws, substr(lower(hex(randomblob(18))),1,36), 1,'consumption',-10000,'a','a')"
+                    ),
+                    {"ws": 1},
                 )
                 results[name] = "consumed"
         except Exception as exc:  # noqa: BLE001
@@ -372,8 +373,9 @@ def test_race_without_reading_loser_fails_on_trigger(make_session, db_file):
                     s.execute(
                         text(
                             "INSERT INTO inventory_event (workspace_id, public_id, bag_id,event_type,delta_mg,occurred_at,created_at) "
-                            "VALUES (1, substr(lower(hex(randomblob(18))),1,36), 1,'consumption',-10000,'a','a')"
-                        )
+                            "VALUES (:ws, substr(lower(hex(randomblob(18))),1,36), 1,'consumption',-10000,'a','a')"
+                        ),
+                        {"ws": 1},
                     )
                 res = "ok"
             except Exception as exc:  # noqa: BLE001

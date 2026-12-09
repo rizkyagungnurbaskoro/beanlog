@@ -299,3 +299,17 @@ def test_no_metadata_drift_for_any_model(migrated_db):
     with migrated_db.connect() as conn:
         diff = compare_metadata(MigrationContext.configure(conn), Base.metadata)
     assert diff == []
+
+
+def test_downgrade_refuses_to_merge_workspaces(two):
+    """M3: with records in two workspaces the single-user schema would merge them."""
+    now = "2026-01-01 00:00:00"
+    _ins(two, "roaster", 1, name="A", is_favorite=0, created_at=now, updated_at=now)
+    _ins(two, "roaster", 2, name="B", is_favorite=0, created_at=now, updated_at=now)
+    two.commit()
+    with pytest.raises(RuntimeError, match="merge private data"):
+        command.downgrade(_cfg(), PHASE6)
+    con = _con(two.execute("PRAGMA database_list").fetchone()[2])
+    assert con.execute("SELECT version_num FROM alembic_version").fetchone()[0] == HEAD
+    assert con.execute("SELECT count(*) FROM roaster").fetchone()[0] == 2
+    con.close()

@@ -13,6 +13,9 @@
 | 4 | Brewing Lab: equipment, versioned recipes, brew sessions with exactly-once inventory deduction, reviews, experiments, recommendations, comparisons | Done (merged to main) |
 | 5 | Sensory Journal (brew reviews + independent tastings), cupping sessions with blind mode, exploration visits with photos, coffee comparison and descriptive summaries | Done (merged to main) |
 | 6 | Coffee Intelligence: overview, Taste DNA, recommendations, brewing, spending, inventory and exploration intelligence (ADR-9) | Done (merged to main) |
-| 7 | Platform: Docker, persistent volume, CI, private Atlas alpha (see `docs/atlas-readiness.md`); public auth/tenancy later | Planned |
+| 7 (platform) | Docker, persistent volume, private Atlas alpha (`docs/deployment.md`); CI later | Alpha deployed 2026-12-09 (localhost only) |
+| 7A | Core identity and workspaces: accounts, device sessions, workspace ownership of every record, public ids, sign-in UI, isolation tests (ADR-10, `docs/identity-and-workspaces.md`) | Implemented on `feat/identity-workspaces`; alpha not upgraded |
+| 7B | PostgreSQL (`docs/postgresql-readiness.md`) | Planned; needs owner approval |
+| 8+ | Sync substrate, imports, mobile (Brew Bench) convergence (`docs/product-convergence.md` §9) | Not started |
 
 Order of phases 3–6 is **Proposed**; owner may re-prioritise.

@@ -90,6 +90,19 @@ describe('session-aware requests', () => {
     expect(calls.map((c) => c.url)).toEqual(['/api/v1/coffees', '/api/v1/auth/refresh', '/api/v1/coffees'])
   })
 
+  it('never retries a request after the identity changed mid-flight', async () => {
+    const { announce } = await import('./session')
+    server((c) => {
+      if (c.url.endsWith('/auth/refresh')) {
+        announce({ type: 'signed-in', account: 'someone-else' }) // another tab signed in meanwhile
+        return [200, {}]
+      }
+      return expired
+    })
+    await expect(request('/api/v1/roasters', { method: 'POST', body: { name: 'x' } })).rejects.toBeInstanceOf(ApiError)
+    expect(calls.map((c) => c.url)).toEqual(['/api/v1/roasters', '/api/v1/auth/refresh'])
+  })
+
   it('classifies 403 and 429', async () => {
     server(() => [403, { detail: 'no', code: 'csrf_header_missing' }])
     expect(((await request('/api/v1/x').catch((x) => x)) as InstanceType<typeof ApiError>).kind).toBe('forbidden')

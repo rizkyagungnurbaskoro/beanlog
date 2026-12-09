@@ -440,3 +440,84 @@ def test_legacy_workspace_is_unreachable_until_claimed(migrated_db):
             db.close()
     with authed_client(email="owner@example.test") as c:
         assert [r["name"] for r in c.get("/api/v1/roasters").json()["items"]] == ["Legacy"]
+
+
+# --- independent review findings (Phase 7A) ------------------------------------------
+
+
+def test_retired_sibling_is_reuse_even_inside_the_grace_period(web, now):
+    """M1: thief refreshes with a stolen token within the grace period (gets a sibling);
+    the owner's child is used, retiring the thief's sibling; presenting the retired
+    sibling must revoke the session, not start a second chain."""
+    t1 = _mobile_login(web, new_account())
+    owner = web.post(REFRESH, json={"refresh_token": t1["refresh_token"]}).json()
+    now["t"] += timedelta(seconds=2)
+    thief = web.post(REFRESH, json={"refresh_token": t1["refresh_token"]}).json()  # grace sibling
+    owner2 = web.post(REFRESH, json={"refresh_token": owner["refresh_token"]})
+    assert owner2.status_code == 200
+    now["t"] += timedelta(seconds=2)
+    r = web.post(REFRESH, json={"refresh_token": thief["refresh_token"]})
+    assert r.status_code == 401
+    assert web.post(REFRESH, json={"refresh_token": owner2.json()["refresh_token"]}).status_code == 401
+    db = _db()
+    assert db.scalar(select(AuthSession.revoke_reason)) == "reuse_detected"
+    db.close()
+
+
+def test_password_change_is_throttled(migrated_db):
+    """M2: the current-password check shares the account's sign-in budget."""
+    email = new_account()
+    with authed_client(email) as c:
+        codes = [
+            c.post("/api/v1/auth/password", json={"current_password": f"wrong guess {i}!!", "new_password": "another long passphrase"}).status_code
+            for i in range(service.LOGIN_ACCOUNT_LIMIT + 1)
+        ]
+        assert codes[: service.LOGIN_ACCOUNT_LIMIT] == [422] * service.LOGIN_ACCOUNT_LIMIT
+        assert codes[-1] == 429
+        r = c.post("/api/v1/auth/password", json={"current_password": PASSWORD, "new_password": "another long passphrase"})
+        assert r.status_code == 429 and "retry-after" in r.headers  # even the right one waits
+
+
+def test_parallel_login_burst_gets_at_most_the_limit_of_guesses(migrated_db):
+    """L2: attempts are counted before the slow verify, so concurrency cannot multiply them."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    email = new_account()
+    with TestClient(app, headers=CSRF) as c:
+        with ThreadPoolExecutor(max_workers=12) as pool:
+            codes = list(pool.map(lambda i: c.post(L, json={"email": email, "password": f"wrong guess {i}!!"}).status_code, range(24)))
+    assert codes.count(401) <= service.LOGIN_ACCOUNT_LIMIT
+    assert set(codes) <= {401, 429, 503}
+
+
+def test_successful_logins_do_not_exhaust_the_client_budget(web):
+    email = new_account()
+    for _ in range(service.LOGIN_CLIENT_LIMIT + 3):
+        assert web.post(L, json={"email": email, "password": PASSWORD}).status_code == 200
+
+
+def test_registration_conflicts_count_against_the_client(web, monkeypatch):
+    """L3: an invite holder cannot probe arbitrary addresses for existing accounts."""
+    from app.core.config import get_settings
+
+    monkeypatch.setenv("BEANLOG_REGISTRATION", "invite")
+    get_settings.cache_clear()
+    db = _db()
+    code = service.create_invite(db)
+    db.close()
+    taken = [new_account() for _ in range(service.REGISTER_CLIENT_LIMIT)]
+    codes = [web.post("/api/v1/auth/register", json={"email": e, "password": PASSWORD, "invite_code": code}).status_code for e in taken]
+    assert codes == [409] * service.REGISTER_CLIENT_LIMIT
+    r = web.post("/api/v1/auth/register", json={"email": "fresh@example.test", "password": PASSWORD, "invite_code": code})
+    assert r.status_code == 429
+
+
+def test_operator_can_disable_an_account(migrated_db):
+    """L5: `disable-account` ends sessions and blocks sign-in."""
+    from app.identity import admin
+
+    email = new_account()
+    with authed_client(email) as c:
+        assert admin.main(["disable-account", "--email", email]) == 0
+        assert c.get(ME).status_code == 401
+        assert c.post(L, json={"email": email, "password": PASSWORD}).status_code == 401

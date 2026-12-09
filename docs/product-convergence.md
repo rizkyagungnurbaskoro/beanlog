@@ -292,7 +292,7 @@ the *editing* depth differs, not the data.
 | Phase | Scope | Exit criteria |
 |---|---|---|
 | 0 | This review; owner decisions (§10) | Signed-off decisions |
-| 1 | BeanLog Core identity + workspaces: accounts, sessions, tenancy, cross-tenant tests, blind-cupping leak tests. No mobile changes | All endpoints tenant-scoped; auth tests green; alpha data migrated into a default workspace with a verified backup |
+| 1 | BeanLog Core identity + workspaces: accounts, sessions, tenancy, cross-tenant tests, blind-cupping leak tests. No mobile changes (**implemented as Phase 7A**, branch `feat/identity-workspaces`) | All endpoints tenant-scoped; auth tests green; existing data lands in an unclaimed legacy workspace claimed by the operator. Alpha upgrade with a verified backup is a separate, owner-approved step |
 | 2 | Sync substrate: `rev`, change feed, operation log, idempotent operations; ledger integration for `complete_brew` | Property tests: replayed ops are no-ops; concurrent completions deduct once; lost-response retries safe |
 | 3 | Import tooling (dry-run, provenance tables, non-deducting historical brews) tested on exports of the owner's data, **copied**, never the live store | Re-import idempotent; zero ledger change; reconciliation report |
 | 4 | Mobile: new local store keyed by workspace, durable queue, save-error handling, explicit migration, bundled engine + declarative content | Golden fixtures pass; offline brew → sync → one deduction on a test server |
@@ -302,7 +302,28 @@ the *editing* depth differs, not the data.
 
 ## 10. Risks and owner decisions
 
-**Decisions needed**
+**Owner decisions (recorded 2026-12-09, Phase 7A brief)**
+
+1. BeanLog FastAPI is the canonical backend.
+2. Multi-tenancy uses a shared database with `workspace_id` (not per-workspace SQLite).
+3. PostgreSQL is the eventual target; it is **not** migrated in Phase 7A (plan:
+   `docs/postgresql-readiness.md`).
+4. Brew Bench becomes a public product later.
+5. Imported beans must **not** create fictional zero-stock bags or inventory transactions.
+6. Historical mobile imports must not weaken brewing or inventory invariants.
+7. Tailscale is the preferred private connectivity later; it is not installed now.
+8. English is the default language; Indonesian is supported.
+9. Brew Bench keeps bundle id `com.kiigung.brewbench`, its data, its recipe engine and its
+   experience.
+10. Vapor keeps working until cut-over.
+
+Phase 7A (identity and workspaces, `docs/identity-and-workspaces.md`) implements decisions
+1 and 2 in BeanLog only; nothing in Brew Bench or Vapor changed. Roadmap phase 1 below is
+that work. Its exit criterion changed in one respect: the alpha is not migrated in 7A.
+Existing data moves into an *unclaimed* legacy workspace that the owner claims with the
+operator CLI when the alpha is upgraded.
+
+**Questions as originally asked (answered above)**
 
 1. Confirm BeanLog Core as the canonical backend (§2), or choose Vapor + connector.
 2. Multi-tenancy storage: per-workspace SQLite vs shared DB with `workspace_id`.
