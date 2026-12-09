@@ -31,9 +31,14 @@ def call(base, method, path, body=None, headers=None, raw=None, key=False):
     if key:
         hdrs["Idempotency-Key"] = str(uuid.uuid4())
     parts = urllib.parse.urlsplit(base)
-    conn = http.client.HTTPConnection(parts.hostname, parts.port or 80, timeout=60)
+    port = parts.port or 80
+    # Python's resolver does not map *.localhost to loopback (browsers and curl do):
+    # connect to 127.0.0.1 and keep the real hostname in the Host header so Atlas routes it.
+    target = "127.0.0.1" if parts.hostname.endswith(".localhost") else parts.hostname
+    conn = http.client.HTTPConnection(target, port, timeout=60)
     try:
-        conn.putrequest(method, path)
+        conn.putrequest(method, path, skip_host=True)
+        conn.putheader("Host", f"{parts.hostname}:{port}")
         for k, v in hdrs.items():
             conn.putheader(k, v)
         conn.putheader("Content-Length", str(len(data or b"")))
@@ -44,7 +49,7 @@ def call(base, method, path, body=None, headers=None, raw=None, key=False):
         except (BrokenPipeError, ConnectionResetError):
             pass  # an early 413 closes the socket while the body is still being sent; read the answer
         r = conn.getresponse()
-        return r.status, {k: v for k, v in r.getheaders()}, r.read()
+        return r.status, {k.lower(): v for k, v in r.getheaders()}, r.read()
     finally:
         conn.close()
 
@@ -103,7 +108,7 @@ def seed(base, state_path):
     bag_after = js(call(base, "GET", f"/api/v1/bags/{bag['id']}"))
     check("exact inventory deduction", bag_after["remaining_weight_mg"] == PURCHASED_MG - DOSE_MG, str(bag_after["remaining_weight_mg"]))
     s2, h2, _ = call(base, "POST", f"/api/v1/brews/{brew['id']}/complete", {"dose_mg": DOSE_MG}, headers=hdr)
-    check("same-key replay is idempotent", s2 == s1 and h2.get("Idempotency-Replayed", h2.get("idempotency-replayed")) == "true", f"{s2} {h2}")
+    check("same-key replay is idempotent", s2 == s1 and h2.get("idempotency-replayed") == "true", f"{s2} {h2}")
     s3, _, _ = call(base, "POST", f"/api/v1/brews/{brew['id']}/complete", {"dose_mg": DOSE_MG}, key=True)
     check("duplicate completion with a new key is refused", s3 == 409, str(s3))
     bag_final = js(call(base, "GET", f"/api/v1/bags/{bag['id']}"))
@@ -134,7 +139,7 @@ def limits(base):
     print(f"INFO 10 MB+1KiB upload -> {s} {b[:120]!r}")
     check("above app limit, below proxy limit: rejected by BeanLog (413 JSON)", s == 413 and b.lstrip().startswith(b"{"), f"{s}")
     s, h, b = call(base, "POST", "/api/v1/coffees/1/photos?filename=huge.png", raw=png(13 * 1024 * 1024), headers={"Content-Type": "image/png"})
-    print(f"INFO 13 MiB upload -> {s} server={h.get('Server') or h.get('server')} {b[:80]!r}")
+    print(f"INFO 13 MiB upload -> {s} server={h.get('server')} {b[:80]!r}")
     check("above proxy limit: rejected with proxy 413 (nginx HTML)", s == 413 and b"nginx" in b.lower(), f"{s}")
 
 

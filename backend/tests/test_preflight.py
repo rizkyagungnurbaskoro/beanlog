@@ -174,3 +174,26 @@ def test_production_readiness_requires_head_and_never_creates_database(vol):
     assert check_ready() is False
     _upgrade("head")
     assert check_ready() is True
+
+
+def test_photos_directory_is_recreated_when_missing(vol):
+    data, _ = vol
+    _go(vol, migrate=True)
+    (data / "photos").rmdir()
+    get_settings.cache_clear()
+    _go(vol)
+    assert (data / "photos").is_dir()
+
+
+def test_corrupt_database_exits_cleanly_without_traceback(vol, capsys):
+    data, mountinfo = vol
+    (data / "beanlog.db").write_bytes(b"this is not a sqlite database" * 50)
+    import os
+
+    os.environ["BEANLOG_MIGRATE"] = ""
+    try:
+        code = preflight.main(mountinfo_path=mountinfo)
+    finally:
+        os.environ.pop("BEANLOG_MIGRATE", None)
+    err = capsys.readouterr().err
+    assert code == 1 and "Traceback" not in err

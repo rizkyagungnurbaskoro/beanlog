@@ -190,14 +190,18 @@ def run(environ: Mapping[str, str], mountinfo_path: str = MOUNTINFO) -> None:
     problems = integrity_problems(db)
     if problems:
         raise PreflightError("database integrity: " + ", ".join(problems))
+    (data_dir / "photos").mkdir(exist_ok=True)
     print(f"preflight: ok (schema {revision}, uid {os.geteuid()})")
 
 
-def main() -> int:
+def main(mountinfo_path: str = MOUNTINFO) -> int:
     try:
-        run(os.environ)
+        run(os.environ, mountinfo_path)
     except PreflightError as exc:
         print(f"preflight: refusing to start: {exc}", file=sys.stderr)
+        return 1
+    except (sqlite3.Error, OSError) as exc:
+        print(f"preflight: refusing to start: storage error ({type(exc).__name__})", file=sys.stderr)
         return 1
     return 0
 

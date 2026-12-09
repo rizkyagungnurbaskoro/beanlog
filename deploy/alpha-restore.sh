@@ -13,4 +13,7 @@ RUNNING=$(docker ps -q --filter "volume=$VOLUME")
 [ -z "$RUNNING" ] || { echo "refusing: a running container uses $VOLUME" >&2; exit 1; }
 docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges:true \
   --user 10001:10001 -v "$BACKUP":/backup:ro -v "$VOLUME":/data \
-  --entrypoint python "$IMAGE" -m app.ops.restore --src /backup --dest /data
+  --entrypoint python "$IMAGE" -m app.ops.restore --src /backup --dest /data || {
+  echo "restore failed: discard volume $VOLUME (docker volume rm $VOLUME, after checking it is your test volume) and restore into a new empty one" >&2
+  exit 1
+}

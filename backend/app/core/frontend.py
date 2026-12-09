@@ -35,8 +35,12 @@ def install_frontend(app: FastAPI, dist: Path) -> None:
         if first in RESERVED_PREFIXES:
             raise NotFoundError("Resource")
         if full_path:
-            candidate = (dist / full_path).resolve()
-            if candidate.is_file() and candidate.is_relative_to(dist):
+            try:
+                candidate = (dist / full_path).resolve()
+                served = candidate.is_file() and candidate.is_relative_to(dist)
+            except (OSError, ValueError):  # e.g. an embedded NUL byte: treat as a miss
+                served = False
+            if served:
                 if full_path == "index.html":
                     return _file(index, REVALIDATE)
                 return _file(candidate, IMMUTABLE if first == "assets" else SHORT)

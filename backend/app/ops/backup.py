@@ -162,6 +162,8 @@ def restore(src: Path, dest: Path, require_mount: bool = True) -> dict:
         raise BackupError(f"{len(missing)} photographs missing after restore")
     state, revision = schema_state(dest / DB_NAME)
     meta["restored_schema_state"] = state.value
+    meta.setdefault("schema_revision", revision)
+    meta.setdefault("photo_files", len(_photo_files(dest)))
     return meta
 
 

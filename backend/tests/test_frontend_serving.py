@@ -86,3 +86,10 @@ def test_head_works_and_post_is_not_the_shell(spa):
 def test_requires_index_html(tmp_path):
     with pytest.raises(RuntimeError):
         install_frontend(FastAPI(), tmp_path)
+
+
+def test_nul_byte_path_is_a_miss_not_a_server_error(spa):
+    r = spa.get("/%00")
+    assert r.status_code in (200, 404) and r.status_code != 500
+    r = spa.get("/assets/%00.js")
+    assert r.status_code == 404
