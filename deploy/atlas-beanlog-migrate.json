@@ -1,0 +1,25 @@
+{
+  "name": "beanlog",
+  "image": "beanlog:0.1.0-6443f3c",
+  "host_port": 8002,
+  "container_port": 8000,
+  "memory_mb": 256,
+  "cpus": 0.5,
+  "env": {
+    "BEANLOG_ENV": "production",
+    "BEANLOG_DATA_DIR": "/data",
+    "BEANLOG_DATABASE_URL": "sqlite:////data/beanlog.db",
+    "BEANLOG_TIMEZONE": "Asia/Jakarta",
+    "BEANLOG_MIGRATE": "1"
+  },
+  "volumes": [
+    {
+      "name": "beanlog-alpha-data",
+      "container_path": "/data"
+    }
+  ],
+  "readiness": {
+    "path": "/health/ready",
+    "timeout_seconds": 60
+  }
+}

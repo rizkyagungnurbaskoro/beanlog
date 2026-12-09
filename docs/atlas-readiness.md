@@ -1,6 +1,6 @@
 # Atlas deployment readiness (read-only assessment)
 
-Status: **assessment only**. Nothing here has been built, and neither Atlas nor any deployment was touched. Target: a **private single-user Atlas alpha**. Public authentication, tenant isolation and account management are later SaaS work and are out of scope.
+Status: **historical assessment, superseded by `docs/deployment.md`** (the gaps below were closed on 2026-12-09). Originally: **assessment only**. Nothing here has been built, and neither Atlas nor any deployment was touched. Target: a **private single-user Atlas alpha**. Public authentication, tenant isolation and account management are later SaaS work and are out of scope.
 
 ## What exists today
 - FastAPI app (`app.main:app`), SQLite via `BEANLOG_DATA_DIR` / `BEANLOG_DATABASE_URL`, photos under `BEANLOG_DATA_DIR/photos`, explicit Alembic migrations (head `f8a3c6e2d915`, never run at startup), `/health` and `/health/ready` (database check).

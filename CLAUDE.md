@@ -5,13 +5,14 @@ BeanLog is a single-user personal coffee journal / "Coffee OS" for specialty cof
 ## Stack
 - Backend: Python 3.10, FastAPI, SQLAlchemy 2.x (sync), Alembic, Pydantic settings, SQLite — `backend/`
 - Frontend: React 19, TypeScript, Vite 8, plain CSS — `frontend/`
-- Platform placeholders: `Dockerfile`, `.dockerignore`, `deploy/` (empty until the platform phase)
+- Platform: `Dockerfile`, `.dockerignore` (allowlist), `deploy/` (entrypoint, Atlas specs, backup/restore scripts) — see `docs/deployment.md`
 - Config: `BEANLOG_ENV`, `BEANLOG_DATA_DIR`, `BEANLOG_DATABASE_URL` (see `docs/architecture.md`)
 
 ## Commands
 ```bash
 # backend (venv at backend/.venv)
 cd backend && .venv/bin/python -m uvicorn app.main:app --reload
+cd backend && .venv/bin/pip install -r requirements-dev.txt   # dev/test deps; the image uses requirements.txt only
 cd backend && .venv/bin/python -m pytest
 cd backend && .venv/bin/python -m alembic upgrade head   # see docs/development.md
 # frontend
@@ -26,7 +27,7 @@ See `docs/progress.md` (read it first when resuming). Roadmap: `docs/roadmap.md`
 - Database schema, public API shape, new infrastructure or services.
 - Changes to the visual direction and design tokens (decided in Phase 3E — `docs/design/directions.md`).
 - Any commit, push, branch publication or PR.
-- Out of scope until their phase: brewing, sensory journal and later product phases, auth, Docker/CI/CD, Atlas deployment.
+- Out of scope until their phase: later product phases (Phase 7+), auth, CI/CD. The private Atlas alpha is documented in `docs/deployment.md`; do not expose it publicly.
 
 ## Git ownership and attribution policy (permanent)
 The owner is the sole Git contributor. Claude is a tool, not a contributor.
