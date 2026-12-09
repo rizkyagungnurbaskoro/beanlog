@@ -20,7 +20,7 @@ from datetime import datetime
 from typing import Any, Optional
 
 from fastapi.responses import Response
-from sqlalchemy import exists, func, insert, or_, select
+from sqlalchemy import func, insert, or_, select
 from sqlalchemy.orm import Session
 
 from app.brewing.models import (
@@ -52,6 +52,7 @@ from app.brewing.service import (
 )
 from app.core import clock
 from app.core.errors import ConflictError, DomainValidationError, NotFoundError, commit
+from app.db.ownership import exists_in
 from app.db.session import write_transaction
 from app.inventory import ledger
 from app.inventory.idempotency import run_idempotent
@@ -198,7 +199,7 @@ def list_sessions(db: Session, query: SessionQuery) -> tuple[list[SessionRead], 
             )
         )
     if query.reviewed is not None:
-        has = exists().where(BrewReview.session_id == BrewSession.id)
+        has = exists_in(BrewReview,BrewReview.session_id == BrewSession.id)
         stmt = stmt.where(has if query.reviewed else ~has)
     if query.q:
         for word in query.q.split()[:8]:
@@ -213,7 +214,7 @@ def list_sessions(db: Session, query: SessionQuery) -> tuple[list[SessionRead], 
                     ),
                     BrewSession.observations.ilike(like, escape="\\"),
                     BrewSession.objective_text.ilike(like, escape="\\"),
-                    exists().where(
+                    exists_in(BrewReview,
                         BrewReview.session_id == BrewSession.id,
                         or_(
                             BrewReview.notes.ilike(like, escape="\\"),
@@ -442,7 +443,9 @@ def complete_session(db: Session, key: str, session_id: int, data: SessionComple
 
 def _grant(db: Session, s: BrewSession) -> None:
     """Allow exactly one correction of this brew's consumption event (database-enforced)."""
-    db.execute(insert(BrewCorrectionGrant).values(event_id=s.consumption_event_id))
+    db.execute(
+        insert(BrewCorrectionGrant).values(event_id=s.consumption_event_id, workspace_id=s.workspace_id)
+    )
 
 
 def _correct(db: Session, session_id: int, data: DoseCorrection) -> SessionResult:

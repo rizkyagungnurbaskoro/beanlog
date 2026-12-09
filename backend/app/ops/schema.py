@@ -89,3 +89,28 @@ def integrity_problems(path: Path) -> list[str]:
         return problems
     finally:
         conn.close()
+
+
+def missing_schema_objects(path: Path) -> list[str]:
+    """Required triggers and indexes absent from a database at head. Alembic cannot see
+    triggers, so a hand-edited or badly restored file could lose the ledger, lifecycle or
+    workspace-isolation guards silently; the production preflight refuses to start."""
+    from app.brewing import schema_checks as brewing
+    from app.identity import schema_checks as identity
+    from app.inventory import schema_checks as inventory
+    from app.photos import schema_checks as photos
+    from app.sensory import schema_checks as sensory
+
+    required = {"trigger": set(), "index": set()}
+    for module in (inventory, photos, brewing, sensory, identity):
+        required["trigger"] |= set(module.REQUIRED_TRIGGERS)
+        required["index"] |= set(getattr(module, "REQUIRED_INDEXES", ()))
+    conn = connect_readonly(path)
+    try:
+        missing: list[str] = []
+        for kind, names in required.items():
+            present = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type=?", (kind,))}
+            missing += sorted(f"{kind} {n}" for n in names - present)
+        return missing
+    finally:
+        conn.close()

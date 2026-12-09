@@ -10,6 +10,8 @@ from app.brewing.router import router as brewing_router
 from app.core.config import APP_NAME, APP_VERSION, get_settings
 from app.core.frontend import install_frontend
 from app.core.errors import register_exception_handlers
+from app.core.http import ApiSecurityMiddleware
+from app.identity.router import router as identity_router
 from app.db.session import check_database
 from app.inventory.router import router as inventory_router
 from app.library.router import router as library_router
@@ -20,6 +22,8 @@ from app.sensory.router import router as sensory_router
 
 app = FastAPI(title=APP_NAME, version=APP_VERSION)
 register_exception_handlers(app)
+app.add_middleware(ApiSecurityMiddleware)
+app.include_router(identity_router)
 app.include_router(library_router)
 app.include_router(inventory_router)
 app.include_router(photos_router)

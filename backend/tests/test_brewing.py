@@ -4,6 +4,8 @@ reviews, experiments, recommendations and comparisons."""
 import sqlite3
 import threading
 
+from app.db.ownership import bind_workspace
+
 import pytest
 
 from app.core.config import get_settings
@@ -230,6 +232,7 @@ def test_concurrent_completion_deducts_once(api):
 
     def worker(i: int) -> None:
         db = get_session_factory()()
+        bind_workspace(db, 1)
         try:
             barrier.wait()
             sessions.complete_session(db, f"conc-key-{i:04d}", draft["id"], SessionComplete(dose_mg=15_000))
@@ -656,14 +659,14 @@ def test_raw_correction_of_brew_owned_event_is_refused(api):
     template = correct(api, bag["id"], plain, 500).json()["events"][0]["id"]
     con = raw()
     cols = [r[1] for r in con.execute("PRAGMA table_info(inventory_event)") if r[1] != "id"]
-    copy = ", ".join("?" if c == "corrects_event_id" else c for c in cols)
+    copy = ", ".join("?" if c == "corrects_event_id" else "substr(lower(hex(randomblob(18))),1,36)" if c == "public_id" else c for c in cols)
     sql = f"INSERT INTO inventory_event ({', '.join(cols)}) SELECT {copy} FROM inventory_event WHERE id=?"
     with pytest.raises(sqlite3.IntegrityError, match="brew_owned_event_correction"):
         con.execute(sql, (brew_event, template))
     con.execute(sql, (plain, template))  # ordinary corrections are untouched by the guard
     con.rollback()
     with pytest.raises(sqlite3.IntegrityError, match="brew_correction_grant_invalid"):
-        con.execute("INSERT INTO brew_correction_grant (event_id) VALUES (?)", (plain,))
+        con.execute("INSERT INTO brew_correction_grant (workspace_id, event_id) VALUES (1, ?)", (plain,))
     con.close()
     # the service path still works, leaves no grant behind, and the brew stays consistent
     r = post(api, f"{S}/{s['id']}/correct-dose", {"dose_mg": 14_000, "reason": "misread"})

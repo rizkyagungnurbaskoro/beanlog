@@ -10,7 +10,8 @@ from pydantic import Field
 from sqlalchemy.orm import Session
 from starlette.requests import ClientDisconnect
 
-from app.db.session import get_db
+from app.identity.deps import WorkspaceDB
+from app.core.http import private_file
 from app.library.schemas import MAX_ID, Page, _single_line
 from app.photos import storage
 from app.photos.upload import receive_image
@@ -43,7 +44,7 @@ from app.sensory.schemas import (
 
 router = APIRouter(prefix="/api/v1")
 
-DB = Annotated[Session, Depends(get_db)]
+DB = WorkspaceDB  # bound to the verified caller's workspace (ADR-10)
 EntityId = Annotated[int, Path(ge=1, le=MAX_ID)]
 OptId = Annotated[Optional[int], Query(ge=1, le=MAX_ID)]
 Limit = Annotated[int, Query(ge=1, le=100)]
@@ -54,7 +55,6 @@ _FILE_HEADERS = {
     "X-Content-Type-Options": "nosniff",
     "Content-Security-Policy": "default-src 'none'; sandbox",
     "Content-Disposition": "inline",
-    "Cache-Control": "private, max-age=31536000, immutable",
 }
 
 
@@ -271,7 +271,7 @@ def delete_visit_photo(photo_id: EntityId, db: DB) -> Response:
 
 
 @router.get("/visit-photos/{photo_id}/file", response_class=FileResponse)
-def visit_photo_file(photo_id: EntityId, db: DB) -> FileResponse:
-    path, content_type = service.visit_photo_file(db, photo_id)
-    return FileResponse(path, media_type=content_type, headers=_FILE_HEADERS)
+def visit_photo_file(photo_id: EntityId, db: DB, request: Request) -> Response:
+    path, content_type = service.visit_photo_file(db, photo_id)  # 404 unless in this workspace
+    return private_file(request, path, content_type, _FILE_HEADERS)
 

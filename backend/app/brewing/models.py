@@ -24,6 +24,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.clock import utcnow
 from app.db.base import Base
+from app.db.ownership import HasPublicId, WorkspaceOwned
 from app.db.types import UTCDateTime
 from app.library.models import _flag, _int_range, _not_blank
 
@@ -67,7 +68,7 @@ def _req_int(col: str, low: int, high: int) -> str:
     return f"typeof({col})='integer' AND {col} BETWEEN {low} AND {high}"
 
 
-class Equipment(Base):
+class Equipment(WorkspaceOwned, HasPublicId, Base):
     __tablename__ = "equipment"
     __table_args__ = (
         CheckConstraint(_in("category", EQUIPMENT_CATEGORIES), name="category_values"),
@@ -94,7 +95,7 @@ class Equipment(Base):
     )
 
 
-class Recipe(Base):
+class Recipe(WorkspaceOwned, HasPublicId, Base):
     __tablename__ = "recipe"
     __table_args__ = (
         CheckConstraint(_not_blank("name"), name="name_not_blank"),
@@ -125,7 +126,7 @@ class Recipe(Base):
     )
 
 
-class RecipeVersion(Base):
+class RecipeVersion(WorkspaceOwned, HasPublicId, Base):
     """Immutable parameter set. A new edit is a new row with the next number."""
 
     __tablename__ = "recipe_version"
@@ -167,7 +168,7 @@ class RecipeVersion(Base):
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False, default=utcnow)
 
 
-class RecipeStep(Base):
+class RecipeStep(WorkspaceOwned, Base):
     __tablename__ = "recipe_step"
     __table_args__ = (
         UniqueConstraint("recipe_version_id", "position", name="uq_recipe_step_position"),
@@ -190,7 +191,7 @@ class RecipeStep(Base):
     instruction: Mapped[Optional[str]] = mapped_column(Text)
 
 
-class CoffeePreferredRecipe(Base):
+class CoffeePreferredRecipe(WorkspaceOwned, Base):
     """At most one preferred recipe (optionally a pinned version) per coffee."""
 
     __tablename__ = "coffee_preferred_recipe"
@@ -207,7 +208,7 @@ class CoffeePreferredRecipe(Base):
     set_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False, default=utcnow)
 
 
-class BrewExperiment(Base):
+class BrewExperiment(WorkspaceOwned, HasPublicId, Base):
     __tablename__ = "brew_experiment"
     __table_args__ = (
         CheckConstraint(_not_blank("title"), name="title_not_blank"),
@@ -247,7 +248,7 @@ class BrewExperiment(Base):
     )
 
 
-class ExperimentVariant(Base):
+class ExperimentVariant(WorkspaceOwned, Base):
     __tablename__ = "experiment_variant"
     __table_args__ = (
         UniqueConstraint("experiment_id", "recipe_version_id", name="uq_experiment_variant_version"),
@@ -267,7 +268,7 @@ class ExperimentVariant(Base):
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False, default=utcnow)
 
 
-class BrewSession(Base):
+class BrewSession(WorkspaceOwned, HasPublicId, Base):
     __tablename__ = "brew_session"
     __table_args__ = (
         CheckConstraint(_in("status", SESSION_STATUSES), name="status_values"),
@@ -350,7 +351,7 @@ class BrewSession(Base):
     )
 
 
-class BrewReview(Base):
+class BrewReview(WorkspaceOwned, Base):
     """Personal post-brew review: intensities 0..5, enjoyment 1..10. Not a cupping score."""
 
     __tablename__ = "brew_review"
@@ -398,7 +399,7 @@ class BrewReview(Base):
     )
 
 
-class BrewCorrectionGrant(Base):
+class BrewCorrectionGrant(WorkspaceOwned, Base):
     """Single-use permission for the brew service to correct a brew-owned consumption event.
 
     Written by ``sessions._correct``/``_void`` inside their write transaction just

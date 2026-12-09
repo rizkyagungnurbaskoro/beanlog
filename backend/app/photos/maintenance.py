@@ -18,6 +18,7 @@ import sys
 
 from sqlalchemy import inspect, select
 
+from app.db.ownership import mark_system
 from app.db.session import get_session_factory
 from app.photos import storage
 from app.photos.models import CoffeePhoto
@@ -30,6 +31,7 @@ def check(min_age_s: float = 3600) -> tuple[set[str], set[str], list]:
     all_files = storage.stored_keys()
     stale = storage.stale_incoming(min_age_s)
     with get_session_factory()() as db:
+        mark_system(db)  # operator tool: storage is shared by every workspace
         rows = set(db.scalars(select(CoffeePhoto.storage_key)))
         if inspect(db.get_bind()).has_table("visit_photo"):  # absent after a downgrade past ADR-8
             rows |= set(db.scalars(select(VisitPhoto.storage_key)))  # shared storage (ADR-8)

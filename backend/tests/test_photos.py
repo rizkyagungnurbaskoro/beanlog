@@ -75,7 +75,12 @@ def test_upload_retrieve_and_primary(api):
     assert f.status_code == 200 and f.content == body
     assert f.headers["content-type"] == "image/png"
     assert f.headers["x-content-type-options"] == "nosniff"
-    assert "immutable" in f.headers["cache-control"]
+    # ADR-10: never immutable or shared-cacheable; the browser revalidates with the
+    # session, and an unchanged file costs a 304.
+    assert f.headers["cache-control"] == "private, no-cache"
+    etag = f.headers["etag"]
+    again = api.get(photo["file_url"], headers={"If-None-Match": etag})
+    assert again.status_code == 304 and again.content == b""
 
     got = api.get(f"{C}/{coffee['id']}").json()
     assert got["primary_photo_id"] == photo["id"] and got["photo_count"] == 1
@@ -280,8 +285,8 @@ def _row(coffee_id: int, n: int, bag_id=None) -> tuple:
     return (coffee_id, bag_id, "package", f"{n:032x}.png", "image/png", 10, 1, 1, f"{n:064x}", 0, n, "2025-01-01 00:00:00")
 
 
-INSERT = ("INSERT INTO coffee_photo (coffee_id, bag_id, kind, storage_key, content_type, byte_size, "
-          "width, height, sha256, is_primary, position, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)")  # fmt: skip
+INSERT = ("INSERT INTO coffee_photo (workspace_id, public_id, coffee_id, bag_id, kind, storage_key, content_type, byte_size, "
+          "width, height, sha256, is_primary, position, created_at) VALUES (1, substr(lower(hex(randomblob(18))),1,36), ?,?,?,?,?,?,?,?,?,?,?,?)")  # fmt: skip
 
 
 def test_triggers_enforce_limit_ownership_and_immutability(api, migrated_db):

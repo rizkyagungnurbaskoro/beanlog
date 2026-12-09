@@ -7,9 +7,10 @@ called inside an open ``write_transaction`` by passing ``commit_now=False``.
 from dataclasses import dataclass
 from typing import Any, Optional
 
-from sqlalchemy import exists, func, or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
+from app.db.ownership import exists_in
 from app.brewing.models import (
     BrewExperiment,
     BrewReview,
@@ -361,7 +362,7 @@ def _coffee_for_recipe(db: Session, coffee_id: Optional[int]) -> Optional[Coffee
 
 def _is_preferred(db: Session, recipe: Recipe) -> bool:
     return bool(
-        db.scalar(select(exists().where(CoffeePreferredRecipe.recipe_id == recipe.id)))
+        db.scalar(select(exists_in(CoffeePreferredRecipe,CoffeePreferredRecipe.recipe_id == recipe.id)))
     )
 
 
@@ -562,11 +563,11 @@ def delete_recipe(db: Session, recipe_id: int) -> None:
     versions = select(RecipeVersion.id).where(RecipeVersion.recipe_id == recipe_id)
     in_use = db.scalar(
         select(
-            exists().where(BrewSession.recipe_version_id.in_(versions))
-            | exists().where(BrewExperiment.baseline_version_id.in_(versions))
-            | exists().where(BrewExperiment.preferred_version_id.in_(versions))
-            | exists().where(ExperimentVariant.recipe_version_id.in_(versions))
-            | exists().where(Recipe.parent_recipe_id == recipe_id)
+            exists_in(BrewSession,BrewSession.recipe_version_id.in_(versions))
+            | exists_in(BrewExperiment,BrewExperiment.baseline_version_id.in_(versions))
+            | exists_in(BrewExperiment,BrewExperiment.preferred_version_id.in_(versions))
+            | exists_in(ExperimentVariant,ExperimentVariant.recipe_version_id.in_(versions))
+            | exists_in(Recipe,Recipe.parent_recipe_id == recipe_id)
         )
     )
     if in_use:
@@ -627,6 +628,10 @@ def set_preferred(db: Session, coffee_id: int, data: PreferredSet, *, commit_now
 
 
 def clear_preferred(db: Session, coffee_id: int) -> None:
+    # 404 for a coffee outside this workspace (or missing), like every other route;
+    # clearing an unset preference on an existing coffee stays an idempotent 204.
+    if db.get(Coffee, coffee_id) is None:
+        raise NotFoundError("Coffee")
     pref = db.get(CoffeePreferredRecipe, coffee_id)
     if pref is not None:
         db.delete(pref)

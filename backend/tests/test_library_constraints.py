@@ -21,7 +21,7 @@ def _roaster(conn, **over):
     row = {"name": "R", "is_favorite": 0, "created_at": NOW, "updated_at": NOW, **over}
     cols = ", ".join(row)
     params = ", ".join(f":{k}" for k in row)
-    conn.execute(text(f"INSERT INTO roaster ({cols}) VALUES ({params})"), row)
+    conn.execute(text(f"INSERT INTO roaster (workspace_id, public_id, {cols}) VALUES (1, substr(lower(hex(randomblob(18))),1,36), {params})"), row)
 
 
 def _coffee(conn, **over):
@@ -31,14 +31,14 @@ def _coffee(conn, **over):
     }  # fmt: skip
     cols = ", ".join(row)
     params = ", ".join(f":{k}" for k in row)
-    conn.execute(text(f"INSERT INTO coffee ({cols}) VALUES ({params})"), row)
+    conn.execute(text(f"INSERT INTO coffee (workspace_id, public_id, {cols}) VALUES (1, substr(lower(hex(randomblob(18))),1,36), {params})"), row)
 
 
 def _note(conn, **over):
     row = {"coffee_id": 1, "note": "jasmine", "position": 0, **over}
     cols = ", ".join(row)
     params = ", ".join(f":{k}" for k in row)
-    conn.execute(text(f"INSERT INTO coffee_tasting_note ({cols}) VALUES ({params})"), row)
+    conn.execute(text(f"INSERT INTO coffee_tasting_note (workspace_id, {cols}) VALUES (1, {params})"), row)
 
 
 def _rejected(fn, conn, **kw):

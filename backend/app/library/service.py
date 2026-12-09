@@ -8,9 +8,10 @@ sides of equality filters go through func.lower so they at least agree.
 from dataclasses import dataclass
 from typing import Any, Optional
 
-from sqlalchemy import ColumnElement, exists, func, or_, select
+from sqlalchemy import ColumnElement, func, or_, select
 from sqlalchemy.orm import Session, contains_eager, joinedload, selectinload
 
+from app.db.ownership import exists_in
 from app.brewing.models import BrewExperiment, Recipe
 from app.core.clock import utcnow
 from app.core.errors import (
@@ -224,7 +225,7 @@ def restore_roaster(db: Session, roaster_id: int) -> Roaster:
 
 def delete_roaster(db: Session, roaster_id: int) -> None:
     roaster = _get_roaster(db, roaster_id)
-    if db.scalar(select(exists().where(Coffee.roaster_id == roaster_id))):
+    if db.scalar(select(exists_in(Coffee,Coffee.roaster_id == roaster_id))):
         raise ConflictError(
             "roaster_has_coffees", "This roaster still has coffees; archive it instead."
         )
@@ -298,7 +299,8 @@ def get_coffee(db: Session, coffee_id: int) -> Coffee:
 
 def _coffee_conditions(query: CoffeeQuery) -> list[ColumnElement[bool]]:
     conditions = _status_filter(Coffee, query.status)
-    note_match = lambda pattern: exists().where(  # noqa: E731
+    note_match = lambda pattern: exists_in(  # noqa: E731
+        CoffeeTastingNote,
         CoffeeTastingNote.coffee_id == Coffee.id,
         CoffeeTastingNote.note.ilike(pattern, escape="\\"),
     )
@@ -589,15 +591,15 @@ def restore_coffee(db: Session, coffee_id: int) -> Coffee:
 
 def delete_coffee(db: Session, coffee_id: int) -> None:
     coffee = get_coffee(db, coffee_id)
-    if db.scalar(select(exists().where(CoffeeBag.coffee_id == coffee_id))):
+    if db.scalar(select(exists_in(CoffeeBag,CoffeeBag.coffee_id == coffee_id))):
         raise ConflictError(
             "coffee_has_bags",
             "This coffee has registered bags and cannot be deleted. Archive it instead.",
         )
     if db.scalar(
         select(
-            exists().where(Recipe.coffee_id == coffee_id)
-            | exists().where(BrewExperiment.coffee_id == coffee_id)
+            exists_in(Recipe,Recipe.coffee_id == coffee_id)
+            | exists_in(BrewExperiment,BrewExperiment.coffee_id == coffee_id)
         )
     ):
         raise ConflictError(
@@ -606,7 +608,7 @@ def delete_coffee(db: Session, coffee_id: int) -> None:
         )
     from app.sensory.models import Tasting  # local: sensory depends on library, not the reverse
 
-    if db.scalar(select(exists().where(Tasting.coffee_id == coffee_id))):
+    if db.scalar(select(exists_in(Tasting,Tasting.coffee_id == coffee_id))):
         # Deliberately generic: it must not hint that a blind cupping sample is this coffee.
         raise ConflictError(
             "coffee_has_tastings",

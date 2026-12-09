@@ -14,7 +14,8 @@ from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 from starlette.requests import ClientDisconnect
 
-from app.db.session import get_db
+from app.identity.deps import WorkspaceDB
+from app.core.http import private_file
 from app.library.schemas import MAX_ID, _single_line
 from app.photos import service, storage
 from app.photos.models import MAX_PHOTOS_PER_COFFEE
@@ -23,7 +24,7 @@ from app.photos.upload import receive_image
 
 router = APIRouter(prefix="/api/v1")
 
-DB = Annotated[Session, Depends(get_db)]
+DB = WorkspaceDB  # bound to the verified caller's workspace (ADR-10)
 EntityId = Annotated[int, Path(ge=1, le=MAX_ID)]
 
 @router.post("/coffees/{coffee_id}/photos", response_model=PhotoRead, status_code=201)
@@ -78,16 +79,13 @@ def delete_photo(photo_id: EntityId, db: DB) -> Response:
 
 
 @router.get("/photos/{photo_id}/file", response_class=FileResponse)
-def photo_file(photo_id: EntityId, db: DB) -> FileResponse:
-    path, content_type = service.file_path(db, photo_id)
-    return FileResponse(
-        path,
-        media_type=content_type,
-        headers={
+def photo_file(photo_id: EntityId, db: DB, request: Request) -> Response:
+    path, content_type = service.file_path(db, photo_id)  # 404 unless in this workspace
+    return private_file(
+        request, path, content_type,
+        {
             "X-Content-Type-Options": "nosniff",
             "Content-Security-Policy": "default-src 'none'; sandbox",
             "Content-Disposition": "inline",
-            # Ids are never reused and files never change, so the URL is immutable.
-            "Cache-Control": "private, max-age=31536000, immutable",
         },
-    )
+    )  # fmt: skip

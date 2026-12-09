@@ -31,6 +31,7 @@ from app.ops.schema import (
     connect_readonly,
     expected_head,
     integrity_problems,
+    missing_schema_objects,
     schema_state,
 )
 
@@ -187,7 +188,7 @@ def run(environ: Mapping[str, str], mountinfo_path: str = MOUNTINFO) -> None:
             + (f" at revision {revision}" if revision else "")
             + f"; this image expects {expected_head()}{hint}"
         )
-    problems = integrity_problems(db)
+    problems = integrity_problems(db) + missing_schema_objects(db)
     if problems:
         raise PreflightError("database integrity: " + ", ".join(problems))
     (data_dir / "photos").mkdir(exist_ok=True)

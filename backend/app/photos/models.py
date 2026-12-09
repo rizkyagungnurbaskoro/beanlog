@@ -13,6 +13,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.clock import utcnow
 from app.db.base import Base
+from app.db.ownership import HasPublicId, WorkspaceOwned
 from app.db.types import UTCDateTime
 from app.library.models import _flag, _not_blank
 
@@ -28,7 +29,7 @@ _TYPE_LIST = ",".join(f"'{t}'" for t in CONTENT_TYPES)
 STORAGE_KEY_GLOB = "[0-9a-f]" * 32 + ".*"
 
 
-class CoffeePhoto(Base):
+class CoffeePhoto(WorkspaceOwned, HasPublicId, Base):
     __tablename__ = "coffee_photo"
     __table_args__ = (
         CheckConstraint(f"kind IN ({_KIND_LIST})", name="kind_values"),

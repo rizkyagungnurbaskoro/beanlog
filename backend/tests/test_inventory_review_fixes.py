@@ -68,12 +68,12 @@ def test_database_also_refuses_to_clear_opened_on(migrated_db):
     now = "2026-01-01 00:00:00"
     try:
         con.execute(
-            "INSERT INTO coffee(name,is_blend,is_favorite,created_at,updated_at) VALUES ('c',0,0,?,?)",
+            "INSERT INTO coffee (workspace_id, public_id, name,is_blend,is_favorite,created_at,updated_at) VALUES (1, substr(lower(hex(randomblob(18))),1,36), 'c',0,0,?,?)",
             (now, now),
         )
         con.execute(
-            "INSERT INTO coffee_bag(coffee_id,purchased_weight_mg,opened_on,created_at,updated_at) "
-            "VALUES (1,250000,'2026-01-01',?,?)",
+            "INSERT INTO coffee_bag (workspace_id, public_id, coffee_id,purchased_weight_mg,opened_on,created_at,updated_at) "
+            "VALUES (1, substr(lower(hex(randomblob(18))),1,36), 1,250000,'2026-01-01',?,?)",
             (now, now),
         )
         con.commit()

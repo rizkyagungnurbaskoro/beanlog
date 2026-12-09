@@ -22,6 +22,8 @@ synthetic artwork, captioned as such.
 
 import argparse
 import itertools
+import os
+import secrets
 import shutil
 import sqlite3
 import sys
@@ -81,6 +83,10 @@ def reset() -> str:
         if path.exists():
             path.unlink()
             removed.append(path.name)
+    credentials = data_dir / CREDENTIALS
+    if credentials.exists():
+        credentials.unlink()
+        removed.append(CREDENTIALS)
     photos = data_dir / "photos"
     if photos.is_dir():
         shutil.rmtree(photos)
@@ -177,13 +183,51 @@ COFFEES: list[dict[str, Any]] = [
 ]
 
 
+CREDENTIALS = "preview-account.txt"
+PREVIEW_EMAIL = "preview@beanlog.test"
+
+
+def _preview_account(data_dir: Path) -> tuple[str, str]:
+    """The synthetic preview account (Phase 7A). Created once with a random password,
+    written only to a 0600 file inside the marked preview directory. Data from a preview
+    seeded before accounts existed sits in the migration's unclaimed legacy workspace;
+    the preview account claims it, exactly like an owner would with the admin CLI."""
+    from sqlalchemy import select
+
+    from app.db.session import get_session_factory
+    from app.identity import service
+    from app.identity.models import Workspace
+
+    path = data_dir / CREDENTIALS
+    if path.is_file():
+        fields = dict(line.split(": ", 1) for line in path.read_text().splitlines() if ": " in line)
+        return fields["email"], fields["password"]
+    password = secrets.token_urlsafe(18)
+    db = get_session_factory()()
+    try:
+        legacy = db.scalar(select(Workspace.id).where(Workspace.legacy_unclaimed.is_(True)))
+        db.rollback()
+        if legacy is not None:
+            service.claim_legacy(db, PREVIEW_EMAIL, password, "Preview")
+        else:
+            service.create_account(db, PREVIEW_EMAIL, password, "Preview")
+    finally:
+        db.close()
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "w") as fh:
+        fh.write(f"Synthetic preview account (demo data only).\nemail: {PREVIEW_EMAIL}\npassword: {password}\n")
+    return PREVIEW_EMAIL, password
+
+
 class _Api:
-    def __init__(self) -> None:
+    def __init__(self, data_dir: Path) -> None:
         from fastapi.testclient import TestClient
 
         from app.main import app
 
-        self.client = TestClient(app)
+        self.client = TestClient(app, headers={"X-BeanLog-CSRF": "1"})
+        email, password = _preview_account(data_dir)
+        self._check(self.client.post("/api/v1/auth/login", json={"email": email, "password": password}), "sign-in")
         self._keys = itertools.count(1)
         self.key_prefix = "preview-seed"
 
@@ -222,7 +266,7 @@ def seed() -> str:
         if "seed-complete" not in marker:
             raise PreviewError("A previous seed did not finish; run `reset` and seed again.")
         added = []
-        api = _Api()
+        api = _Api(data_dir)
         if "brewing-seed-complete" not in marker:
             # A preview seeded before the Brewing Lab existed: add only the brewing demo.
             added.append(_seed_brewing(api, data_dir))
@@ -232,7 +276,7 @@ def seed() -> str:
         if not added:
             return "Preview data already present; nothing was added (use `reset` to start over)."
         return " ".join(added)
-    api = _Api()
+    api = _Api(data_dir)
     today = local_today()
 
     def ago(days: int) -> str:
@@ -323,7 +367,7 @@ def seed() -> str:
         marker.write("seed-complete\n")
     _seed_brewing(api, data_dir)
     _seed_sensory(api, data_dir)
-    return f"Seeded {len(ROASTERS)} roasters, {len(COFFEES)} coffees, the brewing demo and the sensory demo into {db_path}"
+    return f"Seeded {len(ROASTERS)} roasters, {len(COFFEES)} coffees, the brewing demo and the sensory demo into {db_path}. Sign in with the synthetic account in {data_dir / CREDENTIALS}."
 
 
 def _seed_brewing(api: "_Api", data_dir: Path) -> str:

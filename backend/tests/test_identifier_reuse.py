@@ -80,27 +80,27 @@ def test_sqlite_never_reuses_highest_id_at_db_level(migrated_db, table):
         for i in (1, 2):
             c.execute(
                 text(
-                    "INSERT INTO roaster (name,is_favorite,created_at,updated_at) VALUES ('r',0,:n,:n)"
+                    "INSERT INTO roaster (workspace_id, public_id, name,is_favorite,created_at,updated_at) VALUES (1, substr(lower(hex(randomblob(18))),1,36), 'r',0,:n,:n)"
                 ),
                 {"n": now},
             )
             c.execute(
                 text(
-                    "INSERT INTO coffee (name,is_blend,is_favorite,created_at,updated_at) VALUES ('c',0,0,:n,:n)"
+                    "INSERT INTO coffee (workspace_id, public_id, name,is_blend,is_favorite,created_at,updated_at) VALUES (1, substr(lower(hex(randomblob(18))),1,36), 'c',0,0,:n,:n)"
                 ),
                 {"n": now},
             )
             c.execute(
-                text("INSERT INTO coffee_tasting_note (coffee_id,note,position) VALUES (1,'n',:p)"),
+                text("INSERT INTO coffee_tasting_note (workspace_id, coffee_id,note,position) VALUES (1, 1,'n',:p)"),
                 {"p": i},
             )
         c.execute(text(f"DELETE FROM {table} WHERE id = 2"))
     with migrated_db.begin() as c:
         if table == "roaster":
-            c.execute(text("INSERT INTO roaster (name,is_favorite,created_at,updated_at) VALUES ('r',0,:n,:n)"), {"n": now})
+            c.execute(text("INSERT INTO roaster (workspace_id, public_id, name,is_favorite,created_at,updated_at) VALUES (1, substr(lower(hex(randomblob(18))),1,36), 'r',0,:n,:n)"), {"n": now})
         elif table == "coffee":
-            c.execute(text("INSERT INTO coffee (name,is_blend,is_favorite,created_at,updated_at) VALUES ('c',0,0,:n,:n)"), {"n": now})
+            c.execute(text("INSERT INTO coffee (workspace_id, public_id, name,is_blend,is_favorite,created_at,updated_at) VALUES (1, substr(lower(hex(randomblob(18))),1,36), 'c',0,0,:n,:n)"), {"n": now})
         else:
-            c.execute(text("INSERT INTO coffee_tasting_note (coffee_id,note,position) VALUES (1,'n',9)"))
+            c.execute(text("INSERT INTO coffee_tasting_note (workspace_id, coffee_id,note,position) VALUES (1, 1,'n',9)"))
         new_id = c.execute(text(f"SELECT MAX(id) FROM {table}")).scalar()
     assert new_id == 3

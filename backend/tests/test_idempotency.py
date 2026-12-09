@@ -7,6 +7,8 @@ import threading
 import pytest
 from fastapi.testclient import TestClient
 
+from tests.auth_helpers import same_session_client
+
 from app.main import app
 from tests.helpers import make_coffee
 from tests.inv_helpers import (
@@ -286,8 +288,8 @@ def test_serialization_failure_before_commit_rolls_back(api_no_raise, monkeypatc
 def test_key_rows_are_never_pruned(api, bag, migrated_db):
     con = sqlite3.connect(migrated_db.url.database)
     con.execute(
-        "INSERT INTO idempotency_key(key, operation, request_hash, status_code, response_json, created_at)"
-        " VALUES ('ancient-key-1', 'bag.consumption', ?, 200, '{}', '2000-01-01 00:00:00')",
+        "INSERT INTO idempotency_key (workspace_id, key, operation, request_hash, status_code, response_json, created_at)"
+        " VALUES (1, 'ancient-key-1', 'bag.consumption', ?, 200, '{}', '2000-01-01 00:00:00')",
         ("0" * 64,),
     )
     con.commit()
@@ -318,7 +320,7 @@ def _run_threads(n, fn):
 
     def worker(i):
         try:
-            with TestClient(app) as c:
+            with same_session_client() as c:
                 barrier.wait(timeout=10)
                 results[i] = fn(c, i)
         except BaseException as exc:  # noqa: BLE001

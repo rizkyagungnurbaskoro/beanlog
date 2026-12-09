@@ -631,8 +631,8 @@ def set_visit_archived(db: Session, visit_id: int, archived: bool) -> VisitDetai
 def delete_visit(db: Session, visit_id: int) -> None:
     with write_transaction(db):
         v = get_visit(db, visit_id)
-        if db.scalar(select(func.count()).where(Tasting.visit_id == v.id)) or db.scalar(
-            select(func.count()).where(CuppingSession.visit_id == v.id)
+        if db.scalar(select(func.count()).select_from(Tasting).where(Tasting.visit_id == v.id)) or db.scalar(
+            select(func.count()).select_from(CuppingSession).where(CuppingSession.visit_id == v.id)
         ):
             raise ConflictError("visit_has_records", "This visit has tastings or cupping sessions; archive it instead.")
         keys = list(db.scalars(select(VisitPhoto.storage_key).where(VisitPhoto.visit_id == v.id)))
@@ -651,7 +651,7 @@ def create_visit_photo(db: Session, visit_id: int, upload: Any, caption: Optiona
     try:
         with write_transaction(db), guarded(db):
             get_visit(db, visit_id)
-            count = db.scalar(select(func.count()).where(VisitPhoto.visit_id == visit_id)) or 0
+            count = db.scalar(select(func.count()).select_from(VisitPhoto).where(VisitPhoto.visit_id == visit_id)) or 0
             if count >= MAX_VISIT_PHOTOS:
                 raise ConflictError("photo_limit_reached", f"A visit can have at most {MAX_VISIT_PHOTOS} photos.")
             if db.scalar(select(VisitPhoto.id).where(VisitPhoto.visit_id == visit_id, VisitPhoto.sha256 == upload.sha256)):

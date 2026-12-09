@@ -5,6 +5,8 @@ import sqlite3
 
 import pytest
 from fastapi.testclient import TestClient
+
+from tests.auth_helpers import authed_client, same_session_client
 from sqlalchemy.exc import OperationalError
 
 from app.db import session as session_mod
@@ -27,7 +29,7 @@ def busy_api(migrated_db, monkeypatch):
 
     monkeypatch.setattr(session_mod, "create_db_engine", short)
     session_mod.reset_db_state()
-    with TestClient(app, raise_server_exceptions=False) as c:
+    with authed_client(claim=True, raise_server_exceptions=False) as c:
         yield c
     session_mod.reset_db_state()
 
@@ -180,9 +182,12 @@ def test_transaction_guard_is_cleaned_after_errors(migrated_db, monkeypatch):
 
     factory = session_mod.get_session_factory()
     bag_resp = None
-    with TestClient(app) as c:
+    with authed_client(claim=True) as c:
         bag_resp = mk_bag(c, weight=1_000)["bag"]["id"]
     db = factory()
+    from app.db.ownership import bind_workspace
+
+    bind_workspace(db, 1)
     try:
         monkeypatch.setattr(ledger, "check_balance", lambda *a, **k: None)
         with pytest.raises(IntegrityError):
