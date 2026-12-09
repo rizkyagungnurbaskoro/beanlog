@@ -1,8 +1,33 @@
 # Progress
 
-**Mission (2026-12-09):** Phase 7A, Core identity and workspace foundation (owner brief), on branch `feat/identity-workspaces` from `main@61419fd`. The brief authorises local commits and a `--no-ff` merge after an independent review. Never push. Do not upgrade the alpha. Do not touch personal or preview databases, Brew Bench or Vapor. Do not begin 7B or sync.
-**Current milestone:** 7A is implemented and verified. The security review and merge are recorded below.
-**Atlas private alpha (unchanged by 7A):** Phase 6 image on `http://beanlog.localhost:8080` (localhost only, fictional data, volume `beanlog-alpha-data`). Details: `docs/deployment.md`. API acceptance: `scripts/alpha_acceptance.py`.
+**Mission (2026-12-09):** Phase 7B, PostgreSQL production readiness (owner brief), on branch `feat/postgresql-readiness` from `main@09fada1`. The brief authorises verified local commits and a `--no-ff` local merge after independent review. Never push. Do not modify Atlas, Brew Bench, the alpha, or personal/preview databases. Do not begin 7C.
+**Current milestone:** 7B implemented, reviewed and verified (below). Owner follow-up brief: test-performance tiers (done, below).
+**Atlas private alpha (unchanged by 7A and 7B):** Phase 6 image on `http://beanlog.localhost:8080` (localhost only, SQLite, fictional data, volume `beanlog-alpha-data`). Details: `docs/deployment.md`.
+
+## Phase 7B (PostgreSQL, ADR-11, `docs/postgresql.md`)
+- PostgreSQL is a second first-class backend (psycopg 3.3.9, PostgreSQL ≥ 15), selected by URL scheme, no fallback. Own Alembic tree `alembic_postgresql/` (baseline `7b1e0c4a9d20` ≙ SQLite `9b2f6d1c7e45`).
+- Roles owner / runtime / maintenance; FORCE RLS on 21 tables (transaction-local workspace, fail closed); composite FKs; 60 invariant triggers (SQLSTATE 23B01); per-workspace + identity advisory locks; 503 for busy/timeout/pool exhaustion.
+- Tools: `app.ops.pg_roles`, `pg_import` (SQLite → PostgreSQL, verified, dry-run, manifest), `pg_post_restore`; `scripts/pg-dev.sh` (Colima atlas-test only), PostgreSQL mode in `scripts/preview.sh`.
+- Real bugs found by running the suite on PostgreSQL and fixed: `json_each` in the journal, `price_minor` and ids bound as 32-bit (ids > 2^31 gave 500), malformed session id → 500, settings `repr` showed the database password, SQL_ASCII databases returned bytes.
+- New dependency (authorised by the brief, verified): `psycopg==3.3.9`, `psycopg-binary==3.3.9` (LGPL-3.0, `docs/third-party/psycopg.md`).
+
+## Verified (2026-12-09, final code)
+- Final runs (`scripts/test.sh`): SQLite 1234 passed, 181 skipped (both with the template copy, 34 s, and with a full migration per test, 61 s); PostgreSQL 18.7: 1153 passed, 262 skipped (119 s); PostgreSQL 15.20: same (121 s); PostgreSQL 19.0 (optional check): same (117 s). Skips are exactly the backend markers: 181 `postgresql_only` on SQLite, 262 `sqlite_only` on PostgreSQL, each with a reason; no other skip.
+- Frontend: lint ✓, `tsc -b` ✓, vitest 41 ✓, build ✓ (built to a scratch directory; no running preview's files replaced).
+- Browser (Playwright 1.65.1 in a scratch directory + system Chrome) against an isolated PostgreSQL-backed preview (ports 8071/5271): Brewing 23/23, Sensory 27/27, Intelligence 31/31, Identity 15/15, repeated on the final code.
+- Image built on the disposable daemon: preflight refuses an unmigrated database, migrates with `BEANLOG_MIGRATE=1` (owner), starts with the runtime role only, `/health/ready` ok. Removed afterwards.
+- Backup round trip (pg_dump as maintenance, pg_restore as owner, `pg_post_restore`): data identical, old session 401, idempotent replay after restore. Manual record in `docs/postgresql.md` §8.
+- Independent reviews (architect + reviewer, opus): no Critical/High. Material findings fixed with regression tests (64-bit ids, SET ROLE membership check, dev-tool cluster guard, import commit/cleanup, pool 503, TLS over networks, migration pairing and grant matrix tests, post-restore runtime-role check and invite expiry); documentation corrected (PgBouncer unsupported, RLS threat model, operator gaps).
+
+## Test performance (owner brief, 2026-12-09)
+Measured on the same full suites, single process, before → after: SQLite 173.5 s → 83.1 s (setup 130 → 40 s: one migrated template copied per test instead of migrating per test); PostgreSQL 18 303 s → 245 s (parity world built once per module as a template database; one sequence instead of 24). With sharding (`scripts/test.sh`, no new dependency): SQLite 35 s (4 workers), PostgreSQL 18 122 s (3 workers; 2 → 164 s, 4 → 105 s on a 2-CPU VM). Argon2 was already test-sized; not a bottleneck. Tiers: `docs/development.md` "Testing tiers". Independent review of the test infrastructure: one material finding (the runner could test the wrong PostgreSQL major after `eval` of a failed `pg-dev.sh env`) fixed and verified, plus minor hardening (collection errors fail the tier, read-only template, `.env` guards in session fixtures, stale role memberships revoked).
+
+## Known limitations (7B)
+- RLS guards against query-building mistakes, not SQL running as the runtime role (custom setting is user-settable); identity tables are outside RLS (runtime role reads password/token hashes).
+- Global identity lock serialises authentication writes; lockout DoS as in 7A. Not ready for public exposure.
+- PgBouncer unsupported; collation must be `C`; no PITR (RPO = dump interval).
+- Atlas does not host PostgreSQL; requirements in `docs/postgresql.md` §10. Nothing was migrated: alpha, personal data and Brew Bench untouched.
+- The IDR spending chart clips large y-axis labels (frontend, pre-existing, independent of the database).
 
 ## Phase 7A (identity and workspaces, ADR-10)
 - Design: `docs/identity-and-workspaces.md` (decisions, enforcement matrix, threat model, runbook). PostgreSQL plan: `docs/postgresql-readiness.md`. Owner decisions are recorded in `docs/product-convergence.md` §10.
@@ -71,4 +96,4 @@ No Critical or High findings. Isolation across routes, search, aggregates, idemp
 - Personal database remains at an older revision; upgrading it is an owner task (docs/development.md).
 
 ## Next step
-Owner review of Phase 7A and its preview. Then the owner decides on the alpha upgrade (`docs/deployment.md`, "Phase 7A identity and the alpha") and on Phase 7B.
+Owner review of Phase 7B. Owner decisions: hosting PostgreSQL under Atlas (`docs/postgresql.md` §10), whether to hash-lock requirements, accepting the documented RLS/identity-table risks, and when to upgrade the alpha. Do not begin 7C without a brief.
