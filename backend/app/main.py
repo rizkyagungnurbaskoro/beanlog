@@ -1,14 +1,19 @@
+import os
+from pathlib import Path
 from typing import Callable, Union
 
 from fastapi import Depends, FastAPI
 from fastapi.responses import JSONResponse
+from pydantic import ValidationError
 
 from app.brewing.router import router as brewing_router
-from app.core.config import APP_NAME, APP_VERSION
+from app.core.config import APP_NAME, APP_VERSION, get_settings
+from app.core.frontend import install_frontend
 from app.core.errors import register_exception_handlers
 from app.db.session import check_database
 from app.inventory.router import router as inventory_router
 from app.library.router import router as library_router
+from app.ops.readiness import check_ready
 from app.photos.router import router as photos_router
 from app.intelligence.router import router as intelligence_router
 from app.sensory.router import router as sensory_router
@@ -24,8 +29,15 @@ app.include_router(intelligence_router)
 
 
 def get_readiness_check() -> Callable[[], bool]:
-    """Dependency returning the readiness probe (overridable in tests)."""
-    return check_database
+    """Dependency returning the readiness probe (overridable in tests).
+
+    Production readiness is schema-aware; other environments only check that
+    the database answers."""
+    try:
+        production = get_settings().env == "production"
+    except ValidationError:
+        production = False  # check_database reports the invalid settings as unavailable
+    return check_ready if production else check_database
 
 
 @app.get("/health")
@@ -37,7 +49,7 @@ def health():
 def ready(
     check: Callable[[], bool] = Depends(get_readiness_check),
 ) -> Union[dict, JSONResponse]:
-    """Readiness: database connectivity only (SELECT 1), not migration state."""
+    """Readiness: database connectivity; in production also the Alembic revision."""
     if check():
         return {"status": "ok", "database": "ok"}
     return JSONResponse(
@@ -48,3 +60,9 @@ def ready(
 @app.get("/api/v1")
 def welcome():
     return {"message": "Welcome to BeanLog!"}
+
+
+# Production image only: serve the built SPA after every API route is registered.
+_frontend_dir = os.environ.get("BEANLOG_FRONTEND_DIR")
+if _frontend_dir:
+    install_frontend(app, Path(_frontend_dir))
