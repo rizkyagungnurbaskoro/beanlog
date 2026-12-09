@@ -1,5 +1,7 @@
 # Progress
 
+**Atlas private alpha (2026-12-09):** BeanLog is packaged (multi-stage non-root image, SPA served by FastAPI, schema-aware readiness, explicit `BEANLOG_MIGRATE=1` gate, stopped-app backup/restore) and deployed through Atlas at `http://beanlog.localhost:8080` (localhost only, fictional data only). Details, procedures and residual risks: `docs/deployment.md`. Browser acceptance script: `docs/qa/alpha-ui-acceptance.mjs`; API acceptance: `scripts/alpha_acceptance.py`. Phase 7 has not begun.
+
 **Mission:** Autonomous Phase 6 Coffee Intelligence (owner brief 2026-12-02, from `main@20b44e2`). Local commits and `--no-ff` merges are authorized; never push. Do not begin Phase 7 or Atlas deployment.
 **Current milestone:** Phase 6 delivered and merged to `main`; isolated preview on 127.0.0.1:5174 / 8001 for owner review.
 

@@ -1,0 +1,91 @@
+"""Read-only schema helpers shared by readiness and the production preflight.
+
+Nothing here creates a database: files are opened with SQLite's read-only URI
+mode, so a missing path stays missing.
+"""
+
+import sqlite3
+from enum import Enum
+from pathlib import Path
+from typing import Optional
+from urllib.parse import quote
+
+from alembic.config import Config
+from alembic.script import ScriptDirectory
+
+from app.core.config import BACKEND_DIR
+
+
+class SchemaState(str, Enum):
+    MISSING = "missing"  # no database file
+    UNVERSIONED = "unversioned"  # file without a recorded Alembic revision
+    BEHIND = "behind"  # known revision older than head
+    CURRENT = "current"
+    UNKNOWN = "unknown"  # recorded revision is not in this image's history (newer or foreign)
+
+
+def alembic_config() -> Config:
+    return Config(str(BACKEND_DIR / "alembic.ini"))
+
+
+def _script() -> ScriptDirectory:
+    return ScriptDirectory.from_config(alembic_config())
+
+
+def expected_head() -> str:
+    heads = _script().get_heads()
+    if len(heads) != 1:
+        raise RuntimeError("expected exactly one Alembic head")
+    return heads[0]
+
+
+def known_revisions() -> set[str]:
+    return {rev.revision for rev in _script().walk_revisions()}
+
+
+def connect_readonly(path: Path) -> sqlite3.Connection:
+    return sqlite3.connect(f"file:{quote(str(path))}?mode=ro", uri=True, timeout=5)
+
+
+def read_revision(path: Path) -> Optional[str]:
+    """Recorded Alembic revision, or None when the table or row is absent."""
+    conn = connect_readonly(path)
+    try:
+        table = conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='table' AND name='alembic_version'"
+        ).fetchone()
+        if table is None:
+            return None
+        row = conn.execute("SELECT version_num FROM alembic_version").fetchone()
+        return row[0] if row else None
+    finally:
+        conn.close()
+
+
+def schema_state(path: Path) -> tuple[SchemaState, Optional[str]]:
+    """Classify the database at ``path`` against this image's Alembic history."""
+    if not path.is_file():
+        return SchemaState.MISSING, None
+    revision = read_revision(path)
+    if revision is None:
+        return SchemaState.UNVERSIONED, None
+    if revision == expected_head():
+        return SchemaState.CURRENT, revision
+    if revision in known_revisions():
+        return SchemaState.BEHIND, revision
+    return SchemaState.UNKNOWN, revision
+
+
+def integrity_problems(path: Path) -> list[str]:
+    """Empty when quick_check says ok and no foreign key violations exist."""
+    conn = connect_readonly(path)
+    try:
+        problems: list[str] = []
+        result = [row[0] for row in conn.execute("PRAGMA quick_check")]
+        if result != ["ok"]:
+            problems.append("quick_check failed")
+        if conn.execute("PRAGMA foreign_key_check").fetchone() is not None:
+            problems.append("foreign key violations")
+        return problems
+    finally:
+        conn.close()
