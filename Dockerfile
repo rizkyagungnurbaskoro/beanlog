@@ -38,6 +38,12 @@ COPY backend/app ./app
 COPY --from=frontend /build/dist ./frontend
 COPY deploy/entrypoint.sh /usr/local/bin/beanlog-entrypoint
 RUN chmod 0755 /usr/local/bin/beanlog-entrypoint
+# Atlas's readiness probe half-closes its connection right after sending the
+# request, which uvicorn treats as a disconnect (no response). A Docker health
+# check that reports "healthy" counts as ready for Atlas, and this one is
+# schema-aware because production /health/ready checks the Alembic revision.
+HEALTHCHECK --interval=10s --timeout=5s --start-period=30s --retries=3 \
+    CMD ["python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/health/ready', timeout=4)"]
 USER 10001:10001
 EXPOSE 8000
 ENTRYPOINT ["/usr/local/bin/beanlog-entrypoint"]
