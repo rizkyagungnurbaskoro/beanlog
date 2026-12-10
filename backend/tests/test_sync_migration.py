@@ -138,3 +138,65 @@ def test_sync_integrity_triggers_on_sqlite(seeded):
                     " '2026-01-01 00:00:00.000000')", (ws, coffee))
     con.rollback()
     con.close()
+
+
+def _bootstrap_by_entity(path) -> dict:
+    """The full bootstrap a device would download, through the real API, keyed by
+    (type, id), with the revision numbers removed (a backfill may renumber them)."""
+    from fastapi.testclient import TestClient
+
+    from app.main import app
+    from tests.sync_helpers import drain
+
+    reset_db_state()
+    creds = dict(line.split(": ", 1) for line in (path.parent / preview.CREDENTIALS).read_text().splitlines() if ": " in line)
+    with TestClient(app) as c:
+        r = c.post("/api/v1/auth/login", headers={"X-BeanLog-CSRF": "1"}, json={
+            "email": creds["email"], "password": creds["password"], "client": "mobile", "device_label": "S19"})
+        assert r.status_code == 200, r.text
+        c.headers["Authorization"] = f"Bearer {r.json()['access_token']}"
+        changes, _, _ = drain(c, limit=7)  # small pages: the backfilled feed is paged like any other
+        c.post("/api/v1/auth/logout")
+    out = {}
+    for ch in changes:
+        assert not ch["deleted"], ch
+        key = (ch["type"], ch["id"])
+        assert key not in out, f"{key} delivered twice in one bootstrap"
+        data = dict(ch["data"])
+        data.pop("rev")
+        out[key] = data
+    reset_db_state()
+    return out
+
+
+def test_s19_bootstrap_after_upgrade_reproduces_every_existing_entity(seeded):
+    """Scenario 19, migration fidelity as a device sees it (Phase 7D follow-up).
+
+    The original test proves the rows and the change log; this one proves what a device
+    downloads. A bootstrap taken after the database was migrated forward from the identity
+    schema must contain exactly the entities, and exactly the values (stock balances,
+    tasting notes, preferred recipes, review and recipe links included), of a bootstrap
+    taken before. Cursor-expiry and compaction tests do not cover this path.
+    """
+    before = _bootstrap_by_entity(seeded)
+    assert {t for t, _ in before} >= {"roaster", "coffee", "bag", "equipment", "recipe", "recipe_version", "brew"}
+    command.downgrade(_cfg(), IDENTITY)
+    reset_db_state()
+    command.upgrade(_cfg(), "head")
+    after = _bootstrap_by_entity(seeded)
+    assert after.keys() == before.keys()
+    for key in before:
+        assert after[key] == before[key], key
+    con = _con(seeded)
+    try:
+        # Stock the device sees is the ledger balance, bag by bag.
+        ledger = dict(con.execute("SELECT b.public_id, coalesce(sum(e.delta_mg), 0) FROM coffee_bag b "
+                                  "LEFT JOIN inventory_event e ON e.bag_id = b.id GROUP BY b.public_id"))
+        bags = {i: d["remaining_mg"] for (t, i), d in after.items() if t == "bag"}
+        assert bags == ledger and any(v > 0 for v in bags.values())
+        # Every owned entity row is delivered, and nothing else.
+        for table, etype in ENTITIES.items():
+            ids = {r[0] for r in con.execute(f"SELECT public_id FROM {table}")}
+            assert ids == {i for (t, i) in after if t == etype}, table
+    finally:
+        con.close()

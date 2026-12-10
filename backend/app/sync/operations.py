@@ -170,8 +170,21 @@ class UpdateBag(_P):
 
 
 class ReviewBrew(_P):
+    """Only the review fields sent change. With ``base`` (the value the client last had for
+    every field it sends) the edit is a per-field compare-and-set, like coffee and bag edits:
+    a field changed meanwhile on another device answers ``conflict``/``stale_revision`` with
+    the current value and nothing is applied, so a note is never silently overwritten
+    (owner decision, Phase 7D). Without ``base`` the fields are written as sent (7C clients)."""
+
     brew_id: Uuid
     review: QuickReviewIn
+    base: Optional[QuickReviewIn] = None
+
+    @model_validator(mode="after")
+    def _based(self) -> "ReviewBrew":
+        if self.base is not None:
+            _check_base(self.base, self.review)
+        return self
 
 
 class SetFavorite(_P):
@@ -327,14 +340,37 @@ def complete_brew(db: Session, p: BrewIn) -> Result:
     return Result(outcome=r["outcome"], entity=(r["entity_type"], r["entity"]), conflict=r["conflict"])
 
 
+def _current_review(db: Session, etype: str, public_id: str) -> dict:
+    """The review as the client sees it in the feed, in ``QuickReviewIn`` field names."""
+    data = _current(db, etype, public_id)
+    if etype == "brew":
+        r = data["review"] or {}
+        return {"enjoyment": r.get("enjoyment"), "observed_notes": r.get("observed_notes") or [], "notes": r.get("notes")}
+    return {"enjoyment": data["enjoyment"], "observed_notes": data["tags"], "notes": data["note"]}
+
+
+def _review_conflict(db: Session, etype: str, public_id: str, p: ReviewBrew) -> Optional[Result]:
+    if p.base is None:
+        return None
+    return _stale(etype, public_id, _current_review(db, etype, public_id), p.base.model_dump(mode="json"),
+                  p.review.model_dump(mode="json", exclude_unset=True))
+
+
 def review_brew(db: Session, p: ReviewBrew) -> Result:
     session = db.scalar(select(BrewSession).where(BrewSession.public_id == p.brew_id))
     if session is not None:
         if session.status != "completed":
             raise ConflictError("review_requires_completed", "Only a completed brew can be reviewed.")
+        stale = _review_conflict(db, "brew", session.public_id, p)
+        if stale:
+            return stale
         observations._review(db, session, p.review.model_dump(exclude_unset=True))
         return Result(outcome="applied", entity=("brew", session.public_id))
     obs = _existing(db, BrewObservation, "brew_observation", p.brew_id, "brew")
+    if obs.origin == "mobile":
+        stale = _review_conflict(db, "brew_observation", obs.public_id, p)
+        if stale:
+            return stale
     observations.review_observation(db, obs, p.review)
     return Result(outcome="applied", entity=("brew_observation", obs.public_id))
 

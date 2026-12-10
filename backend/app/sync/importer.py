@@ -18,8 +18,9 @@ Mapping (nothing invented):
   match; the coffee is then linked, not modified). No bag, no stock, no price: the
   original ``roastDate``, ``roast``, ``short``, ``about``, ``tip``, ``recipeIDs`` stay in
   the source values. ``notes`` (flavour notes) become the coffee's tasting notes.
-* roaster text -> the existing roaster with the same case-folded name, or a new roaster
-  (``roaster_matches`` overrides: a roaster id, or ``"new"``); empty text -> none.
+* roaster text -> a new roaster per distinct text, or the existing roaster chosen in
+  ``roaster_matches`` (a roaster id, or ``"new"``); a case/space-folded name match is only
+  reported as a ``roaster_match_suggested`` warning, never merged (Phase 7D); empty -> none.
 * brew -> ``brew_observation`` (origin ``import``, ``historical``): never a ledger event.
   dose g -> exact integer mg (rounded to the milligram, reported when rounding
   changed the value); ratio -> ``ratio_milli``; clicks -> ``grind_clicks`` with the
@@ -252,15 +253,28 @@ def plan(db: Session, req: ImportRequest) -> Plan:
             p.counts["coffees_created"] += 1
             roaster_text = _text(raw.get("roaster"), 200)
             if roaster_text is not None:
-                key = _fold(roaster_text)
+                # Owner decision (Phase 7D): a case/space-folded name match is a *suggestion*,
+                # never an automatic merge. Only an explicit ``roaster_matches`` choice links an
+                # existing roaster; the same exact text within one export shares one new roaster.
+                key = roaster_text.strip()
                 entry["roaster_key"] = key
                 if key not in p.roasters:
                     choice = req.options.roaster_matches.get(roaster_text)
-                    existing = None if choice == "new" else roasters.get(key)
+                    existing = None
                     if choice not in (None, "new"):  # checked above: it exists in this workspace
                         existing = db.scalar(select(Roaster).where(Roaster.public_id == _uuid(choice)))
                     p.roasters[key] = {"id": existing.public_id if existing else None, "name": roaster_text}
                     p.counts["roasters_matched" if existing else "roasters_created"] += 1
+                    similar = roasters.get(_fold(roaster_text))
+                    if choice is None and similar is not None:
+                        p.issue("warning", "bean", bid, "roaster_match_suggested",
+                                f"An existing roaster has a similar name ({similar.public_id}); a new roaster is "
+                                "created unless roaster_matches links it.")
+                    folded = {_fold(k): k for k in p.roasters if k != key}
+                    if choice is None and _fold(key) in folded:
+                        p.issue("warning", "bean", bid, "roaster_match_suggested",
+                                "Another roaster in this export has a similar name; they are kept apart "
+                                "unless roaster_matches links them.")
         p.bean_coffee[bid] = entry["coffee_id"]
         p.beans.append(entry)
         if raw.get("roastDate"):
