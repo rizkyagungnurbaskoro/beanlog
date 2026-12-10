@@ -32,7 +32,9 @@ def test_dry_run_reports_and_writes_nothing(api):
     rep = r.json()
     assert rep["dry_run"] is True and rep["errors"] == []
     c = rep["counts"]
-    assert (c["coffees_created"], c["roasters_created"], c["observations_created"], c["favorites_created"]) == (2, 1, 3, 1)
+    assert (c["coffees_created"], c["roasters_created"], c["observations_created"], c["favorites_created"]) == (2, 2, 3, 1)
+    # "fictional roasters " folds onto "Fictional Roasters": suggested, never merged (Phase 7D).
+    assert [w["code"] for w in rep["warnings"]].count("roaster_match_suggested") == 1
     assert c["skipped_deleted"] == 1 and c["unknown_templates"] == 1 and c["unrated"] == 1 and c["doses_rounded"] == 0
     after, _, _ = drain(api)
     assert after == before and api.get("/api/v1/imports").json()["items"] == []
@@ -64,8 +66,9 @@ def test_s13_s15_import_preserves_source_and_never_touches_inventory(api):
     halo = find(changes, "coffee", name="Synthetic Halo Beriti")
     assert halo["tasting_notes"] == ["jasmine", "bergamot", "peach"] and halo["roaster_id"]
     roasters = [c for c in changes if c["type"] == "roaster"]
-    assert len(roasters) == 1 and roasters[0]["data"]["name"] == "Fictional Roasters"  # case/space-folded match
-    assert find(changes, "coffee", name="Synthetic Fazenda Blend")["roaster_id"] == halo["roaster_id"]
+    # Folded spellings are kept apart (suggestion only, Phase 7D); the text is kept verbatim.
+    assert sorted(r["data"]["name"] for r in roasters) == ["Fictional Roasters", "fictional roasters"]
+    assert find(changes, "coffee", name="Synthetic Fazenda Blend")["roaster_id"] != halo["roaster_id"]
     assert find(changes, "recipe_favorite", template_id="fourSix")
     assert find(changes, "brew_observation", id=first["id"])["source"]["system"] == "brewbench"
 
@@ -229,3 +232,21 @@ def test_reimport_after_coffee_deleted_keeps_brews_by_name(api):
     assert [e["code"] for e in r["errors"]] == ["invalid_brew"]  # no coffee and no name: refused, never a 500
     done = api.post(I, json=body({"beans": [bean], "brews": [named, nameless]}, skip_invalid=True))
     assert done.status_code == 200 and done.json()["status"] == "committed", done.text
+
+
+def test_folded_roaster_names_suggest_and_only_an_explicit_choice_links(api):
+    """Phase 7D owner decision: a case/space-folded match is a suggestion, never a merge."""
+    existing = api.post("/api/v1/roasters", json={"name": "FICTIONAL  roasters"}).json()
+    rows, _, _ = drain(api)
+    existing_id = find(rows, "roaster", name=existing["name"])["id"]
+    rep = api.post(f"{I}/validate", json=body()).json()
+    suggested = [w for w in rep["warnings"] if w["code"] == "roaster_match_suggested"]
+    assert suggested and any(existing_id in w["detail"] for w in suggested)
+    assert rep["counts"]["roasters_matched"] == 0 and rep["counts"]["roasters_created"] == 2
+    # The user accepts the suggestion explicitly for one spelling.
+    rep = api.post(f"{I}/validate", json=body(roaster_matches={"Fictional Roasters": existing_id})).json()
+    assert rep["counts"]["roasters_matched"] == 1 and rep["counts"]["roasters_created"] == 1
+    assert api.post(I, json=body(roaster_matches={"Fictional Roasters": existing_id})).json()["status"] == "committed"
+    changes, _, _ = drain(api)
+    assert find(changes, "coffee", name="Synthetic Halo Beriti")["roaster_id"] == existing_id
+    assert find(changes, "roaster", id=existing_id)["name"] == existing["name"]  # linked, never renamed

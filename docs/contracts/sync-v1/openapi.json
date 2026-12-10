@@ -3294,7 +3294,19 @@
       },
       "ReviewBrew": {
         "additionalProperties": false,
+        "description": "Only the review fields sent change. With ``base`` (the value the client last had for\nevery field it sends) the edit is a per-field compare-and-set, like coffee and bag edits:\na field changed meanwhile on another device answers ``conflict``/``stale_revision`` with\nthe current value and nothing is applied, so a note is never silently overwritten\n(owner decision, Phase 7D). Without ``base`` the fields are written as sent (7C clients).",
         "properties": {
+          "base": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/QuickReviewIn"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
           "brew_id": {
             "maxLength": 36,
             "minLength": 36,

@@ -1,5 +1,28 @@
 # Progress
 
+**Phase 7D (Brew Bench native integration, owner brief 2026-12-10): implemented, reviewed, verified.**
+- BeanLog side (branch `fix/phase-7d-followups`, narrowly scoped): owner decisions recorded
+  (`docs/sync.md` §10); S19 migration fidelity verified explicitly (SQLite and PostgreSQL
+  bootstrap after upgrade); NUL/lone surrogates refused with `422 unstorable_text` on every
+  `/api` route (fixes the PostgreSQL desktop 500s), with a sweep over all desktop write
+  routes; `review_brew.base` per-field compare-and-set with recoverable conflicts; importer
+  roaster suggestions only (case/space folded); openapi and contract fixtures regenerated.
+  Verified: SQLite regression 1328 passed / 244 skipped; PostgreSQL 18 1305 passed / 267
+  skipped; frontend lint, `tsc -b`, vitest 42.
+- Brew Bench side (its own repository, `docs/beanlog-integration.md`): connected mode with a
+  per-workspace store, Keychain sessions with serialised rotation, durable outbox, atomic
+  feed pages, 410 rebuild, explicit bag choice, reconciliation guidance, review conflicts,
+  bundled engine only (96 golden cases match), previewed import. Verified against an
+  isolated loopback BeanLog (synthetic accounts only): unit 112 passed, live E2E 7 + the
+  orchestrated 410 (2 phases), UI round trip through the app (offline brew → relaunch →
+  sync → exactly one deduction on the desktop → desktop edit visible on the phone).
+- Recipe-version payload inspected: `recipe_version_id` + dose/water/temperature/grind as
+  recorded; saved versions run in the phone's timer without becoming templates.
+- Observed contract behaviours documented in `docs/sync.md` (whole-envelope 422, import
+  provenance ids, refresh grace).
+- Not done (by brief): no real data exported or imported, alpha and Atlas untouched, no
+  private connectivity, no TestFlight. Phase 7E not started.
+
 **Phase 7C (sync + historical import, ADR-12, `docs/sync.md`): implemented, reviewed, verified (2026-12-10).** Branch `feat/sync-import` from `main@566b51f`, merged locally with `--no-ff` (no push). Owner brief 2026-12-09. Phase 7D not started.
 - Backend `app/sync/`: trigger-based change capture (40 triggers per backend, migrations `c4f1a2b9d3e7` / `8c2d5e7f1a30`, backfill), snapshot-consistent paged feed with opaque workspace cursors (epoch, compaction floor, 410 → bootstrap), 9 typed operations through the domain services, idempotent per workspace (five outcomes), per-field compare-and-set edits, offline brews that cannot deduct kept as `brew_observation`s with explicit resolution, Brew Bench import (dry run, atomic, idempotent, verbatim provenance, no ledger effect), declarative template registry v1 + 96 golden cases, body limits, `app.ops.sync_compact`, epoch rotation on restore. History joins the Sensory Journal (origin "Brew history") and taste intelligence (kind `history`) without rating conversion.
 - Desktop: Brewing Lab → Mobile & import (mobile brews and conflict resolution, imported history with provenance, import with dry-run report).

@@ -7,9 +7,10 @@ contract. Machine-readable contract: `docs/contracts/sync-v1/openapi.json` (gene
 `python -m app.sync.contract`; a test fails on drift) and JSON fixtures in
 `docs/contracts/sync-v1/` (validated against the schemas by `tests/test_sync_contract.py`).
 
-Status: implemented on `feat/sync-import`. Decisions not stated in the owner brief are
-marked **Proposed**. Brew Bench and its Vapor backend are unchanged; no device data was
-read; every test and fixture is synthetic.
+Status: implemented on `feat/sync-import` (Phase 7C); the decisions proposed there were
+**approved by the owner in the Phase 7D brief (2026-12-10)** with amendments, recorded in
+§10. Brew Bench consumes this contract natively from Phase 7D (Brew Bench
+`docs/beanlog-integration.md`). No device data was read; every test and fixture is synthetic.
 
 ## 1. Principles
 
@@ -17,8 +18,9 @@ read; every test and fixture is synthetic.
   replacements; the server routes them through the same domain services the desktop uses.
 - **Identity:** every id in the contract is a public UUID (lower-case canonical; upper-case
   input such as Swift's `uuidString` is accepted and normalised). Internal integer keys never
-  appear. A client may choose the UUID of an entity it creates (**Proposed**); a UUID already
-  used anywhere is refused (`id_unavailable`), never merged.
+  appear. A client may choose the UUID of an entity it creates (approved, §10); a UUID already
+  used anywhere is refused (`id_unavailable`), never merged, and ownership is checked on
+  every reference.
 - **Ordering:** only server revisions order changes. Device clocks (`brewed_at`) are recorded
   as observed facts and never decide a conflict.
 - **Units:** integer milligrams, integer seconds, whole °C, `ratio_milli` (ratio × 1000).
@@ -36,13 +38,13 @@ read; every test and fixture is synthetic.
 | POST | `/api/v1/sync/ack` | Device reports the cursor it has fully applied |
 | GET | `/api/v1/sync/photos/{photo_id}/file` | Coffee photo by public id (same checks as the desktop route) |
 | GET | `/api/v1/brew-observations[?status&origin&batch_id]` | Desktop: brews outside the ledger, with provenance |
-| GET | `/api/v1/brew-observations/{id}` / `…/bag-options` | Detail; candidate bags for a resolution (**Proposed**) |
+| GET | `/api/v1/brew-observations/{id}` / `…/bag-options` | Detail; candidate bags for a resolution (approved) |
 | POST | `/api/v1/brew-observations/{id}/resolve` | Desktop: explicit stock-conflict resolution (`Idempotency-Key` required) |
 | POST | `/api/v1/imports/brewbench/validate` | Import dry run: full report, nothing written |
 | POST | `/api/v1/imports/brewbench` | Atomic import |
 | GET | `/api/v1/imports` | Import batches with their reports |
 
-Request bodies are bounded before parsing (**Proposed** sizes): 1 MiB for
+Request bodies are bounded before parsing (approved sizes): 1 MiB for
 `/api/v1/sync/*`, 8 MiB for `/api/v1/imports/*`, 64 KiB for `/api/v1/brew-observations/*`
 (declared `Content-Length` refused up front; streamed bodies read up to the limit; 413
 `request_too_large`). A body-carrying request without any credential is refused (401)
@@ -98,7 +100,7 @@ them, because an entity delivered on one page and deleted before the next has mo
 the cursor as a tombstone (found and fixed in the independent review). Persist
 `next_cursor` only after applying a whole page.
 
-### 3.5 Tombstones, retention and full resync (**Proposed** values)
+### 3.5 Tombstones, retention and full resync (approved values)
 
 A deleted entity keeps a `deleted: true` row. `python -m app.ops.sync_compact [--days 180]`
 purges tombstones older than the retention (default 180 days) and raises `floor_rev`; older
@@ -118,12 +120,12 @@ different history. `POST /sync/ack` records each device's applied revision for o
 | `update_coffee` | `coffee_id`, `base`, `changes` (name, origin fields, notes, rating, repurchase, favourite, tasting notes, `archived`) | `update_coffee` / archive / restore |
 | `update_bag` | `bag_id`, `base`, `changes` (dates, rest days, notes) | `update_bag_in_transaction` (weight and stock are never writable) |
 | `complete_brew` | `brew_id`, `coffee_id`, `bag_id?`, `recipe_version_id?`, `template?`, observed actuals, `review?` | §5 |
-| `review_brew` | `brew_id`, `review {enjoyment 1–10, observed_notes, notes}` (only the fields sent change) | brew review, or the observation's quick review |
+| `review_brew` | `brew_id`, `review {enjoyment 1–10, observed_notes, notes}` (only the fields sent change), optional `base` (per-field compare-and-set, Phase 7D) | brew review, or the observation's quick review |
 | `set_recipe_favorite` | `template_id` *or* `recipe_id`, `favorite` | row exists = favourite; removal is a tombstone |
 | `set_preferred_recipe` | `coffee_id`, `base {recipe_id, recipe_version_id}`, `recipe_id?`, `recipe_version_id?` | `set_preferred` / `clear_preferred` |
 | `resolve_stock_conflict` | `observation_id`, `action`, `bag_id?`, `dose_mg?`, `reason?` | §5.3 |
 
-**Edits are per-field compare-and-set (Proposed).** `base` holds the value the client last
+**Edits are per-field compare-and-set (approved).** `base` holds the value the client last
 had for *every* field in `changes` (refused otherwise). A field is a conflict only when its
 server value is neither the base nor the requested value, i.e. someone changed that same
 field meanwhile; the answer is `conflict`/`stale_revision` with `fields`, `current` and
@@ -164,8 +166,8 @@ consumption and mobile brews serialise on the same lock
 Everything that could refuse a brew is checked before any write: the payload uses the brew
 service's own types and bounds (dose, water, temperature, time, review text), equipment of
 the wrong category is refused, and `brewed_at` more than a day ahead of server time is
-refused (`date_in_future`: an explicit `rejected` result the client must show to the user and
-keep; **Proposed**). Equipment the device chose is a snapshot of what was used, so equipment
+refused (`date_in_future`: an explicit `rejected` result; approved: the client keeps the
+brew locally and lets the user correct the time and resend, Brew Bench does). Equipment the device chose is a snapshot of what was used, so equipment
 archived since is accepted. Past those checks a brew is always kept. Under the lock the bag
 is checked *before* deducting:
 
@@ -199,7 +201,8 @@ backends); a resolution is final.
 | Same brew resent with a new op id | `conflict` `already_exists`, no second deduction | yes |
 | Coffee / bag / preferred-recipe edit of a field changed meanwhile on the server | `conflict` `stale_revision` with the field's current value; nothing applied | **user** (re-apply with the current value as base, or discard) |
 | Edit of other fields, stock changes, own queued edits | merged | yes |
-| `review_brew` | only the fields sent change (last writer wins per field; the desktop's richer review fields are kept) | yes (**Proposed**) |
+| `review_brew` with `base` | per-field compare-and-set: a field changed meanwhile → `conflict` `stale_revision` with `current`; nothing applied; the client keeps its text and the user chooses (Phase 7D) | **user** |
+| `review_brew` without `base` (7C clients) | only the fields sent change; the desktop's richer review fields are kept | yes |
 | Brew naming equipment archived since | accepted (equipment snapshot) | yes |
 | Edit of a deleted entity | `conflict` `entity_deleted` | **user** |
 | Archived coffee | edits allowed; archive/restore via `changes.archived` | yes |
@@ -243,7 +246,7 @@ left as first imported. A file with nothing new yields `no_changes` and creates 
 |---|---|
 | bean `id` | provenance key; a **new coffee** (fresh UUIDv7), or the coffee named explicitly in `coffee_matches` (linked, never modified) |
 | `name`, `notes[]` | coffee name, tasting notes |
-| `roaster` text | existing roaster with the same case/space-folded name, an explicit `roaster_matches` choice, or a new roaster; empty → none |
+| `roaster` text | a new roaster per distinct text, or the existing roaster chosen explicitly in `roaster_matches`; a case/space-folded name match only produces a `roaster_match_suggested` warning, never a merge (Phase 7D); empty → none |
 | `roast`, `roastDate`, `short`, `about`, `tip`, `recipeIDs` | kept in the source values only: **no bag, no stock, no price, no remaining weight** |
 | brew `id` | provenance key of a `brew_observation` (`origin: import`, `stock_status: historical`) |
 | `dose` (g, double) | `dose_mg` exact integer (rounding to the milligram reported) |
@@ -276,7 +279,8 @@ BeanLog stores **declarative, versioned data**, never code:
   `template_known: false`) for imported history. The planned dose/temperature/time/water
   of a session come from the calculated values (espresso "water" is yield, so it is not used
   as planned water). Immutable `recipe_version`s remain the representation of BeanLog's own
-  recipes; a template is not converted into one (**Proposed**).
+  recipes; a template is not converted into one (approved: templates and saved recipe
+  versions stay distinct).
 - Authenticity: the registry carries the source commit and hashes; the server never downloads
   or executes JavaScript. Compatibility: a client with a different `engine_version` still
   syncs; its runs are stored with their own version.
@@ -312,3 +316,59 @@ Before a beta (**Proposed**, not implemented):
    timeout); retention for `sync_operation` rows.
 6. `id_unavailable` reveals that a UUID exists in some workspace (UUIDv7, 74 random bits:
    low risk); keep public ids unguessable.
+
+## 10. Owner decisions (Phase 7D brief, 2026-12-10)
+
+The Phase 7C proposals are confirmed with these amendments:
+
+| Decision | Status |
+|---|---|
+| Client-generated UUIDs, with collision (`id_unavailable`) and ownership validation | approved |
+| Per-field compare-and-set for edits | approved |
+| Tombstone retention 180 days | approved |
+| Request limits: 8 MiB import, 1 MiB sync, 64 KiB resolve | approved |
+| `bag-options` endpoint | approved |
+| Brews more than 24 h in the future are rejected; the client keeps them and offers a fix | approved |
+| Review conflicts never silently overwrite or destroy notes: `review_brew.base`, conflicting local text is kept on the device and the user resolves explicitly | approved, **implemented 7D** (additive; contract version stays 1) |
+| Case/space-folded roaster names give matching *suggestions*, not automatic merges | approved, **implemented 7D** in the importer |
+| Adaptive templates stay distinct from saved BeanLog recipe versions | approved |
+
+### Phase 7D follow-ups (BeanLog)
+
+- **Scenario 19 (migration fidelity) verified explicitly.** Besides rows and the change log
+  (`tests/test_sync_migration.py`), a device bootstrap through the API after migrating
+  forward reproduces every pre-existing entity exactly once with identical values
+  (`test_s19_bootstrap_after_upgrade_reproduces_every_existing_entity`), and on PostgreSQL a
+  database at the 7B baseline holding the synthetic preview demo is upgraded with the real
+  backfill and verified the same way (`tests/test_pg_sync_migration.py`). Cursor-expiry and
+  compaction tests are not used as substitutes.
+- **NUL text on PostgreSQL desktop endpoints returned 500.** `app/core/text_guard.py`
+  refuses NUL (and lone surrogates) in paths, query strings and JSON bodies of every
+  `/api` route with the standard `422 validation_error` (`code: unstorable_text`), on both
+  backends; the sync and import APIs keep their per-operation / per-record reporting
+  (`tests/test_unstorable_text.py`, which sweeps every desktop write route).
+- **Mobile 1–5 ratings.** The contract carries `rating_5` for imports only; a mobile brew's
+  review has the 1–10 `enjoyment`. Brew Bench therefore keeps its 1–5 rating on the device
+  and does **not** convert it (owner rule). Carrying `rating_5` for mobile brews is a
+  schema change left for a later phase.
+
+### Observed with the native client (Phase 7D, Brew Bench)
+
+- **Whole-envelope validation.** `POST /sync/operations` validates the envelope as one
+  request model before anything is applied. A payload that fails schema validation (for
+  example a NUL inside a string) refuses the *whole batch* with `422 validation_error`, and
+  the `errors[].field` names the operation (`operations[3].payload...`). Nothing is applied,
+  so a client resends the other operations with the same op ids and refuses only the named
+  one. Refusals after validation (domain rules) remain per-operation outcomes. Brew Bench
+  strips NUL from user text before queuing and handles the 422 this way.
+- **Import provenance and ids.** An imported Brew Bench brew gets a new BeanLog public id;
+  the original Brew Bench UUID is kept in the observation's `source.source_id` (with
+  `system`, `kind`, `batch_id`). Clients match imported history by `source_id`, never by
+  public id.
+- **`register_bag` / `register_coffee` with an embedded bag** report `applied` before the
+  feed carries the bag's ledger balance; a client shows no stock for such a bag until the
+  feed has it.
+- **Refresh grace.** A lost `/auth/refresh` answer must be retried with the same refresh
+  token within the 30 s grace period; Brew Bench retries quickly and holds a background
+  assertion during rotation.
+

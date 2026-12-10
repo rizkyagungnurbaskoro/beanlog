@@ -11,6 +11,7 @@ from app.core.config import APP_NAME, APP_VERSION, get_settings
 from app.core.frontend import install_frontend
 from app.core.errors import register_exception_handlers
 from app.core.http import ApiSecurityMiddleware
+from app.core.text_guard import UnstorableTextMiddleware
 from app.identity.router import router as identity_router
 from app.db.session import check_database
 from app.inventory.router import router as inventory_router
@@ -24,6 +25,7 @@ from app.sync.router import router as sync_router
 
 app = FastAPI(title=APP_NAME, version=APP_VERSION)
 register_exception_handlers(app)
+app.add_middleware(UnstorableTextMiddleware)  # innermost: after CSRF and body limits
 app.add_middleware(BodyLimitMiddleware)
 app.add_middleware(ApiSecurityMiddleware)
 app.include_router(identity_router)

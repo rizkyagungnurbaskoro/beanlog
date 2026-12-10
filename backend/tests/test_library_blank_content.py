@@ -14,8 +14,10 @@ R, C = "/api/v1/roasters", "/api/v1/coffees"
 
 INVISIBLE_ONLY = [
     "​", "‌", "‍", "⁠", "﻿", "‎‏", "­",
-    "  ", "　", " ", "\t\n", "​ ‍ ﻿", "\x00", "\x1f",
+    "  ", "　", " ", "\t\n", "​ ‍ ﻿", "\x1f",
 ]  # fmt: skip
+# NUL is not in this list: since Phase 7D it is refused at the boundary (422 unstorable_text,
+# tests/test_unstorable_text.py) instead of being treated as blank.
 
 MEANINGFUL = [
     "می‌خواهم",  # ZWNJ inside a Persian word

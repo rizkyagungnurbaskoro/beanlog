@@ -279,7 +279,7 @@ function ReportView({ report }: { report: ImportReport }) {
   const c = report.counts
   const rows: [string, number][] = [
     ['Coffees to create', c.coffees_created], ['Coffees matched', c.coffees_matched],
-    ['Roasters to create', c.roasters_created], ['Roasters matched by name', c.roasters_matched],
+    ['Roasters to create', c.roasters_created], ['Roasters linked (your choice)', c.roasters_matched],
     ['Historical brews', c.observations_created], ['Favourite recipes', c.favorites_created],
     ['Already imported (unchanged)', c.unchanged], ['Changed since first import (kept as first imported)', c.changed_in_source],
     ['Deleted in Brew Bench (skipped)', c.skipped_deleted], ['Invalid (skipped)', c.skipped_invalid],
