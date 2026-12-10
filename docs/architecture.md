@@ -198,6 +198,13 @@ Contract and policies: `docs/sync.md`; machine-readable contract `docs/contracts
   operation and its idempotency record commit together; desktop behaviour is unchanged.
 - Ops: `app.ops.sync_compact` (tombstone retention); restores rotate cursor epochs.
 
+### Native mobile client (Phase 7D)
+Brew Bench (separate repository) is the first sync-v1 client: bearer sessions
+(`client: "mobile"`), the change feed and typed operations only; it never uses the desktop
+cookie API. Server-side changes for it were limited to the follow-ups in `docs/sync.md` §10
+(text guard middleware `app/core/text_guard.py`, `review_brew.base`, importer roaster
+suggestions). Client architecture: `docs/beanlog-integration.md` in the Brew Bench repo.
+
 ### Identity and workspaces (Phase 7A, ADR-10)
 Full record: `docs/identity-and-workspaces.md`; PostgreSQL plan: `docs/postgresql-readiness.md`.
 - **Accounts and sessions** (`app/identity/`): `user_account` (Argon2id), one personal

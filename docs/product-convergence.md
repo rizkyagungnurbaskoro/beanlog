@@ -306,6 +306,14 @@ ledger-integrated `complete_brew`) and the import tooling (dry run, provenance, 
 historical brews), verified with synthetic exports only. Not done here, by design: any change
 to Brew Bench or Vapor, any import of the owner's real data, and phase 4 (mobile adoption).
 
+Phase 7D (2026-12-10) implements roadmap phase 4 in Brew Bench (`docs/beanlog-integration.md`
+in that repository): a new local store keyed by server/account/workspace (the existing
+store is untouched), a durable queue, save-error handling instead of silent saves, an
+explicit previewed migration (exercised with synthetic fixtures only) and the bundled
+engine with BeanLog's 96 golden cases. Exit criterion met on an isolated loopback test
+server: an offline brew synced after relaunch and a lost answer deducted exactly once.
+Phases 5 (private connectivity) and 6 (cut-over of the owner's data) remain owner decisions.
+
 ## 10. Risks and owner decisions
 
 **Owner decisions (recorded 2026-12-09, Phase 7A brief)**

@@ -351,3 +351,24 @@ The Phase 7C proposals are confirmed with these amendments:
   review has the 1–10 `enjoyment`. Brew Bench therefore keeps its 1–5 rating on the device
   and does **not** convert it (owner rule). Carrying `rating_5` for mobile brews is a
   schema change left for a later phase.
+
+### Observed with the native client (Phase 7D, Brew Bench)
+
+- **Whole-envelope validation.** `POST /sync/operations` validates the envelope as one
+  request model before anything is applied. A payload that fails schema validation (for
+  example a NUL inside a string) refuses the *whole batch* with `422 validation_error`, and
+  the `errors[].field` names the operation (`operations[3].payload...`). Nothing is applied,
+  so a client resends the other operations with the same op ids and refuses only the named
+  one. Refusals after validation (domain rules) remain per-operation outcomes. Brew Bench
+  strips NUL from user text before queuing and handles the 422 this way.
+- **Import provenance and ids.** An imported Brew Bench brew gets a new BeanLog public id;
+  the original Brew Bench UUID is kept in the observation's `source.source_id` (with
+  `system`, `kind`, `batch_id`). Clients match imported history by `source_id`, never by
+  public id.
+- **`register_bag` / `register_coffee` with an embedded bag** report `applied` before the
+  feed carries the bag's ledger balance; a client shows no stock for such a bag until the
+  feed has it.
+- **Refresh grace.** A lost `/auth/refresh` answer must be retried with the same refresh
+  token within the 30 s grace period; Brew Bench retries quickly and holds a background
+  assertion during rotation.
+
