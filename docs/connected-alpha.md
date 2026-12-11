@@ -1,8 +1,9 @@
 # Connected private alpha: BeanLog Core × Brew Bench × Atlas (Phase 7E)
 
-Status: authenticated Core **deployed and running** on this Mac (loopback only). Private
-connectivity, the physical iPhone and personal-data migration are **prepared but not done**:
-each needs an explicit owner approval (§9). The Phase 6 alpha (`beanlog`, unauthenticated,
+Status (2026-12-12): authenticated Core **running** on this Mac, published privately on the
+tailnet through Tailscale Serve (§11). The separate **Brew Bench Dev** app is installed on the
+owner's iPhone and passed real-device acceptance with the synthetic test account (§11.3).
+**Personal-data migration is not done** and still needs its own approval (§8). The Phase 6 alpha (`beanlog`, unauthenticated,
 volume `beanlog-alpha-data`) is untouched and stays unexposed.
 
 ## 1. What runs
@@ -116,7 +117,7 @@ Because the resend carries the brew's own id, a brew the server does have answer
 `already_exists`; double deduction is impossible. Verified live (bag 250 g → 230 g, one brew,
 one consumption event).
 
-## 6. Private connectivity (Tailscale): assessment and plan, **nothing installed**
+## 6. Private connectivity (Tailscale): assessment and plan (historical; executed, see §11)
 
 **Assessment (2026-12-11).** Tailscale is not installed (`tailscale`/`tailscaled` absent,
 no app in `/Applications`, no daemon). Core is reachable only on `127.0.0.1:8012`; the
@@ -199,7 +200,7 @@ defence, the first being that nothing but `127.0.0.1:8012` is ever published.
 Never expose: the Atlas proxy (`:8080`), the controller (`:9000`), the alpha (`:8002`), any
 database or the Docker socket.
 
-## 7. Physical iPhone: installation procedure (**not performed**)
+## 7. Physical iPhone: installation procedure (performed, see §11.3)
 
 State found (read-only): Xcode 26.3; one valid *Apple Development* identity; a **free
 Personal Team** (provisioning profiles last 7 days; 10 new App IDs per 7 days); the phone is
@@ -289,7 +290,7 @@ bag, a quantity, a price or a stock deduction. The tool is `scripts/bb_migration
 Historical brews never deduct inventory; coffees from an export have no bag until *you*
 register a real one.
 
-## 9. Owner approvals still required
+## 9. Owner approvals (1, 2 and 4 granted and executed on 2026-12-12; 3, 5 outstanding)
 
 1. Install Tailscale, sign in, change tailnet settings (MagicDNS, HTTPS certificates, ACL),
    then publish `tailscale serve` (§6). The tailnet host name goes into the Core spec.
@@ -301,16 +302,14 @@ register a real one.
 
 ## 10. Known limitations
 
-- Core listens on loopback only; it is reachable from the phone only after §6.
 - SQLite single-writer; one Core container. PostgreSQL hosting is deferred.
-- Argon2/lockout: five failed sign-ins per 15 minutes lock an account (per-client limits
-  need the trusted proxy of §6 to be per device).
+- Argon2/lockout: five failed sign-ins per 15 minutes lock an account; per-client limits use the
+  trusted proxy address (`BEANLOG_FORWARDED_ALLOW_IPS=172.18.0.1`, the Docker gateway that
+  Tailscale Serve traffic arrives through).
 - No background sync on the phone; sync runs while the app is open.
 - Brew Bench's legacy Vapor server still serves `/v1/engine`; no client uses it.
 - Stock resolution of conflicts happens on the desktop (Brewing Lab → Mobile & import).
-- The phone's restore-review sheet was verified by hermetic tests and by the live restore
-  round trip at the data level; its screen was not inspected visually on a device.
-- Personal Team signing: the dev build expires after 7 days.
+- Personal Team signing: the dev build stops launching after 7 days until rebuilt (§11.5).
 - A phone star edit on a brew whose stock conflict was later resolved updates the observation,
   not the new brew's review the desktop shows; deleting a review on the desktop also removes
   the phone's stars (same behaviour as every other review field).
@@ -318,6 +317,59 @@ register a real one.
   older server with no reason counts as a restore). After compaction (`below_floor`) a brew
   deleted on the desktop is never offered for resending. A resend leaves out a saved recipe
   version, grinder or brewer created after the backup.
-- Not verified: a Phase 7D workspace store opened by the 7E build (all new properties are
-  optional or defaulted, i.e. a lightweight SwiftData migration, but no on-disk 7D store was
-  opened). Only synthetic simulator stores exist from 7D; the real device has none.
+- Core is down whenever the Mac is asleep, off, or Docker/Colima/Atlas is stopped (§11.4).
+- The tailnet host name is published in Certificate Transparency logs (inherent to Tailscale HTTPS).
+- Resolved since the first draft: the restore-review screen was inspected visually from real-app
+  simulator screenshots, and a Phase 7D store (synthetic, written by the real 7D build) opens
+  under 7E unchanged (`StoreUpgradeTests`).
+
+## 11. Final connected setup (2026-12-12)
+
+### 11.1 Addresses
+- **BeanLog (desktop and Brew Bench server):** `https://rizkys-macbook-pro.tail382259.ts.net`
+  (no port, no path). Tailnet-only; certificate by Let's Encrypt, valid to 2027-03-11 and renewed
+  by Tailscale.
+- Account: synthetic `core-test@beanlog.test`. Copy the password without showing it:
+  `grep '^BEANLOG_PASSWORD=' ~/.config/beanlog-core/test-account.env | cut -d= -f2- | pbcopy`.
+- Live spec (outside Git, contains the host name): `~/.config/beanlog-core/atlas-beanlog-core-tailnet.json`.
+  Redeploy **from this file**, never from `deploy/atlas-beanlog-core.json`, or the tailnet host is dropped.
+  Always run `deploy/core-redeploy-check.sh <spec>` first, and take a backup (§2).
+
+### 11.2 What is exposed
+- `tailscale serve --bg --https=443 http://127.0.0.1:8012`; Funnel is not enabled.
+- Tailnet policy: `{"action":"accept","src":["autogroup:member"],"dst":["autogroup:self:443"]}`;
+  the effective filter lets only the owner's own devices reach this Mac on TCP 443.
+- Still loopback-only: 8012 (Core), 8002 (Phase 6 alpha), 8080 (Atlas proxy), 9000 (controller).
+  None of them is reachable through Serve except Core.
+- Deployed: image `beanlog:0.2.0-d2e8a95`, schema `d6a3f8c1e592`, volume `beanlog-core-data`;
+  `BEANLOG_ALLOWED_HOSTS` adds the tailnet name; foreign hosts get 421 on `/api`.
+
+### 11.3 Acceptance evidence (real iPhone, synthetic account)
+Brew Bench Dev (`com.kiigung.brewbench.dev`, Release, team `P2A2U3QL3D`, signed
+`application-identifier P2A2U3QL3D.com.kiigung.brewbench.dev`) was installed with
+`xcrun devicectl`. Coffee "Tester Beans" and a 250 g bag were registered on the desktop, synced to the
+phone, a 20 g brew was made on the phone (queued, then sent about 23 s later), and the server shows:
+bag 250 g → **230 g**; **1** brew; **1** consumption event (−20 g) plus the purchase event;
+`rating_5` = 5, observed notes Asam/Pahit/Encer, desktop enjoyment unset. A desktop coffee edit
+(`PATCH /api/v1/coffees/1`) reached the phone. Desktop sign-in over the HTTPS address set `Secure;
+HttpOnly; SameSite=Strict` cookies that authenticate over HTTPS and are refused over plain HTTP.
+Core logs the real tailnet client address (trusted-proxy check).
+The owner uninstalled the original Brew Bench app during acceptance; that was the owner's action,
+not part of this work. Nothing in it was read, exported or migrated.
+
+### 11.4 Operations
+- **Availability:** the Mac must be awake with Tailscale connected and Docker/Colima and Atlas running.
+  Core restarts with Docker (`unless-stopped`); Serve persists across Tailscale restarts.
+- **Stop access:** `tailscale serve --https=443 off` (Core keeps running on loopback).
+  **Revoke a device:** admin console → Machines → the device → Remove, or sign the iPhone out of Tailscale.
+  Revoke everything: remove the ACL rule or `tailscale down`.
+- **Backup:** `atlas apps stop beanlog-core`, `deploy/alpha-backup.sh beanlog-core-data beanlog:0.2.0-d2e8a95 ~/beanlog-core-backups`,
+  `atlas apps start beanlog-core`. Latest: `~/beanlog-core-backups/beanlog-20261211T231242Z`.
+  Restore: §5 and `deploy/alpha-restore.sh`.
+
+### 11.5 Signing renewal (Personal Team)
+The profile expires after 7 days; the app then refuses to launch (its data stays). With the phone
+connected and unlocked, rebuild from `~/brew-bench/iOS` after the merge and install:
+`xcodebuild -project BrewBench.xcodeproj -scheme BrewBench -configuration Release -destination 'platform=iOS,id=<udid>' PRODUCT_BUNDLE_IDENTIFIER=com.kiigung.brewbench.dev BB_DISPLAY_NAME="Brew Bench Dev" DEVELOPMENT_TEAM=P2A2U3QL3D -allowProvisioningUpdates build`
+then `xcrun devicectl device install app --device <id> <…/Release-iphoneos/BrewBench.app>`. Installing over
+the same bundle id keeps the app's data. Removing the app deletes its data and Keychain items.
