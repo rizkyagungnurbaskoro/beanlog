@@ -317,6 +317,8 @@ register a real one.
   older server with no reason counts as a restore). After compaction (`below_floor`) a brew
   deleted on the desktop is never offered for resending. A resend leaves out a saved recipe
   version, grinder or brewer created after the backup.
+- Brew Bench on iOS 17.x is unverified for failed-save recovery (two hermetic tests fail on an iOS 17.4
+  simulator; iOS 18.2 and 26.3 pass; the owner's phone runs 18.3.1).
 - Core is down whenever the Mac is asleep, off, or Docker/Colima/Atlas is stopped (§11.4).
 - The tailnet host name is published in Certificate Transparency logs (inherent to Tailscale HTTPS).
 - Resolved since the first draft: the restore-review screen was inspected visually from real-app
