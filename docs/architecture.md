@@ -190,7 +190,8 @@ Contract and policies: `docs/sync.md`; machine-readable contract `docs/contracts
   `observations` (offline brews and stock-conflict resolution), `importer` (Brew Bench dry run
   and atomic import), `templates` (declarative registry v1), `limits` (body-size middleware).
 - Change capture lives in the database (40 triggers on each backend, migrations
-  `c4f1a2b9d3e7` / `8c2d5e7f1a30`, with backfill of existing records) so every write path,
+  `c4f1a2b9d3e7` / `8c2d5e7f1a30`, with backfill of existing records; Phase 7E adds the paired
+  `d6a3f8c1e592` / `9e4b7a2d6c15` for the mobile 1–5 rating, the current heads) so every write path,
   desktop or mobile, is captured atomically with its domain change; trigger parity is covered
   by `tests/test_pg_parity.py`.
 - Service functions gained in-transaction variants (`create_bag_in_transaction`,

@@ -1,6 +1,6 @@
 {
   "name": "beanlog-core",
-  "image": "beanlog:0.2.0-a6368d4",
+  "image": "beanlog:0.2.0-d2e8a95",
   "host_port": 8012,
   "container_port": 8000,
   "memory_mb": 384,

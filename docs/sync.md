@@ -120,7 +120,7 @@ different history. `POST /sync/ack` records each device's applied revision for o
 | `update_coffee` | `coffee_id`, `base`, `changes` (name, origin fields, notes, rating, repurchase, favourite, tasting notes, `archived`) | `update_coffee` / archive / restore |
 | `update_bag` | `bag_id`, `base`, `changes` (dates, rest days, notes) | `update_bag_in_transaction` (weight and stock are never writable) |
 | `complete_brew` | `brew_id`, `coffee_id`, `bag_id?`, `recipe_version_id?`, `template?`, observed actuals, `review?` | §5 |
-| `review_brew` | `brew_id`, `review {enjoyment 1–10, observed_notes, notes}` (only the fields sent change), optional `base` (per-field compare-and-set, Phase 7D) | brew review, or the observation's quick review |
+| `review_brew` | `brew_id`, `review {enjoyment 1–10, rating_5 1–5, observed_notes, notes}` (only the fields sent change), optional `base` (per-field compare-and-set, Phase 7D) | brew review, or the observation's quick review |
 | `set_recipe_favorite` | `template_id` *or* `recipe_id`, `favorite` | row exists = favourite; removal is a tombstone |
 | `set_preferred_recipe` | `coffee_id`, `base {recipe_id, recipe_version_id}`, `recipe_id?`, `recipe_version_id?` | `set_preferred` / `clear_preferred` |
 | `resolve_stock_conflict` | `observation_id`, `action`, `bag_id?`, `dose_mg?`, `reason?` | §5.3 |
@@ -347,10 +347,24 @@ The Phase 7C proposals are confirmed with these amendments:
   `/api` route with the standard `422 validation_error` (`code: unstorable_text`), on both
   backends; the sync and import APIs keep their per-operation / per-record reporting
   (`tests/test_unstorable_text.py`, which sweeps every desktop write route).
-- **Mobile 1–5 ratings.** The contract carries `rating_5` for imports only; a mobile brew's
-  review has the 1–10 `enjoyment`. Brew Bench therefore keeps its 1–5 rating on the device
-  and does **not** convert it (owner rule). Carrying `rating_5` for mobile brews is a
-  schema change left for a later phase.
+- **Mobile 1–5 ratings (implemented in Phase 7E).** Brew Bench's original 1–5 stars travel as
+  `review.rating_5` (an integer 1–5; `null` = unrated/clear) in `complete_brew` and
+  `review_brew` (including `base`, so a concurrent change of the stars is a per-field conflict).
+  They are stored apart from the 1–10 `enjoyment` (`brew_review.rating_5`, and
+  `brew_observation.rating_5` for mobile observations) and are never converted to or from it
+  anywhere, in analytics included. The desktop shows them read-only, cannot write them, and a
+  desktop review edit keeps them. Imported observations stay immutable. A stock resolution
+  copies the stars into the new brew's review. Additive (contract version stays 1); the
+  server lists `"review_rating_5"` in `GET /sync/meta` `features`, and a client sends the field
+  only to a server that does (older servers refuse unknown payload fields).
+- **410 reasons (7E).** `cursor_expired` carries `reason`: `epoch_changed` (restore or reset),
+  `below_floor` (compaction) or `ahead_of_server`. Clients may explain a restore; the code is
+  unchanged.
+- **Restore reconciliation (7E, client side).** After a re-bootstrap for `epoch_changed` /
+  `ahead_of_server`, a client lists what it had acknowledged but the server no longer has and
+  lets the user resend it (same brew id: the server answers `already_exists` if it has it, so a
+  brew can never be deducted twice). See Brew Bench `docs/beanlog-integration.md` §12 and
+  `docs/connected-alpha.md` §5.
 
 ### Observed with the native client (Phase 7D, Brew Bench)
 

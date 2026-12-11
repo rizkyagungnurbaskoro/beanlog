@@ -11,7 +11,7 @@ volume `beanlog-alpha-data`) is untouched and stays unexposed.
 |---|---|
 | Atlas app | `beanlog-core` (one container, restart `unless-stopped`) |
 | URL (this Mac only) | `http://127.0.0.1:8012` (published on loopback by Atlas) and `http://beanlog-core.localhost:8080` (Atlas proxy, loopback) |
-| Image | `beanlog:0.2.0-a6368d4`, built from source commit `a6368d4`; revision label on the image; never `latest`, never reused |
+| Image | `beanlog:0.2.0-d2e8a95`, built from source commit `d2e8a95`; revision label on the image; never `latest`, never reused |
 | Runtime | non-root uid/gid 10001, 384 MiB, 0.5 CPU, no Docker socket, one volume |
 | Volume | `beanlog-core-data` at `/data` (new; Atlas-owned, labels `atlas.managed`, `atlas.app=beanlog-core`) |
 | Database | SQLite `/data/beanlog.db`, schema revision `d6a3f8c1e592` (head) |
@@ -53,7 +53,7 @@ docker exec beanlog-core python -m app.identity.admin disable-account --email yo
 container from the same image, no network, no capabilities):
 ```bash
 $A apps stop beanlog-core
-deploy/alpha-backup.sh beanlog-core-data beanlog:0.2.0-a6368d4 ~/beanlog-core-backups
+deploy/alpha-backup.sh beanlog-core-data beanlog:0.2.0-d2e8a95 ~/beanlog-core-backups
 $A apps start beanlog-core
 ```
 The backup contains `beanlog.db`, photographs, `metadata.json` (schema revision, image id,
@@ -64,7 +64,7 @@ restores it re-bootstraps (§5).
 point a copy of the spec at it, redeploy.
 ```bash
 docker volume create --label atlas.managed=true --label atlas.app=beanlog-core beanlog-core-restored
-deploy/alpha-restore.sh ~/beanlog-core-backups/beanlog-<stamp> beanlog-core-restored beanlog:0.2.0-a6368d4
+deploy/alpha-restore.sh ~/beanlog-core-backups/beanlog-<stamp> beanlog-core-restored beanlog:0.2.0-d2e8a95
 # copy deploy/atlas-beanlog-core.json, set volumes[0].name to beanlog-core-restored, then:
 $A apps redeploy --file <that copy>
 ```
