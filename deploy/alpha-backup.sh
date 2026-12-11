@@ -16,7 +16,7 @@ case "$ROOT" in
 esac
 docker volume inspect "$VOLUME" >/dev/null
 RUNNING=$(docker ps -q --filter "volume=$VOLUME")
-[ -z "$RUNNING" ] || { echo "refusing: a running container uses $VOLUME; stop BeanLog first (atlas apps stop beanlog --yes)" >&2; exit 1; }
+[ -z "$RUNNING" ] || { echo "refusing: a running container uses $VOLUME; stop the Atlas app that uses this volume first (atlas apps stop <app> --yes)" >&2; exit 1; }
 chmod 700 "$ROOT"
 IMAGE_ID=$(docker image inspect --format '{{.Id}}' "$IMAGE")
 docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges:true \

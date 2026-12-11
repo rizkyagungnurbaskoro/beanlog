@@ -167,8 +167,22 @@ def _schema_objects(conn) -> dict[str, str]:
     }
 
 
+COLUMNS = (
+    "id", "origin", "stock_status", "coffee_id", "coffee_name", "bag_id", "recipe_version_id", "template_id",
+    "template_name", "method", "dose_mg", "water_mg", "ratio_milli", "water_temp_c", "brew_time_s", "grind_clicks",
+    "grind_setting", "grinder_id", "grinder_name", "brewed_at", "rating_5", "enjoyment", "tags", "note",
+    "stock_conflict", "resolved_session_id", "resolution_reason", "resolved_at", "import_batch_id", "created_at",
+    "updated_at", "workspace_id", "public_id",
+)
+
+
 def rebuild_observation(conn, ddl: str, immutable_sql: str) -> None:
     """Recreate ``brew_observation`` from ``ddl`` keeping every row, id, index and trigger."""
+    # The copy is positional (INSERT ... SELECT *): refuse a table whose columns are not exactly
+    # the ones this revision's DDL declares, in the same order.
+    found = tuple(r[1] for r in conn.exec_driver_sql("PRAGMA table_info(brew_observation)"))
+    if found != COLUMNS:
+        raise RuntimeError(f"brew_observation has an unexpected column layout; refusing to rebuild it: {found}")
     before_rows = _fingerprint(conn)
     objects = _schema_objects(conn)
     before_names = set(objects)

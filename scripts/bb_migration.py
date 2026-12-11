@@ -22,7 +22,6 @@ from __future__ import annotations
 import argparse
 import getpass
 import hashlib
-import http.cookiejar
 import json
 import os
 import sys
@@ -69,13 +68,27 @@ class Core:
         self.base = server.rstrip("/")
         if not self.base.startswith("https://") and not self.base.startswith("http://127.0.0.1") and not self.base.startswith("http://localhost"):
             sys.exit("refusing a non-HTTPS server (loopback HTTP is allowed for local rehearsal only)")
-        self.jar = http.cookiejar.CookieJar()
-        self.opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(self.jar))
+        self.opener = urllib.request.build_opener()
+        self.token = None
         password = os.environ.get("BEANLOG_PASSWORD") or getpass.getpass(f"BeanLog password for {email}: ")
-        self.call("POST", "/api/v1/auth/login", {"email": email, "password": password})
+        # A mobile (bearer) session: works over loopback HTTP too (production cookies are Secure),
+        # and is ended again by close().
+        login = self.call("POST", "/api/v1/auth/login", {"email": email, "password": password,
+                                                          "client": "mobile", "device_label": "bb_migration.py"})
+        self.token = login["access_token"]
+
+    def close(self) -> None:
+        if self.token:
+            try:
+                self.call("POST", "/api/v1/auth/logout")
+            except SystemExit:
+                pass
+            self.token = None
 
     def call(self, method: str, path: str, body=None):
         req = urllib.request.Request(self.base + path, method=method, headers={"X-BeanLog-CSRF": "1", "Accept": "application/json"})
+        if self.token:
+            req.add_header("Authorization", f"Bearer {self.token}")
         if body is not None:
             req.data = json.dumps(body).encode()
             req.add_header("Content-Type", "application/json")
@@ -108,6 +121,8 @@ def main() -> None:
     ap.add_argument("--matches", type=Path)
     ap.add_argument("--skip-invalid", action="store_true")
     ap.add_argument("--confirm", help="first 12 characters of the manifest's content_sha256")
+    ap.add_argument("--allow-skipped", action="store_true",
+                    help="verify: brews missing because commit used --skip-invalid are reported, not failures")
     a = ap.parse_args()
 
     data = load(a.export)
@@ -124,6 +139,13 @@ def main() -> None:
         sys.exit("run `inspect` first, and re-run it if the export file changed")
     matches = json.loads(a.matches.read_text()) if a.matches else {}
     core = Core(a.server, a.email)
+    try:
+        run(a, data, summary, matches, core)
+    finally:
+        core.close()
+
+
+def run(a, data: dict, summary: dict, matches: dict, core: "Core") -> None:
     body = request_body(data, matches, a.skip_invalid)
     if a.command == "dry-run":
         report_lines(core.call("POST", "/api/v1/imports/brewbench/validate", body))
@@ -147,17 +169,24 @@ def main() -> None:
             offset += 200
             if offset >= page["total"]:
                 break
-        sources = {(o.get("source") or {}).get("source_id") for o in obs}
-        expected = {str(b["id"]).lower() for b in data.get("brews", []) if not b.get("deletedAt")}
+        source_ids = [str((o.get("source") or {}).get("source_id") or "").lower() for o in obs]
+        sources = set(source_ids)
+        live = [b for b in data.get("brews", []) if not b.get("deletedAt") and b.get("id")]
+        by_id = {str(b["id"]).lower(): b for b in live}
+        expected = set(by_id)
         missing, extra = sorted(expected - sources), sorted(s for s in sources - expected if s)
-        bad_rating = [o["source"]["source_id"] for o in obs
-                      if o.get("source") and next((b for b in data["brews"] if str(b["id"]).lower() == o["source"]["source_id"]), {}).get("rating", 0) != (o.get("rating_5") or 0)]
-        deductions = [o for o in obs if o.get("stock_status") != "historical"]
+        duplicated = sorted(s for s, n in Counter(source_ids).items() if n > 1)
+        # Same normalisation as `inspect` (null or 0 = unrated). A brew whose source values changed
+        # since it was first imported keeps its first values by design: reported, not a failure.
+        mismatch = [s for s, o in zip(source_ids, obs)
+                    if s in by_id and int(by_id[s].get("rating") or 0) != int(o.get("rating_5") or 0)]
+        non_historical = [o for o in obs if o.get("stock_status") != "historical"]
         print(json.dumps({"expected_brews": len(expected), "imported_observations": len(obs), "missing": missing,
-                          "not_in_export": extra, "rating_mismatch": bad_rating, "non_historical": len(deductions)}, indent=2))
-        if missing or bad_rating or deductions:
-            sys.exit("VERIFY FAILED")
-        print("verify ok: every non-deleted brew is present once, ratings and history status match")
+                          "not_in_export": extra, "present_more_than_once": duplicated,
+                          "rating_differs_from_export": mismatch, "non_historical": len(non_historical)}, indent=2))
+        if (missing and not a.allow_skipped) or duplicated or non_historical or mismatch:
+            sys.exit("VERIFY FAILED (a rating that differs may mean the export changed after the first import)")
+        print("verify ok: every non-deleted brew is present exactly once, ratings and history status match")
 
 
 if __name__ == "__main__":
