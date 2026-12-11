@@ -177,6 +177,7 @@ class TemplateRunData(_Out):
 
 class QuickReview(_Out):
     enjoyment: Optional[int]
+    rating_5: Optional[int] = Field(description="Brew Bench stars 1-5 (mobile sync); null = unrated. A separate scale from enjoyment.")
     observed_notes: list[str]
     notes: Optional[str]
 
@@ -242,8 +243,8 @@ class BrewObservationData(_Out):
     grinder_id: Optional[str]
     grinder_name: Optional[str]
     brewed_at: datetime
-    rating_5: Optional[int] = Field(description="Original Brew Bench rating 1-5 (imports only); null = unrated.")
-    enjoyment: Optional[int] = Field(description="BeanLog enjoyment 1-10 (mobile quick review).")
+    rating_5: Optional[int] = Field(description="Brew Bench stars 1-5 (imports and mobile brews); null = unrated. Never converted to enjoyment.")
+    enjoyment: Optional[int] = Field(description="BeanLog enjoyment 1-10 (mobile quick review); a separate scale from rating_5.")
     tags: list[str]
     note: Optional[str]
     stock_conflict: Optional[str]
@@ -313,6 +314,7 @@ class SyncMeta(_Out):
     tombstone_retention_days: int
     recipe_engine: str
     recipe_engine_version: int
+    features: list[str] = Field(description="Sorted stable capability names, e.g. review_rating_5.")
     templates: list[TemplateSummary]
 
 

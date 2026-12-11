@@ -1022,7 +1022,7 @@
                 "type": "null"
               }
             ],
-            "description": "BeanLog enjoyment 1-10 (mobile quick review).",
+            "description": "BeanLog enjoyment 1-10 (mobile quick review); a separate scale from rating_5.",
             "title": "Enjoyment"
           },
           "grind_clicks": {
@@ -1112,7 +1112,7 @@
                 "type": "null"
               }
             ],
-            "description": "Original Brew Bench rating 1-5 (imports only); null = unrated.",
+            "description": "Brew Bench stars 1-5 (imports and mobile brews); null = unrated. Never converted to enjoyment.",
             "title": "Rating 5"
           },
           "ratio_milli": {
@@ -2577,10 +2577,23 @@
             },
             "title": "Observed Notes",
             "type": "array"
+          },
+          "rating_5": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Brew Bench stars 1-5 (mobile sync); null = unrated. A separate scale from enjoyment.",
+            "title": "Rating 5"
           }
         },
         "required": [
           "enjoyment",
+          "rating_5",
           "observed_notes",
           "notes"
         ],
@@ -2624,6 +2637,20 @@
             },
             "title": "Observed Notes",
             "type": "array"
+          },
+          "rating_5": {
+            "anyOf": [
+              {
+                "maximum": 5,
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Rating 5"
           }
         },
         "title": "QuickReviewIn",
@@ -3685,6 +3712,14 @@
             "title": "Contract Version",
             "type": "integer"
           },
+          "features": {
+            "description": "Sorted stable capability names, e.g. review_rating_5.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Features",
+            "type": "array"
+          },
           "max_operations_per_batch": {
             "title": "Max Operations Per Batch",
             "type": "integer"
@@ -3741,6 +3776,7 @@
           "tombstone_retention_days",
           "recipe_engine",
           "recipe_engine_version",
+          "features",
           "templates"
         ],
         "title": "SyncMeta",

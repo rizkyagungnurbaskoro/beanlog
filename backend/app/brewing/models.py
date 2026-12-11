@@ -361,6 +361,7 @@ class BrewReview(WorkspaceOwned, Base):
             for c in ("aroma", "sweetness", "acidity", "body", "clarity", "bitterness", "astringency")
         ),
         CheckConstraint(_int_range("enjoyment", 1, 10), name="enjoyment_range"),
+        CheckConstraint(_int_range("rating_5", 1, 5), name="rating_5_range"),
         CheckConstraint(
             "typeof(observed_notes)='text' AND json_valid(observed_notes) "
             "AND json_type(observed_notes)='array'",
@@ -385,6 +386,9 @@ class BrewReview(WorkspaceOwned, Base):
     bitterness: Mapped[Optional[int]] = mapped_column(Integer)
     astringency: Mapped[Optional[int]] = mapped_column(Integer)
     enjoyment: Mapped[Optional[int]] = mapped_column(Integer)
+    # Brew Bench's original 1-5 stars (mobile sync only; Phase 7E). A separate scale: never
+    # converted to or from ``enjoyment`` and not writable through the desktop review API.
+    rating_5: Mapped[Optional[int]] = mapped_column(Integer)
     observed_notes: Mapped[str] = mapped_column(Text, nullable=False, default="[]")
     objective_met: Mapped[Optional[str]] = mapped_column(String)
     would_repeat: Mapped[Optional[bool]] = mapped_column()

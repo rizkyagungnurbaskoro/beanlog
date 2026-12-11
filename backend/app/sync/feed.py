@@ -40,6 +40,9 @@ MAX_PAGE = 500
 MAX_OPERATIONS = 50
 MAX_REQUEST_BYTES = 1_048_576
 TOMBSTONE_RETENTION_DAYS = 180
+# Optional capabilities a client may rely on, as stable strings (sorted). A client sends a
+# newer payload field only to a server that lists it: older servers refuse unknown fields.
+FEATURES = ("review_rating_5",)
 
 
 def state(db: Session) -> tuple[int, int, Optional[str]]:
@@ -60,7 +63,7 @@ def meta(db: Session, principal: Principal) -> dict:
         contract_version=1, workspace_id=principal.workspace_public_id, server_rev=last, server_time=clock.utcnow(),
         max_page_size=MAX_PAGE, max_operations_per_batch=MAX_OPERATIONS, max_request_bytes=MAX_REQUEST_BYTES,
         tombstone_retention_days=TOMBSTONE_RETENTION_DAYS, recipe_engine=reg.engine,
-        recipe_engine_version=reg.engine_version,
+        recipe_engine_version=reg.engine_version, features=list(FEATURES),
         templates=[t.model_dump(include={"template_id", "name", "group", "kind", "dripper", "experimental",
                                          "method", "base_ratio_milli"}) for t in reg.templates],
     )
@@ -76,8 +79,12 @@ def _validated(db: Session, principal: Principal, text: Optional[str]) -> tuple[
         return 0, c.bootstrap, last, epoch  # issued before the workspace's first change
     # A continuation page (bootstrap or not) needs every tombstone above its revision, so a
     # cursor below the compaction floor has lost history either way: bootstrap again.
-    if c.epoch != epoch or c.rev > last or c.rev < floor:
-        raise cursors.CursorExpired()
+    if c.epoch != epoch:
+        raise cursors.CursorExpired("epoch_changed")  # restore or reset
+    if c.rev > last:
+        raise cursors.CursorExpired("ahead_of_server")
+    if c.rev < floor:
+        raise cursors.CursorExpired("below_floor")  # compaction
     return c.rev, c.bootstrap, last, epoch
 
 

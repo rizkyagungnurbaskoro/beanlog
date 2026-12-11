@@ -52,6 +52,9 @@ class QuickReviewIn(BaseModel):
     # The domain's own types: a review the brew service would refuse is refused here, before
     # anything is written, so a valid brew is never rolled back because of its review.
     enjoyment: Optional[int] = Field(default=None, ge=1, le=10)
+    # Brew Bench's own 1-5 stars: a separate scale, never converted to or from enjoyment.
+    # null = unrated (clears). Sent only to servers listing the ``review_rating_5`` feature.
+    rating_5: Optional[int] = Field(default=None, ge=1, le=5)
     observed_notes: TastingNotes = []
     notes: LongText = None
 
@@ -181,6 +184,9 @@ def _iso(value: datetime) -> str:
     return (value if value.tzinfo else value.replace(tzinfo=timezone.utc)).isoformat()
 
 
+_UNSENT = object()
+
+
 def _review(db: Session, session: BrewSession, changes: dict[str, Any]) -> None:
     """Merge ``changes`` (only the quick-review fields the client sent) into the brew's
     review: fields it did not send, and the desktop's richer fields, are kept."""
@@ -190,8 +196,12 @@ def _review(db: Session, session: BrewSession, changes: dict[str, Any]) -> None:
         base = {k: getattr(current, k) for k in ReviewIn.model_fields if k not in ("observed_notes",)}
         base["would_repeat"] = None if current.would_repeat is None else bool(current.would_repeat)
         base["observed_notes"] = json.loads(current.observed_notes)
+    stars = changes.pop("rating_5", _UNSENT)
     base.update(changes)
     put_review_in_transaction(db, session.id, ReviewIn(**base))
+    if stars is not _UNSENT:  # not a ReviewIn field: the desktop API can neither write nor drop it
+        db.get(BrewReview, session.id).rating_5 = stars
+        db.flush()
 
 
 def record_brew(db: Session, p: BrewIn) -> dict:
@@ -242,7 +252,7 @@ def record_brew(db: Session, p: BrewIn) -> dict:
         water_temp_c=p.water_temp_c, brew_time_s=p.brew_time_s, grind_clicks=p.grind_clicks,
         grind_setting=p.grind_setting, grinder_id=None if grinder is None else grinder.id,
         grinder_name=None if grinder is None else grinder.name, brewed_at=p.brewed_at,
-        enjoyment=p.review.enjoyment if p.review else None,
+        enjoyment=p.review.enjoyment if p.review else None, rating_5=p.review.rating_5 if p.review else None,
         tags=json.dumps(p.review.observed_notes if p.review else [], ensure_ascii=False),
         note=p.review.notes if p.review else None,
         stock_conflict=None if problem is None else problem["code"], created_at=now, updated_at=now,
@@ -263,6 +273,8 @@ def review_observation(db: Session, obs: BrewObservation, r: QuickReviewIn) -> N
     sent = r.model_fields_set  # only the fields sent change; the rest are kept
     if "enjoyment" in sent:
         obs.enjoyment = r.enjoyment
+    if "rating_5" in sent:
+        obs.rating_5 = r.rating_5
     if "observed_notes" in sent:
         obs.tags = json.dumps(r.observed_notes, ensure_ascii=False)
     if "notes" in sent:
@@ -318,8 +330,8 @@ def resolve(db: Session, obs: BrewObservation, r: ResolveIn) -> dict:
                                inputs_json=run_row.inputs_json, calculated_json=run_row.calculated_json, created_at=now))
         db.flush()
     tags = json.loads(obs.tags)
-    if obs.enjoyment is not None or tags or obs.note:
-        _review(db, s, {"enjoyment": obs.enjoyment, "observed_notes": tags, "notes": obs.note})
+    if obs.enjoyment is not None or obs.rating_5 is not None or tags or obs.note:
+        _review(db, s, {"enjoyment": obs.enjoyment, "rating_5": obs.rating_5, "observed_notes": tags, "notes": obs.note})
     obs.stock_status, obs.resolved_session_id, obs.resolved_at, obs.updated_at = "resolved_deducted", s.id, now, now
     db.flush()
     return {"outcome": "applied", "entity_type": "brew_observation", "entity": obs.public_id, "conflict": None,

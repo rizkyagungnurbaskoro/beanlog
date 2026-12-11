@@ -345,8 +345,10 @@ def _current_review(db: Session, etype: str, public_id: str) -> dict:
     data = _current(db, etype, public_id)
     if etype == "brew":
         r = data["review"] or {}
-        return {"enjoyment": r.get("enjoyment"), "observed_notes": r.get("observed_notes") or [], "notes": r.get("notes")}
-    return {"enjoyment": data["enjoyment"], "observed_notes": data["tags"], "notes": data["note"]}
+        return {"enjoyment": r.get("enjoyment"), "rating_5": r.get("rating_5"),
+                "observed_notes": r.get("observed_notes") or [], "notes": r.get("notes")}
+    return {"enjoyment": data["enjoyment"], "rating_5": data["rating_5"], "observed_notes": data["tags"],
+            "notes": data["note"]}
 
 
 def _review_conflict(db: Session, etype: str, public_id: str, p: ReviewBrew) -> Optional[Result]:

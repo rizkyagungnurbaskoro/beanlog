@@ -201,7 +201,7 @@ def _brews(db, rows, rev_of):
             grinder_id=equipment.get(s.grinder_id), grinder_name=s.grinder_name, observations=s.observations,
             brewed_at=s.brewed_at, completed_at=s.completed_at, voided_at=s.voided_at, void_reason=s.void_reason,
             review=None if r is None else dict(
-                enjoyment=r.enjoyment, observed_notes=json.loads(r.observed_notes), notes=r.notes),
+                enjoyment=r.enjoyment, rating_5=r.rating_5, observed_notes=json.loads(r.observed_notes), notes=r.notes),
             template_run=_run(runs.get(s.id)), updated_at=s.updated_at)
     return out
 

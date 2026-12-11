@@ -39,7 +39,9 @@ def _rows(url: str) -> dict:
             conn.execute(text("SET LOCAL row_security = off"))
             out = {}
             for t in DOMAIN:
-                out[t] = sorted(tuple(map(str, r)) for r in conn.execute(text(f"SELECT * FROM {t}")))
+                # brew_review.rating_5 (7E, 9e4b7a2d6c15) is added after this revision's snapshot.
+                out[t] = sorted(tuple(str(v) for k, v in r._mapping.items() if not (t == "brew_review" and k == "rating_5"))
+                                for r in conn.execute(text(f"SELECT * FROM {t}")))
             return out
     finally:
         eng.dispose()

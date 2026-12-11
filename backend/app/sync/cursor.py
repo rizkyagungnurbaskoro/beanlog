@@ -37,9 +37,14 @@ class CursorInvalid(AppError):
 class CursorExpired(AppError):
     status_code = 410
 
-    def __init__(self) -> None:
+    REASONS = ("epoch_changed", "below_floor", "ahead_of_server")
+
+    def __init__(self, reason: str) -> None:
+        assert reason in self.REASONS
+        self.reason = reason
         super().__init__(
-            "The sync cursor has expired; discard local sync state and bootstrap again.", code="cursor_expired"
+            "The sync cursor has expired; discard local sync state and bootstrap again.",
+            code="cursor_expired", extra={"reason": reason},
         )
 
 

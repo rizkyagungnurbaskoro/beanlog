@@ -403,8 +403,9 @@ SYNC_COLUMNS = {
     ("beanlog_app", "sync_workspace_state"): {"last_rev"},
     ("beanlog_app", "sync_change"): {"rev", "deleted", "changed_at"},
     ("beanlog_app", "sync_device"): {"label", "last_seen_at", "last_ack_rev"},
-    ("beanlog_app", "brew_observation"): {"enjoyment", "tags", "note", "stock_status", "resolution_reason",
-                                          "resolved_session_id", "resolved_at", "updated_at"},
+    ("beanlog_app", "brew_observation"): {"enjoyment", "rating_5", "tags", "note", "stock_status",
+                                          "resolution_reason", "resolved_session_id", "resolved_at",
+                                          "updated_at"},
     ("beanlog_maint", "sync_workspace_state"): {"floor_rev", "epoch"},
 }
 

@@ -1,0 +1,49 @@
+{
+  "device_id": "6f1c0a52-0d4e-4b6b-9a51-1b2c3d4e5f60",
+  "device_label": "Synthetic iPhone",
+  "operations": [
+    {
+      "op_id": "0d1b8f0e-5c0a-4d55-8f3e-3a2b1c9d7e01",
+      "payload": {
+        "bag_id": "a84cb476-ef3e-4ff6-a750-bfa6f616fd43",
+        "brew_id": "1c7b6a40-2a4e-4a77-9a0b-5d3e8f2c9b11",
+        "brewed_at": "2026-12-10T08:15:00+00:00",
+        "coffee_id": "94d13aea-7175-47e1-b014-b78fe614c95b",
+        "dose_mg": 15000,
+        "review": {
+          "observed_notes": [
+            "peach"
+          ],
+          "rating_5": 4
+        }
+      },
+      "type": "complete_brew"
+    },
+    {
+      "op_id": "0d1b8f0e-5c0a-4d55-8f3e-3a2b1c9d7e02",
+      "payload": {
+        "base": {
+          "rating_5": 4
+        },
+        "brew_id": "1c7b6a40-2a4e-4a77-9a0b-5d3e8f2c9b11",
+        "review": {
+          "rating_5": 5
+        }
+      },
+      "type": "review_brew"
+    },
+    {
+      "op_id": "0d1b8f0e-5c0a-4d55-8f3e-3a2b1c9d7e03",
+      "payload": {
+        "base": {
+          "rating_5": 5
+        },
+        "brew_id": "1c7b6a40-2a4e-4a77-9a0b-5d3e8f2c9b11",
+        "review": {
+          "rating_5": null
+        }
+      },
+      "type": "review_brew"
+    }
+  ]
+}

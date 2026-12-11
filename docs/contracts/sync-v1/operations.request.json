@@ -14,7 +14,8 @@
           "enjoyment": 8,
           "observed_notes": [
             "peach"
-          ]
+          ],
+          "rating_5": 4
         }
       },
       "type": "complete_brew"

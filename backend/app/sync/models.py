@@ -238,7 +238,6 @@ class BrewObservation(WorkspaceOwned, HasPublicId, Base):
             name="resolved_at_status",
         ),
         CheckConstraint("(origin = 'import') = (import_batch_id IS NOT NULL)", name="import_batch_link"),
-        CheckConstraint("origin = 'import' OR rating_5 IS NULL", name="rating_5_import_only"),
         CheckConstraint(
             "stock_conflict IS NULL OR stock_conflict IN ('insufficient_stock','bag_finished','bag_cancelled')",
             name="stock_conflict_values",
