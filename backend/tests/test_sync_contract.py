@@ -14,6 +14,7 @@ FIXTURES = {
     "changes.bootstrap-page.response.json": ChangePage,
     "changes.incremental.response.json": ChangePage,
     "operations.request.json": OperationBatch,
+    "operations.rating-5.request.json": OperationBatch,
     "operations.response.json": OperationBatchResult,
     "operations.replay.response.json": OperationBatchResult,
 }
@@ -55,3 +56,14 @@ def test_operation_payload_schemas_are_published():
     request = json.loads((DIR / "operations.request.json").read_text())
     for o in request["operations"][:4]:  # the well-formed ones; the last two are deliberate failures
         HANDLERS[o["type"]][0].model_validate(o["payload"])
+
+
+def test_rating_5_fixture_payloads_and_error_reasons():
+    from app.sync.operations import HANDLERS
+
+    request = json.loads((DIR / "operations.rating-5.request.json").read_text())
+    for o in request["operations"]:
+        HANDLERS[o["type"]][0].model_validate(o["payload"])
+    assert json.loads((DIR / "meta.response.json").read_text())["features"] == ["review_rating_5"]
+    expired = json.loads((DIR / "error.cursor_expired.response.json").read_text())
+    assert expired["code"] == "cursor_expired" and expired["reason"] in {"epoch_changed", "below_floor", "ahead_of_server"}

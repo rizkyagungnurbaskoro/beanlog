@@ -1,5 +1,15 @@
 # Progress
 
+**Phase 7E (connected private alpha, owner brief 2026-12-10/11): engineering done; private connectivity, physical iPhone and personal-data migration are prepared and waiting for owner approval.** Branch `feat/phase-7e-connected-alpha` from `main@9811abd` (not merged, not pushed). Operator guide: `docs/connected-alpha.md`.
+- **Authenticated Core deployed** as Atlas app `beanlog-core`: image `beanlog:0.2.0-d2e8a95`, new volume `beanlog-core-data`, SQLite at `d6a3f8c1e592`, `127.0.0.1:8012` only, registration closed, migration mode off, non-root, operator-created synthetic test account (`~/.config/beanlog-core/test-account.env`). The Phase 6 alpha and `beanlog-alpha-data` were not touched.
+- **Mobile 1-5 ratings** sync as `rating_5` (never converted to the 1-10 enjoyment); paired migrations `d6a3f8c1e592` / `9e4b7a2d6c15`; `features` in sync meta; 410 `reason`; desktop shows stars read-only (`docs/sync.md` section 10).
+- **Restore evidence and reconciliation** live on the phone (Brew Bench `docs/beanlog-integration.md` section 12); verified with a real backup, restore and resend (250 g -> 230 g, one brew, one event).
+- **Entrypoint** no longer trusts `X-Forwarded-*` unless `BEANLOG_FORWARDED_ALLOW_IPS` lists IPs/CIDRs (>= /24); `deploy/core-redeploy-check.sh` guards against redeploying a spec with a stale volume after a restore.
+- **Migration tool** `scripts/bb_migration.py` (inspect, dry-run, guarded commit, verify), rehearsed on the synthetic fixture only.
+- Independent reviews (two reviewers, opus): no Critical. Material findings fixed (stars wiped after restore/feed, interrupted bootstrap skipping the restore check, newer review text undone by a restore, deleted brews flagged, resend of missing references, stale-volume redeploy, CIDR validation) with regression tests whose mutations fail; remaining items are listed in `docs/connected-alpha.md` section 10.
+- Verified on the final code: SQLite regression 1343 passed / 244 skipped; PostgreSQL 18 1318 passed / 269 skipped; frontend lint, `tsc -b`, vitest 42, scratch build; browser on an isolated preview: Brewing 23/23, Sensory 27/27, Intelligence 31/31, Identity 15/15, Sync 12/12; Brew Bench hermetic 138 (13 skipped live/UI) and live E2E, 410, restore and UI round trip on the production image.
+- Not done (by brief): Tailscale not installed, nothing installed on the iPhone, no real data read, no push, no TestFlight, Phase 7F not started.
+
 **Phase 7D (Brew Bench native integration, owner brief 2026-12-10): implemented, reviewed, verified.**
 - BeanLog side (branch `fix/phase-7d-followups`, narrowly scoped): owner decisions recorded
   (`docs/sync.md` §10); S19 migration fidelity verified explicitly (SQLite and PostgreSQL

@@ -163,6 +163,8 @@ export interface Review {
   bitterness: number | null
   astringency: number | null
   enjoyment: number | null
+  /** Brew Bench 1–5 stars from the phone (read-only here; never converted to enjoyment). */
+  rating_5: number | null
   observed_notes: string[]
   objective_met: ObjectiveResult | null
   would_repeat: boolean | null

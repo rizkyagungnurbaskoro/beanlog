@@ -78,6 +78,7 @@ function ObservationCard({ o, action }: { o: Observation; action?: ReactNode }) 
         {(o.rating_5 !== null || o.enjoyment !== null) && (
           <p className="num">
             {o.rating_5 !== null && <>Brew Bench rating {o.rating_5}/5</>}
+            {o.rating_5 !== null && o.enjoyment !== null && ' · '}
             {o.enjoyment !== null && <>Enjoyment {o.enjoyment}/10</>}
           </p>
         )}

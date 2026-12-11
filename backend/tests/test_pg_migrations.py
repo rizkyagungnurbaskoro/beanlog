@@ -28,7 +28,7 @@ from app.ops.schema import expected_head
 pytestmark = pytest.mark.postgresql_only
 
 BACKEND = Path(__file__).resolve().parents[1]
-PG_HEAD = "8c2d5e7f1a30"
+PG_HEAD = "9e4b7a2d6c15"
 
 # SQLite CHECKs that only pin a storage class; PostgreSQL column types do the same job.
 TYPE_CHECKS = {

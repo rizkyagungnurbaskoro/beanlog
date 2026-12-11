@@ -214,7 +214,8 @@ export function SessionRow({ s, select }: { s: Session; select?: { checked: bool
         {s.brew_time_s ? ` · ${formatDuration(s.brew_time_s)}` : ''}
       </span>
       <span className="brew-row__review">
-        {s.review?.enjoyment ? <span className="num"><strong>{s.review.enjoyment}</strong>/10</span> : s.status === 'completed' ? <span className="muted">Not reviewed</span> : null}
+        {s.review?.enjoyment ? <span className="num"><strong>{s.review.enjoyment}</strong>/10</span> : s.status === 'completed' && s.review?.rating_5 == null ? <span className="muted">Not reviewed</span> : null}
+        {s.review?.rating_5 != null && <span className="num muted" title="Brew Bench rating (1–5)">{s.review.rating_5}/5 Brew Bench</span>}
         {s.objective && <span className="muted brew-row__objective">{objectiveLabel(s.objective, s.objective_text)}</span>}
       </span>
       <span className="brew-row__when muted num">{formatShortDateTime(s.brewed_at)}</span>

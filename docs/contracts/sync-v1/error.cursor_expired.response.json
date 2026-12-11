@@ -1,0 +1,5 @@
+{
+  "code": "cursor_expired",
+  "detail": "The sync cursor has expired; discard local sync state and bootstrap again.",
+  "reason": "epoch_changed"
+}

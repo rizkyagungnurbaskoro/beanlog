@@ -108,7 +108,7 @@ def test_downgrade_refuses_when_sync_data_exists(seeded):
     with pytest.raises(Exception, match="brew_observation"):
         command.downgrade(_cfg(), IDENTITY)
     con = _con(seeded)
-    assert con.execute("SELECT version_num FROM alembic_version").fetchone()[0] == SYNC
+    assert con.execute("SELECT version_num FROM alembic_version").fetchone()[0] == SYNC  # 7E was downgraded (committed) before this revision refused
     assert con.execute("SELECT count(*) FROM brew_observation").fetchone()[0] == 1
     con.close()
     assert _data(seeded) == before

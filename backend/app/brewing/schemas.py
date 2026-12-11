@@ -364,6 +364,7 @@ class ReviewRead(ReadModel):
     bitterness: Optional[int]
     astringency: Optional[int]
     enjoyment: Optional[int]
+    rating_5: Optional[int] = None  # Brew Bench stars (mobile sync); read-only here, never derived from enjoyment
     observed_notes: list[str]
     objective_met: Optional[ObjectiveResult]
     would_repeat: Optional[bool]

@@ -76,6 +76,7 @@ SENSORY = "f8a3c6e2d915"
 SENSORY_TABLES = {"visit", "cupping_session", "tasting", "visit_photo"}
 IDENTITY = "9b2f6d1c7e45"
 SYNC = "c4f1a2b9d3e7"
+RATING_5 = "d6a3f8c1e592"
 SYNC_TABLES = {
     "sync_workspace_state", "sync_change", "sync_device", "sync_operation", "import_batch",
     "import_source_record", "brew_observation", "brew_template_run", "recipe_favorite",
@@ -164,7 +165,8 @@ def test_head_is_library_revision_on_top_of_baseline(cfg):
     script = ScriptDirectory.from_config(cfg)
     assert len(script.get_heads()) == 1
     assert script.get_revision(LIBRARY).down_revision == BASELINE
-    assert head(cfg) == SYNC
+    assert head(cfg) == RATING_5
+    assert script.get_revision(RATING_5).down_revision == SYNC
     assert script.get_revision(INVENTORY).down_revision == LIBRARY
     assert script.get_revision(PHOTOS).down_revision == INVENTORY
     assert script.get_revision(BREWING).down_revision == PHOTOS

@@ -533,6 +533,9 @@ function ReviewPanel({ s }: { s: Session }) {
       <div className="panel__body">
         {save.isError && <p className="form-banner" role="alert">{errorMessage(save.error)}</p>}
         <p className="muted">Intensity says how much of something you tasted (0 = not perceived, 5 = very strong) — more is not better. Enjoyment is how much you liked the cup.</p>
+        {r?.rating_5 != null && (
+          <p className="num">Brew Bench rating <strong>{r.rating_5}</strong>/5 <span className="muted">· given on the phone; a separate scale from enjoyment, edited in Brew Bench</span></p>
+        )}
         <div className="sensory">
           {SENSORY.map((key: SensoryKey) => (
             <fieldset key={key} className="sensory__row">

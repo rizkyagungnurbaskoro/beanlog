@@ -27,6 +27,7 @@ class AppError(Exception):
         code: Optional[str] = None,
         errors: Optional[list[dict[str, Any]]] = None,
         headers: Optional[dict[str, str]] = None,
+        extra: Optional[dict[str, Any]] = None,
     ) -> None:
         super().__init__(detail)
         self.detail = detail
@@ -34,6 +35,7 @@ class AppError(Exception):
             self.code = code
         self.errors = errors
         self.headers = headers
+        self.extra = extra  # additive machine-readable body fields (e.g. ``reason``)
 
 
 class NotFoundError(AppError):
@@ -163,6 +165,8 @@ def _app_error_response(_request: Request, exc: AppError) -> JSONResponse:
     body: dict[str, Any] = {"detail": exc.detail, "code": exc.code}
     if exc.errors is not None:
         body["errors"] = exc.errors
+    if exc.extra:
+        body.update(exc.extra)
     return JSONResponse(status_code=exc.status_code, content=body, headers=exc.headers)
 
 

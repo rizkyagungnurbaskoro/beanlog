@@ -95,7 +95,7 @@ def review_read(review: BrewReview) -> ReviewRead:
     return ReviewRead(
         aroma=review.aroma, sweetness=review.sweetness, acidity=review.acidity, body=review.body,
         clarity=review.clarity, bitterness=review.bitterness, astringency=review.astringency,
-        enjoyment=review.enjoyment, observed_notes=json.loads(review.observed_notes),
+        enjoyment=review.enjoyment, rating_5=review.rating_5, observed_notes=json.loads(review.observed_notes),
         objective_met=review.objective_met, would_repeat=review.would_repeat,
         next_time=review.next_time, notes=review.notes,
         compared_to_session_id=review.compared_to_session_id,

@@ -1,0 +1,23 @@
+{
+  "name": "beanlog-core",
+  "image": "beanlog:0.2.0-d2e8a95",
+  "host_port": 8012,
+  "container_port": 8000,
+  "memory_mb": 384,
+  "cpus": 0.5,
+  "env": {
+    "BEANLOG_ENV": "production",
+    "BEANLOG_DATA_DIR": "/data",
+    "BEANLOG_DATABASE_URL": "sqlite:////data/beanlog.db",
+    "BEANLOG_TIMEZONE": "Asia/Jakarta",
+    "BEANLOG_REGISTRATION": "closed",
+    "BEANLOG_ALLOWED_HOSTS": "127.0.0.1,localhost,beanlog-core.localhost"
+  },
+  "volumes": [
+    {"name": "beanlog-core-data", "container_path": "/data"}
+  ],
+  "readiness": {
+    "path": "/health/ready",
+    "timeout_seconds": 60
+  }
+}
