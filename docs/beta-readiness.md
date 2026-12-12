@@ -74,3 +74,18 @@ is transaction-local and refused after the first query; exactly-once deduction h
 | I-8 | P1 | No build-time beta server | `Beta.xcconfig` (untracked) to Info.plist `BLDefaultServer`, used as a prefill that still passes `BLServer.parse`; the hostname is visible in the IPA; testers need to reach it (owner decision: public hostname). |
 | I-9 | P2 | Old Vapor Keychain item uses AfterFirstUnlock and ignores `SecItemAdd` errors; refresh background task has no expiration handler; timer lost on app termination; ~45 hard-coded strings outside `L10n`, Indonesian UI with English development region; raw server `detail`, `outcomeCode` and "engine v" text visible to users | Fix the user-facing ones in M2; others documented. |
 Verified good: BeanLog tokens in Keychain (`AfterFirstUnlockThisDeviceOnly`), server pinned per request, redirects refused, no logging, HTTPS-only in Release, outbox durable, no third-party SDKs, test fixtures synthetic.
+
+### BeanLog application security (audit of 2026-12-12; 92 isolation/auth/sync/sql-guard/photo tests passed)
+Verified good: every product route needs a workspace-bound session (AST scan); isolation by query filters + SQL guard + triggers;
+Argon2id with dummy-hash timing, 12-char minimum + blocklist; 256-bit tokens stored as SHA-256; refresh rotation with reuse detection;
+cookies HttpOnly/Secure/SameSite=Strict; invite codes hashed and single-use; validation errors never echo input; photo type/signature/extension must agree.
+| ID | Sev | Finding | Plan |
+|---|---|---|---|
+| S-1 | P0 | Photos keep EXIF/GPS (the project's own deployment gate says a privacy review is required before shared access) | Strip metadata on upload with no new dependency (JPEG APP segments, PNG/WebP metadata chunks); disclose in the privacy notice. |
+| S-2 | P0 | No account deletion or data export; workspace deletion blocked by a trigger | Operator CLI `export-account` (JSON + photos) and `delete-account` (purge), with the trigger handled by a reviewed migration; backups keep data until rotation (documented). |
+| S-3 | P1 | One large JSON body can exhaust memory (text guard reads the whole body, no cap on most `/api` routes) | Body cap (64 KB default) before the text guard, per-route larger caps for sync/import/photos. Landing before any invitation. |
+| S-4 | P1 | Recovery is operator-only; e-mail never verified; invites not bound to an e-mail | Operator-issued, expiring, single-use recovery token; invite bound to an e-mail at creation; documented identity check. No outbound e-mail without owner approval. |
+| S-5 | P1 | Failure counter is shared if `BEANLOG_FORWARDED_ALLOW_IPS` is missing (committed specs omit it; only the tailnet example sets it) | Beta spec sets it; `core-status` check; startup warning. |
+| S-6 | P2 | Lockout can be abused (5 failures lock the account 15 min); no admin unlock | Add `unlock-account`; per-address component later. |
+| S-7 | P1 | Invites cannot be listed or revoked | `list-invites`, `revoke-invite`. |
+| S-8 | P2 | Audit events carry no address/user-agent; no per-workspace storage quota; no CSP/HSTS/frame headers on app pages; `/docs` and `/openapi.json` public; invalid/leaky signal for other-workspace public ids; floating base-image tags; unused `python-multipart`; backups unencrypted; production Python 3.12 vs tests 3.10 | Headers, docs off in production, and image pinning are done in M5/M8; the rest is documented. |
