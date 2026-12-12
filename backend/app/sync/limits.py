@@ -22,6 +22,16 @@ LIMITS = (
     ("/api/v1/brew-observations/", 64 * 1024),
 )
 BODY_METHODS = frozenset({"POST", "PUT", "PATCH"})
+# Every other JSON request is capped too, before it is read into memory (the unstorable-text guard
+# reads whole JSON bodies): sign-in and the rest of /auth are tiny, normal product JSON is far below
+# the default. Photo uploads are multipart and capped by their own route.
+AUTH_JSON_LIMIT = 16 * 1024
+DEFAULT_JSON_LIMIT = 256 * 1024
+
+
+def _is_json(headers: Headers) -> bool:
+    kind = headers.get("content-type", "").split(";", 1)[0].strip().lower()
+    return kind == "application/json" or kind.endswith("+json")
 
 
 def _limit(path: str) -> int | None:
@@ -51,12 +61,19 @@ class BodyLimitMiddleware:
         self.app = app
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        limit = _limit(scope["path"]) if scope["type"] == "http" else None
-        if limit is None or scope.get("method") not in BODY_METHODS:
+        if scope["type"] != "http" or scope.get("method") not in BODY_METHODS:
             await self.app(scope, receive, send)
             return
+        path = scope["path"]
         headers = Headers(scope=scope)
-        if not _has_credential(headers):
+        limit = _limit(path)
+        needs_credential = limit is not None
+        if limit is None and path.startswith("/api/") and _is_json(headers):
+            limit = AUTH_JSON_LIMIT if path.startswith("/api/v1/auth/") else DEFAULT_JSON_LIMIT
+        if limit is None:
+            await self.app(scope, receive, send)
+            return
+        if needs_credential and not _has_credential(headers):
             await _json(401, "not_authenticated", "Sign in to continue.", **{"WWW-Authenticate": "Bearer"})(scope, receive, send)
             return
         declared = headers.get("content-length")
