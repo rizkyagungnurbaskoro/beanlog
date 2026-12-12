@@ -2,7 +2,7 @@
 
 Living document. Updated after every milestone. Severity: **P0** launch blocker for external users,
 **P1** desirable for the beta, **P2** post-beta. Status: open / in progress / done (with evidence).
-Last updated: 2026-12-12 (Milestone 1 audits recorded; BeanLog app-security audit pending).
+Last updated: 2026-12-12 (checkpoint 1: audits recorded, first P0/P1 fixes landed).
 
 ## Gates that stay closed until the owner approves
 Purchasing a server, domain, e-mail service or Apple membership; accessing external accounts;
@@ -89,3 +89,26 @@ cookies HttpOnly/Secure/SameSite=Strict; invite codes hashed and single-use; val
 | S-6 | P2 | Lockout can be abused (5 failures lock the account 15 min); no admin unlock | Add `unlock-account`; per-address component later. |
 | S-7 | P1 | Invites cannot be listed or revoked | `list-invites`, `revoke-invite`. |
 | S-8 | P2 | Audit events carry no address/user-agent; no per-workspace storage quota; no CSP/HSTS/frame headers on app pages; `/docs` and `/openapi.json` public; invalid/leaky signal for other-workspace public ids; floating base-image tags; unused `python-multipart`; backups unencrypted; production Python 3.12 vs tests 3.10 | Headers, docs off in production, and image pinning are done in M5/M8; the rest is documented. |
+
+## Progress ledger (checkpoint 1, 2026-12-12)
+Branches (local, unmerged): BeanLog `feat/beta-readiness`; Brew Bench `feature/phase-7f-reliability`; Atlas untouched.
+| ID | State | Evidence |
+|---|---|---|
+| I-1 failed saves (iOS 17) | **done** | Probe on iOS 17.4 and 26.3 showed the cause (ghost inserts persisted by a later save; edits never reverted). Fix: failed batches delete their own inserts and restore cursor fields. Hermetic suite **144 tests, 0 failures** on iOS 17.4, 18.2 and 26.3 (was 2 failing on 17.4). New tests read through a fresh context and fail on the old code on 17.4 (mutation check). |
+| I-2 privacy manifest, I-7 version/encryption keys | **done** | `PrivacyInfo.xcprivacy` bundled; Release build shows `CFBundleShortVersionString`, `CFBundleVersion`, `ITSAppUsesNonExemptEncryption=false`. |
+| I-3 legacy sync in beta builds, I-6 seed data, I-8 build-time server | **done** | `BEANLOG_BETA_SERVER` build setting; unsigned Release build verified (`BLBetaServer=https://beta.example.test`). Beta builds hide the Vapor card, the localhost default, catalog calls and the owner's seed beans, and sign in only to the fixed server. UI-level beta behaviour is not yet exercised by an automated UI test. |
+| I-5 brew time | **done** | Editable filter time; under 15 s is proposed as "not recorded" and 0 is omitted from the operation (tests). |
+| S-1 photo metadata | **done** | `app/photos/metadata.py`: EXIF/GPS/XMP/IPTC removed for JPEG/PNG/WebP, orientation kept; malformed files refused; uploads store the stripped file. 12 new tests + existing photo suite. Photos stored before today are unchanged (none are real user data). |
+| S-3 body cap | **done** | 16 KiB on `/api/v1/auth/*`, 256 KiB on other JSON, before the body is read; 4 tests. |
+| S-2 export/delete | **partly** | Operator `export-account` and `delete-account` (SQLite, one transaction, triggers restored, dry run); 6 tests incl. isolation from another account. PostgreSQL deletion refuses: **open** (M3). |
+| S-6, S-7 | **done** | `unlock-account`, `list-invites`, `revoke-invite`. |
+| Feedback | **API done, screens open** | `POST /api/v1/feedback` (+ screenshot) with limits and tests; web and iOS screens are not built. |
+| H-3, H-4 | **done** | tailnet name and team id removed from tracked files. |
+| Docs | **done (drafts)** | `docs/beta/privacy-and-terms.md`, `friend-guide.md`, `operator-runbook.md`; owner placeholders remain. |
+
+### Still open for the beta (in order)
+1. **S-4 recovery**: expiring single-use token (schema change, paired migrations) and invite bound to an e-mail; S-5 beta spec + status check.
+2. **M3 PostgreSQL**: DB-1..DB-6 (roles/secrets/TLS verify-full, separate migration container, `pg_dump` backup and drill, PG deletion). **Owner decision:** build DB-3/DB-4 (SECURITY DEFINER identity functions) before inviting anyone, or accept the residual risk for a 3-5 friend cohort and start on SQLite.
+3. **M4/M5 Atlas Linux**: Caddy ingress (A-1, A-2), secret files (A-3), Postgres as an app (A-4), stop timeout (A-5); rehearsal on the disposable Colima daemon.
+4. **M2 remainder**: web and iOS feedback screens, localization/terminology audit, UX states pass, background-sync evaluation, UI tests for beta mode.
+5. **M7 multi-user acceptance and load test**; **M8** independent reviews and final regression tiers; **M6** TestFlight checklist (needs the owner's paid membership and a bundle-id decision); provider/cost comparison (needs current prices); **M10** launch package.
