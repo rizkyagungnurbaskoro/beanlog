@@ -360,6 +360,9 @@ The owner uninstalled the original Brew Bench app during acceptance; that was th
 not part of this work. Nothing in it was read, exported or migrated.
 
 ### 11.4 Operations
+> Superseded in Phase 7E.1 by `docs/personal-alpha.md` (scheduled backups, startup agents, power policy,
+> Phase 6 retirement). The commands below still work; use `deploy/core-backup.sh` for backups.
+
 - **Availability:** the Mac must be awake with Tailscale connected and Docker/Colima and Atlas running.
   Core restarts with Docker (`unless-stopped`); Serve persists across Tailscale restarts.
 - **Stop access:** `tailscale serve --https=443 off` (Core keeps running on loopback).
