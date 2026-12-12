@@ -2,7 +2,7 @@
 
 Living document. Updated after every milestone. Severity: **P0** launch blocker for external users,
 **P1** desirable for the beta, **P2** post-beta. Status: open / in progress / done (with evidence).
-Last updated: 2026-12-12 (Milestones 0-1 in progress).
+Last updated: 2026-12-12 (Milestone 1 audits recorded; BeanLog app-security audit pending).
 
 ## Gates that stay closed until the owner approves
 Purchasing a server, domain, e-mail service or Apple membership; accessing external accounts;
@@ -47,3 +47,30 @@ Atlas is a one-host, loopback-only Docker orchestrator built for a trusted singl
 | H-4 | P1 | `renew-dev-app.sh` has the Apple team id as a default | Make it an environment variable. |
 | H-5 | P1 | Brew Bench: no `Package.resolved` tracked for Server/Shared; fixture `ws7d_workspace.store` not inspected | Track the lockfile; check the store holds synthetic data only. |
 | H-6 | P2 | BeanLog: no top-level LICENSE; OFL font licence texts only in `node_modules`; requirements have no hashes; Dockerfile uses floating tags; Atlas docs screenshots unchecked | Before distribution of an image or bundle: add notices, pin digests. |
+
+### PostgreSQL production readiness (audit of 2026-12-12; the PostgreSQL test tier was not run by the auditor)
+Verified good: runtime role is NOBYPASSRLS/NOINHERIT/non-owner; all 30 domain tables have ENABLE+FORCE RLS; context fails closed,
+is transaction-local and refused after the first query; exactly-once deduction has three layers; migrations are transactional; downgrades refused.
+| ID | Sev | Finding | Plan |
+|---|---|---|---|
+| DB-1 | P0 | No PostgreSQL deploy path under Atlas (no secret files, no TLS certificate path, flat network, production refuses non-TLS) | Private CA + server cert, secrets as files, Postgres container with no published port, bootstrap job (M3/M4). |
+| DB-2 | P0 | No PostgreSQL backup automation; pre-migration backup is only self-attested; rollback = restore | Scheduled verified `pg_dump` + photos, pre-migration gate, restore drill (M3/M5). |
+| DB-3 | P1 (owner risk decision) | Runtime role can read and rewrite identity-table secrets (hashes, invite hashes) and insert sessions; identity tables have no RLS | `SECURITY DEFINER` auth functions + revoke table rights. Large change: owner decides whether to build it before the beta or accept the residual risk for a 3-5 person cohort. |
+| DB-4 | P1 (same decision) | RLS context can be set by any SQL running as the runtime role | Closes with DB-3 or is accepted with it. |
+| DB-5 | P1 | Privileged credentials live in the serving container (migrate env stays; operator CLI is `docker exec`) | Separate one-shot migration/operator container; unset secrets before `exec uvicorn`. |
+| DB-6 | P1 | Inline DB password accepted in production; `sslmode=require` does not verify the server | Refuse inline passwords in production; require `verify-full` with a private CA. |
+| DB-7 | P2 | Global identity advisory lock serialises sign-in/refresh; suspected lock-order deadlock (library vs ledger); no advisory lock on `alembic upgrade`; no role connection limits; `sync_compact` has no timeouts; stale docs | Add tests/limits; documented. |
+
+### Brew Bench iOS (audit of main 3c6fcb3)
+| ID | Sev | Finding | Plan |
+|---|---|---|---|
+| I-1 | P0 | **Failed local saves can be persisted later on iOS 17** (probe: after `rollback()`, a later save writes the "rolled back" rows; on 17.4 even `delete()` cannot remove them). A retry then makes a second brew id, so stock is deducted twice. `rollback()` also never reverts property edits on any OS | Write through a scratch `ModelContext` that is discarded on failure (M2, in progress). |
+| I-2 | P0 | No privacy manifest; UserDefaults is used | Add `PrivacyInfo.xcprivacy` (UserDefaults CA92.1, no tracking). |
+| I-3 | P0 | The legacy Vapor sync card ships in Release (`http://localhost:8080` default, editable URL while signed in so a saved token can go to a typed host; ATS local-networking exception in Release) | Exclude it from beta builds; Debug-only ATS exception. |
+| I-4 | P0 (distribution) | Signing cannot upload: only the free Personal Team exists | Owner purchase and App Store Connect record (approval boundary). |
+| I-5 | P1 | Brew time: saving needs the timer started; value is `Int(elapsed.rounded())` and filter brews have no field to edit it; 2 s was sent as real | Editable brew time; very short or unstarted timers are "not recorded" unless confirmed. |
+| I-6 | P1 | Owner's own bean list and the display name "Kiigung" are seeded into every install | Seed nothing personal in beta builds. |
+| I-7 | P1 | Info.plist hard-codes version and build; `ITSAppUsesNonExemptEncryption` missing | Use `$(MARKETING_VERSION)` / `$(CURRENT_PROJECT_VERSION)`; add the key. |
+| I-8 | P1 | No build-time beta server | `Beta.xcconfig` (untracked) to Info.plist `BLDefaultServer`, used as a prefill that still passes `BLServer.parse`; the hostname is visible in the IPA; testers need to reach it (owner decision: public hostname). |
+| I-9 | P2 | Old Vapor Keychain item uses AfterFirstUnlock and ignores `SecItemAdd` errors; refresh background task has no expiration handler; timer lost on app termination; ~45 hard-coded strings outside `L10n`, Indonesian UI with English development region; raw server `detail`, `outcomeCode` and "engine v" text visible to users | Fix the user-facing ones in M2; others documented. |
+Verified good: BeanLog tokens in Keychain (`AfterFirstUnlockThisDeviceOnly`), server pinned per request, redirects refused, no logging, HTTPS-only in Release, outbox durable, no third-party SDKs, test fixtures synthetic.
