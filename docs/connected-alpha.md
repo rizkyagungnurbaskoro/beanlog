@@ -347,8 +347,8 @@ register a real one.
   `BEANLOG_ALLOWED_HOSTS` adds the tailnet name; foreign hosts get 421 on `/api`.
 
 ### 11.3 Acceptance evidence (real iPhone, synthetic account)
-Brew Bench Dev (`com.kiigung.brewbench.dev`, Release, team `P2A2U3QL3D`, signed
-`application-identifier P2A2U3QL3D.com.kiigung.brewbench.dev`) was installed with
+Brew Bench Dev (`com.kiigung.brewbench.dev`, Release, team `<TEAM-ID>`, signed
+`application-identifier <TEAM-ID>.com.kiigung.brewbench.dev`) was installed with
 `xcrun devicectl`. Coffee "Tester Beans" and a 250 g bag were registered on the desktop, synced to the
 phone, a 20 g brew was made on the phone (queued, then sent about 23 s later), and the server shows:
 bag 250 g → **230 g**; **1** brew; **1** consumption event (−20 g) plus the purchase event;
@@ -375,6 +375,6 @@ not part of this work. Nothing in it was read, exported or migrated.
 ### 11.5 Signing renewal (Personal Team)
 The profile expires after 7 days; the app then refuses to launch (its data stays). With the phone
 connected and unlocked, rebuild from `~/brew-bench/iOS` after the merge and install:
-`xcodebuild -project BrewBench.xcodeproj -scheme BrewBench -configuration Release -destination 'platform=iOS,id=<udid>' PRODUCT_BUNDLE_IDENTIFIER=com.kiigung.brewbench.dev BB_DISPLAY_NAME="Brew Bench Dev" DEVELOPMENT_TEAM=P2A2U3QL3D -allowProvisioningUpdates build`
+`xcodebuild -project BrewBench.xcodeproj -scheme BrewBench -configuration Release -destination 'platform=iOS,id=<udid>' PRODUCT_BUNDLE_IDENTIFIER=com.kiigung.brewbench.dev BB_DISPLAY_NAME="Brew Bench Dev" DEVELOPMENT_TEAM=<TEAM-ID> -allowProvisioningUpdates build`
 then `xcrun devicectl device install app --device <id> <…/Release-iphoneos/BrewBench.app>`. Installing over
 the same bundle id keeps the app's data. Removing the app deletes its data and Keychain items.
