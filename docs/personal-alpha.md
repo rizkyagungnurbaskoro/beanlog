@@ -1,7 +1,7 @@
 # Personal alpha onboarding and operations (Phase 7E.1)
 
 Scope: daily personal use of BeanLog Core + Brew Bench Dev. No Phase 7F features. Reuses the
-Phase 7E tooling (`docs/connected-alpha.md`). Address: `https://rizkys-macbook-pro.tail382259.ts.net`.
+Phase 7E tooling (`docs/connected-alpha.md`). Address: `https://<MAC>.<TAILNET>.ts.net` (yours is the host in `BEANLOG_ALLOWED_HOSTS` of `~/.config/beanlog-core/atlas-beanlog-core-tailnet.json`; it is kept out of Git).
 
 ## 1. Onboarding: your personal account (do these in order)
 
@@ -90,7 +90,7 @@ stopped after the next boot until you run `atlas apps start beanlog-core`. Backu
 themselves.
 
 Health commands: `deploy/core-status.sh`, `curl -s http://127.0.0.1:8012/health/ready`,
-`curl -s https://rizkys-macbook-pro.tail382259.ts.net/health/ready`, `docker logs --tail 50 beanlog-core`,
+`curl -s https://<MAC>.<TAILNET>.ts.net/health/ready`, `docker logs --tail 50 beanlog-core`,
 `deploy/core-workspaces.sh`.
 
 ## 4. Installing, inspecting and removing the launchd agents

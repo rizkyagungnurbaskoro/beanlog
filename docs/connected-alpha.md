@@ -328,7 +328,7 @@ register a real one.
 ## 11. Final connected setup (2026-12-12)
 
 ### 11.1 Addresses
-- **BeanLog (desktop and Brew Bench server):** `https://rizkys-macbook-pro.tail382259.ts.net`
+- **BeanLog (desktop and Brew Bench server):** `https://<MAC>.<TAILNET>.ts.net`
   (no port, no path). Tailnet-only; certificate by Let's Encrypt, valid to 2027-03-11 and renewed
   by Tailscale.
 - Account: synthetic `core-test@beanlog.test`. Copy the password without showing it:
