@@ -150,6 +150,7 @@ Renewal installs the same bundle id and team **over** the app (SwiftData, Keycha
 It never uninstalls. Never delete the app to "fix" signing.
 ```bash
 cd ~/brew-bench                      # main checkout or ~/brew-bench-worktrees/phase-7e
+export DEVELOPMENT_TEAM=<your Apple team id>   # Xcode > Settings > Accounts; keep it in your shell profile, not in Git
 iOS/Tools/renew-dev-app.sh --check   # phone found? app installed? profile expiry of the last build
 iOS/Tools/renew-dev-app.sh           # phone plugged in and unlocked: build, verify ids, install over
 ```
