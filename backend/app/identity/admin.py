@@ -4,6 +4,8 @@
     python -m app.identity.admin claim-legacy   --email you@example.com [--name "You"]
     python -m app.identity.admin create-account --email you@example.com [--name "You"]
     python -m app.identity.admin create-invite  [--days 7] [--note "for Sam"]
+    python -m app.identity.admin list-invites | revoke-invite --id N | unlock-account --email E
+    python -m app.identity.admin export-account --email E --out DIR | delete-account --email E --confirm-email E [--dry-run]
     python -m app.identity.admin reset-password --email you@example.com
     python -m app.identity.admin disable-account --email someone@example.com
     python -m app.identity.admin revoke-all-sessions
@@ -76,6 +78,18 @@ def main(argv: Optional[list[str]] = None) -> int:
     inv = sub.add_parser("create-invite")
     inv.add_argument("--days", type=int, default=7)
     inv.add_argument("--note")
+    sub.add_parser("list-invites")
+    rev = sub.add_parser("revoke-invite")
+    rev.add_argument("--id", type=int, required=True)
+    unl = sub.add_parser("unlock-account")
+    unl.add_argument("--email", required=True)
+    exp = sub.add_parser("export-account")
+    exp.add_argument("--email", required=True)
+    exp.add_argument("--out", required=True, help="a new directory (created with mode 700)")
+    dele = sub.add_parser("delete-account")
+    dele.add_argument("--email", required=True)
+    dele.add_argument("--confirm-email", required=True, help="type the e-mail again to confirm")
+    dele.add_argument("--dry-run", action="store_true")
     sub.add_parser("revoke-all-sessions")
     dis = sub.add_parser("disable-account")
     dis.add_argument("--email", required=True)
@@ -102,6 +116,25 @@ def main(argv: Optional[list[str]] = None) -> int:
         elif args.command == "disable-account":
             service.disable_account(db, args.email)
             print("Account disabled; its sessions were ended. Its workspace data is kept.")
+        elif args.command == "list-invites":
+            for inv in service.list_invites(db):
+                print(f"{inv['id']:>4}  {inv['state']:<8} expires {inv['expires_at']:%Y-%m-%d %H:%M}Z  {inv['note'] or ''}")
+        elif args.command == "revoke-invite":
+            service.revoke_invite(db, args.id)
+            print("Invite revoked.")
+        elif args.command == "unlock-account":
+            service.unlock_account(db, args.email)
+            print("Sign-in lockout cleared.")
+        elif args.command == "export-account":
+            from pathlib import Path
+            from app.identity import portability
+            r = portability.export_account(db, args.email, Path(args.out))
+            print(f"Exported {sum(r.rows.values())} rows from {len(r.rows)} tables and {r.photos} photo file(s) to {r.directory}")
+        elif args.command == "delete-account":
+            from app.identity import portability
+            r = portability.delete_account(db, args.email, confirm_email=args.confirm_email, dry_run=args.dry_run)
+            verb = "Would delete" if r.dry_run else "Deleted"
+            print(f"{verb} {sum(r.rows.values())} rows in {len(r.rows)} tables and {r.photos} photo file(s), plus the account and its sessions.")
         elif args.command == "revoke-all-sessions":
             print(f"Ended {revoke_all_sessions()} session(s).")
     except AppError as exc:

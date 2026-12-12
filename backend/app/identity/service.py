@@ -245,6 +245,44 @@ def create_invite(db: Session, note: Optional[str] = None, ttl: timedelta = INVI
     return code
 
 
+def list_invites(db: Session) -> list[dict]:
+    """Operator: every invite with its state (never the code, which is stored only as a digest)."""
+    now = clock.utcnow()
+    out = []
+    for inv in db.scalars(select(RegistrationInvite).order_by(RegistrationInvite.id)).all():
+        state = "used" if inv.used_at else ("revoked" if (inv.note or "").startswith(REVOKED) else ("expired" if inv.expires_at <= now else "open"))
+        out.append({"id": inv.id, "state": state, "note": inv.note, "created_at": inv.created_at, "expires_at": inv.expires_at})
+    return out
+
+
+REVOKED = "[revoked] "
+
+
+def revoke_invite(db: Session, invite_id: int) -> None:
+    """Operator: make an unused invite worthless now. A used invite cannot be revoked."""
+    with write_transaction(db):
+        inv = db.get(RegistrationInvite, invite_id)
+        if inv is None:
+            raise ConflictError("invite_not_found", "No such invite.")
+        if inv.used_at is not None:
+            raise ConflictError("invite_used", "This invite was already used.")
+        now = clock.utcnow()
+        inv.expires_at = min(inv.expires_at, now)
+        if not (inv.note or "").startswith(REVOKED):
+            inv.note = REVOKED + (inv.note or "")
+        _audit(db, "invite_revoked")
+
+
+def unlock_account(db: Session, email: str) -> None:
+    """Operator: clear the sign-in lockout of one account (an attacker can lock a known e-mail)."""
+    with write_transaction(db):
+        _, normalised = normalise_email(email)
+        row = db.get(AuthThrottle, ("login_account", _throttle_key(normalised)))
+        if row is not None:
+            db.delete(row)
+        _audit(db, "account_unlocked_by_operator")
+
+
 def register(db: Session, *, email: str, password: str, invite_code: str, display_name: Optional[str], client_addr: str) -> UserAccount:
     if get_settings().registration != "invite":
         raise Forbidden("registration_closed", "Registration is closed.")
