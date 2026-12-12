@@ -79,6 +79,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     inv.add_argument("--days", type=int, default=7)
     inv.add_argument("--note")
     sub.add_parser("list-invites")
+    sub.add_parser("list-feedback")
     rev = sub.add_parser("revoke-invite")
     rev.add_argument("--id", type=int, required=True)
     unl = sub.add_parser("unlock-account")
@@ -119,6 +120,11 @@ def main(argv: Optional[list[str]] = None) -> int:
         elif args.command == "list-invites":
             for inv in service.list_invites(db):
                 print(f"{inv['id']:>4}  {inv['state']:<8} expires {inv['expires_at']:%Y-%m-%d %H:%M}Z  {inv['note'] or ''}")
+        elif args.command == "list-feedback":
+            from app.feedback.router import feedback_dir, read_entries
+            for e in read_entries():
+                shot = "  [screenshot]" if any(feedback_dir().glob(f"{e['id']}.*")) else ""
+                print(f"{e['id']}  {e['at'][:16]}Z  {e['kind']:<5} {e['app']} {e['app_version']} ({e['platform']})  user {e['user']}{shot}\n    {e['message'][:400]}")
         elif args.command == "revoke-invite":
             service.revoke_invite(db, args.id)
             print("Invite revoked.")
@@ -127,11 +133,11 @@ def main(argv: Optional[list[str]] = None) -> int:
             print("Sign-in lockout cleared.")
         elif args.command == "export-account":
             from pathlib import Path
-            from app.identity import portability
+            from app.ops import account_portability as portability
             r = portability.export_account(db, args.email, Path(args.out))
             print(f"Exported {sum(r.rows.values())} rows from {len(r.rows)} tables and {r.photos} photo file(s) to {r.directory}")
         elif args.command == "delete-account":
-            from app.identity import portability
+            from app.ops import account_portability as portability
             r = portability.delete_account(db, args.email, confirm_email=args.confirm_email, dry_run=args.dry_run)
             verb = "Would delete" if r.dry_run else "Deleted"
             print(f"{verb} {sum(r.rows.values())} rows in {len(r.rows)} tables and {r.photos} photo file(s), plus the account and its sessions.")

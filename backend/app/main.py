@@ -12,6 +12,7 @@ from app.core.frontend import install_frontend
 from app.core.errors import register_exception_handlers
 from app.core.http import ApiSecurityMiddleware
 from app.core.text_guard import UnstorableTextMiddleware
+from app.feedback.router import router as feedback_router
 from app.identity.router import router as identity_router
 from app.db.session import check_database
 from app.inventory.router import router as inventory_router
@@ -36,6 +37,7 @@ app.include_router(brewing_router)
 app.include_router(sensory_router)
 app.include_router(intelligence_router)
 app.include_router(sync_router)
+app.include_router(feedback_router)
 
 
 def get_readiness_check() -> Callable[[], bool]:

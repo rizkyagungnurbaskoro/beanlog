@@ -11,7 +11,8 @@ from alembic.config import Config
 from app.core.config import get_settings
 from app.db.session import get_admin_session_factory, reset_db_state
 from app.devtools import preview
-from app.identity import admin, portability, service
+from app.identity import admin, service
+from app.ops import account_portability as portability
 from app.photos import storage
 
 
