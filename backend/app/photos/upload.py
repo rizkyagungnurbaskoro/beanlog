@@ -16,7 +16,7 @@ from typing import AsyncIterator, Optional
 
 from fastapi import Request
 
-from app.photos import storage
+from app.photos import metadata, storage
 from app.photos.models import CONTENT_TYPES, MAX_PHOTO_BYTES
 from app.photos.service import PayloadTooLargeError, UnsupportedMediaTypeError, field_error
 
@@ -98,6 +98,22 @@ async def receive_image(request: Request, filename: Optional[str]) -> AsyncItera
                 "filename", "extension_mismatch",
                 "The filename extension does not match the image format.",
             )  # fmt: skip
-        yield Received(temp_path, info, size, digest.hexdigest(), original_filename)
+        # Privacy: store the picture without EXIF/GPS/XMP/IPTC (pixels untouched). The stored size and
+        # checksum are those of the stripped file.
+        try:
+            clean = metadata.strip_metadata(temp_path.read_bytes(), info.content_type)
+        except storage.InvalidImage as exc:
+            code = str(exc)
+            raise field_error("body", code, _IMAGE_MESSAGES[code], "body") from None
+        rewritten = temp_path.with_suffix(".clean")
+        try:
+            with open(rewritten, "xb") as out:
+                out.write(clean)
+                out.flush()
+                os.fsync(out.fileno())
+            os.replace(rewritten, temp_path)
+        finally:
+            rewritten.unlink(missing_ok=True)
+        yield Received(temp_path, info, len(clean), hashlib.sha256(clean).hexdigest(), original_filename)
     finally:
         temp_path.unlink(missing_ok=True)

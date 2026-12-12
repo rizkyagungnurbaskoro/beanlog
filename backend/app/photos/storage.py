@@ -1,9 +1,9 @@
 """Photo files on disk: generated keys, safe paths, format sniffing.
 
 Only header checks are performed: the leading signature and the declared pixel
-dimensions. That does NOT prove a file is a fully valid, decodable image, and
-nothing is re-encoded, so embedded metadata (EXIF, possibly GPS location) is
-kept as uploaded. No image-processing dependency is used.
+dimensions. That does NOT prove a file is a fully valid, decodable image. Nothing is
+re-encoded, but every upload is rewritten without EXIF/GPS/XMP/IPTC metadata before it is
+stored (``app.photos.metadata``). No image-processing dependency is used.
 """
 
 import logging
