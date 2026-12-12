@@ -138,3 +138,9 @@ No Critical or High findings. Isolation across routes, search, aggregates, idemp
 
 ## Next step
 Owner review of Phase 7B. Owner decisions: hosting PostgreSQL under Atlas (`docs/postgresql.md` §10), whether to hash-lock requirements, accepting the documented RLS/identity-table risks, and when to upgrade the alpha. Do not begin 7C without a brief.
+
+## Phase 7E.1 (2026-12-12): personal alpha operations
+- Core runs privately at the tailnet HTTPS address; Phase 6 alpha retired (stopped, volume and archival backup kept); scheduled verified backups (daily 03:00 Asia/Jakarta, 7/4/3 retention), Atlas controller and keep-awake-on-AC launchd agents; Brew Bench Dev renewal script. Operator guide: `docs/personal-alpha.md`; feedback template: `docs/personal-alpha-feedback.md`.
+- Old on-device Brew Bench history abandoned by owner decision; no personal data migrated. Personal account creation and the owner-coordinated restart are owner actions.
+- **Phase 7F blocker:** iOS 17 failed-save rollback (`BeanLogOutboxTests.testFailedSaveLeavesNothingBehind`, `BeanLogSyncTests.testPersistenceFailureNeitherAppliesPageNorAdvancesCursor` fail on an iOS 17.4 simulator; pass on 18.2/26.3). Deployment target stays iOS 17.0; tests are not skipped. Cause and fix, or an evidence-based minimum OS, come before feature work.
+- Deferred by decision: paid Apple Developer account; GitHub push, historical attribution cleanup and a publication-readiness/security review.

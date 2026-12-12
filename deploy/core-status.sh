@@ -26,6 +26,12 @@ OPEN=$(lsof -nP -iTCP -sTCP:LISTEN 2>/dev/null | grep -E ':(8012|8002|8080|9000)
 [ -z "$OPEN" ] && ok "ports 8012/8002/8080/9000 listen on loopback only" || { bad "non-loopback listener:"; echo "$OPEN"; }
 curl -s --max-time 3 http://127.0.0.1:9000/health | grep -qE '"ok"|unauthorized' && ok "Atlas controller up (management only; Core does not need it)" || echo "  note  Atlas controller is not running (start it to manage apps; Core still serves)"
 docker exec "$APP" python -m app.identity.admin status 2>/dev/null | sed 's/^/  info  /'
-LAST=$(ls -1d "$HOME"/beanlog-core-backups/beanlog-* 2>/dev/null | tail -1)
-[ -n "$LAST" ] && echo "  info  latest backup: $LAST" || echo "  note  no backup yet"
+LAST=$(ls -1d "$HOME"/beanlog-core-backups/scheduled/beanlog-* "$HOME"/beanlog-core-backups/beanlog-* 2>/dev/null | sed 's|.*/\(beanlog-[0-9T]*Z\)$|\1 &|' | sort | tail -1 | cut -d' ' -f2)
+if [ -n "$LAST" ]; then
+  echo "  info  latest backup: $LAST"
+  AGE=$(( $(date +%s) - $(stat -f %m "$LAST") ))
+  [ "$AGE" -lt 129600 ] && ok "newest backup is $((AGE/3600)) h old" || bad "newest backup is $((AGE/3600)) h old (over 36 h): check ~/Library/Logs/beanlog-core-backup.log"
+else bad "no backup exists"; fi
+for l in local.beanlog.backup local.beanlog.atlas-controller local.beanlog.keep-awake-on-ac; do
+  launchctl print "gui/$(id -u)/$l" >/dev/null 2>&1 && ok "launchd agent $l loaded" || echo "  note  launchd agent $l is not installed (deploy/install-ops.sh install)"; done
 [ "$FAILED" = 0 ] && echo "ALL CHECKS PASSED" || { echo "SOME CHECKS FAILED"; exit 1; }
