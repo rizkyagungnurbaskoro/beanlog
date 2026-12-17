@@ -21,7 +21,7 @@ load_config() {
     : "${BETA_BASE_DOMAIN:?BETA_BASE_DOMAIN is not set}"
     BETA_TLS="${BETA_TLS:-acme}"
     BETA_TIMEZONE="${BETA_TIMEZONE:-Asia/Singapore}"
-    BETA_PG_IMAGE="${BETA_PG_IMAGE:-postgres:18-alpine}"
+    BETA_PG_IMAGE="${BETA_PG_IMAGE:-postgres:18-alpine@sha256:5a7b763f3942d5a6fb42d1d966db8b86de69dfb6ebe7a95670231bc110622a9d}"
     BETA_PG_MEMORY="${BETA_PG_MEMORY:-512m}"
     BETA_PG_CPUS="${BETA_PG_CPUS:-1.0}"
     BETA_APP_MEMORY_MB="${BETA_APP_MEMORY_MB:-384}"

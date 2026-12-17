@@ -96,6 +96,14 @@ def main():
         for k in ("bag_remaining_mg", "photo_sha256"):
             assert now[k] == st[k], f"{k} differs: {now[k]} != {st[k]}"
         print("verified", st["email"], "bag", now["bag_remaining_mg"], "mg, photo sha256", now["photo_sha256"][:12])
+    if cmd == "feedback":
+        host, ca, email, pw = sys.argv[2:6]
+        t = login(host, ca, email, pw)
+        s, b = call(host, ca, "POST", "/api/v1/feedback", {"kind": "idea", "message": "rehearsal feedback", "app": "web", "app_version": "1.0", "platform": "Linux"}, token=t)
+        assert s == 201, f"feedback {s} {b[:100]}"
+        fid = json.loads(b)["id"]
+        s, b = call(host, ca, "POST", f"/api/v1/feedback/{fid}/screenshot", raw=png(), headers={"Content-Type": "image/png"}, token=t)
+        assert s == 204, f"screenshot {s} {b[:100]}"
     if cmd == "isolation":   # isolation STATE_A STATE_B : B must not see A's coffee
         host, ca, pa, pb_ = sys.argv[2:6]
         a, b = json.load(open(pa)), json.load(open(pb_))

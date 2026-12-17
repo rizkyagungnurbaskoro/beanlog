@@ -36,13 +36,16 @@ mkinvite() {   # mkinvite NOTE [EMAIL]  -> prints the code
 
 stage_prep() {
     say prep
+    # The shared test daemon must not be restarted again (it stopped another agent's container on the first run).
+    # install.sh would restart Docker only to add log rotation; pre-add the keys WITHOUT restarting so it does not.
+    python3 -I -c "import json;p='/etc/docker/daemon.json';d=json.load(open(p));d['log-driver']='json-file';d['log-opts']={'max-size':'10m','max-file':'3'};json.dump(d,open(p,'w'),indent=2)"
     mkdir -p /etc/beanlog
     cat > /etc/beanlog/beta.env <<ENV
 BETA_BASE_DOMAIN=beta.localhost
 BETA_APP=beanlog
 BETA_TLS=internal
 BETA_TIMEZONE=Asia/Singapore
-BETA_PG_IMAGE=postgres:18-alpine
+$(grep '^BETA_PG_IMAGE=' $B/beta.env.example)
 BETA_APP_MEMORY_MB=384
 BETA_APP_CPUS=1.0
 BETA_NETWORK_SUBNET=10.89.0.0/24
@@ -66,11 +69,12 @@ stage_install() {
 }
 stage_build() {
     say build
-    if docker image inspect $IMG1 >/dev/null 2>&1; then echo "image $IMG1 already built (cached from the first run); skipping"; return 0; fi
     local t0=$SECONDS
-    bash $B/build-image.sh $IMG1 2>&1 | tail -5
+    # IMG1 = previous release (schema one step behind), IMG3 = this head
+    docker image inspect $IMG1 >/dev/null 2>&1 || bash $B/build-image.sh $IMG1 /opt/beanlog-prev 2>&1 | tail -2
+    docker image inspect $IMG3 >/dev/null 2>&1 || bash $B/build-image.sh $IMG3 2>&1 | tail -2
     echo "build seconds: $((SECONDS-t0))"
-    docker image inspect $IMG1 --format 'image size bytes: {{.Size}}' 
+    docker image inspect $IMG3 --format 'image size bytes: {{.Size}}' 
 }
 stage_stack() {
     say "stack: postgres + first deploy"
@@ -238,7 +242,7 @@ stage_disaster() {
 
 stage_release() {
     say "release: second image, redeploy keeps data, rollback, schema-change refusal"
-    docker image inspect $IMG2 >/dev/null 2>&1 && echo "image $IMG2 already built" || bash $B/build-image.sh $IMG2 2>&1 | tail -1
+    docker image inspect $IMG2 >/dev/null 2>&1 && echo "image $IMG2 already built" || bash $B/build-image.sh $IMG2 /opt/beanlog-prev 2>&1 | tail -1
     bash $B/deploy.sh $IMG2 2>&1 | tail -3
     check_out "current release is $IMG2" "$IMG2" cat /var/lib/beanlog/current
     check_out "previous release recorded" "$IMG1" cat /var/lib/beanlog/previous
@@ -270,6 +274,7 @@ stage_ops() {
     pw='Rehearsal-pw-2026-xyz'; E=rehearsal-c@example.test
     code="$(mkinvite rehearsal-c $E)"
     python3 -I $B/rehearsal/seed.py register $HOST $CA $E "$pw" "$code" >/dev/null && python3 -I $B/rehearsal/seed.py populate $HOST $CA $E "$pw" $WORK/state-c.json >/dev/null && echo "PASS account c created and populated"
+    python3 -I $B/rehearsal/seed.py feedback $HOST $CA $E "$pw" && echo "  feedback with screenshot submitted by $E"
     mkinvite to-revoke >/dev/null; last="$(bash $B/ops.sh invites | tail -1 | awk '{print $1}')"
     bash $B/ops.sh revoke-invite "$last" | sed 's/^/  /'; bash $B/ops.sh invites | tail -2 | sed 's/^/  /'
     check "revoked invite is listed as revoked" bash -c "bash $B/ops.sh invites | tail -1 | grep -q revoked"
@@ -296,17 +301,19 @@ stage_ops() {
     bash $B/ops.sh export $E 2>&1 | tail -3 | sed 's/^/  /'
     d="$(ls -d /var/backups/beanlog/exports/rehearsal-c* | head -1)"; ls -la "$d" | head -8 | sed 's/^/  /'; find "$d" -type f | head -5 | sed 's/^/  file: /'
     check "export directory is mode 0700 and holds files" bash -c "[ \"\$(stat -c %a $d)\" = 700 ] && [ \$(find $d -type f | wc -l) -gt 0 ]"
+    check "the export includes the account's feedback entry and its screenshot" bash -c "jq -e '(.feedback|length)==1' $d/export.json >/dev/null && [ \$(find $d/feedback -type f | wc -l) -ge 1 ]"
     n0="$(psqlq 'select count(*) from user_account')"; c0="$(psqlq 'select count(*) from coffee')"
     printf '%s\n' "$E" | bash $B/ops.sh delete $E 2>&1 | tail -6 | sed 's/^/  /'
     n1="$(psqlq 'select count(*) from user_account')"; c1="$(psqlq 'select count(*) from coffee')"
     echo "  accounts $n0 -> $n1, coffees $c0 -> $c1"
+    check "deleting the account removed its feedback" bash -c "! bash $B/ops.sh feedback | grep -q 'rehearsal feedback'"
     [ "$n1" = "$((n0-1))" ] && echo "PASS account deleted on PostgreSQL" || { echo "FAIL account not deleted"; FAILS=$((FAILS+1)); }
     for u in a b; do python3 -I $B/rehearsal/seed.py verify $HOST $CA $WORK/state-$u.json >/dev/null && echo "PASS account $u untouched by the deletion" || { echo "FAIL $u damaged by delete"; FAILS=$((FAILS+1)); }; done
     bash $B/ops.sh admin-rm-export "$(basename $d)" && rm -rf "$d"
 }
 
 stage_schema() {
-    say "schema: a REAL schema-changing release (old image on the old schema -> merged backend with new migrations)"
+    say "schema: a REAL schema-changing release (previous release on the previous schema -> this head with its newer migrations)"
     old="$(psqlq 'select version_num from alembic_version')"; echo "schema before: $old (image $(cat /var/lib/beanlog/current))"
     bash $B/deploy.sh $IMG3 2>&1 | grep -E "backup gate|migrat|Running upgrade|preflight|deployed|ready|NOT" | sed 's/^/  /'
     new="$(psqlq 'select version_num from alembic_version')"; echo "schema after: $new"
@@ -331,6 +338,54 @@ stage_schema() {
     for u in a b; do python3 -I $B/rehearsal/seed.py verify $HOST $CA $WORK/state-$u.json >/dev/null && echo "PASS data intact after restore-rollback ($u)" || { echo "FAIL $u"; FAILS=$((FAILS+1)); }; done
     bash $B/deploy.sh $IMG3 2>&1 | grep -E "deployed" | sed 's/^/  /'
     check_out "rolled forward again to the new schema" "$new" psqlq 'select version_num from alembic_version'
+}
+
+stage_http() {
+    say "http: body limits through Caddy (no content type, no Content-Length, over the proxy limit)"
+    c() { curl -s -o /dev/null -w '%{http_code}' --cacert $CA --resolve $HOST:443:127.0.0.1 "$@"; }
+    code="$(head -c 100000 /dev/zero | c -X POST -H 'Content-Type:' -H 'X-BeanLog-CSRF: 1' --data-binary @- https://$HOST/api/v1/auth/login)"
+    [ "$code" = 413 ] && echo "PASS 100 KB body, no content type, to /auth/login: $code (cap 16 KiB)" || { echo "FAIL oversized auth body: $code"; FAILS=$((FAILS+1)); }
+    code="$(head -c 400000 /dev/zero | c -X POST -H 'Content-Type:' -H 'X-BeanLog-CSRF: 1' --data-binary @- https://$HOST/api/v1/coffees)"
+    [ "$code" = 413 ] && echo "PASS 400 KB body, no content type, to a JSON route: $code (cap 256 KiB)" || { echo "FAIL oversized JSON body: $code"; FAILS=$((FAILS+1)); }
+    code="$(head -c 100000 /dev/zero | c -X POST -H 'Content-Type:' -H 'Transfer-Encoding: chunked' -H 'X-BeanLog-CSRF: 1' --data-binary @- https://$HOST/api/v1/auth/login)"
+    [ "$code" = 413 ] && echo "PASS 100 KB chunked body without Content-Length: $code" || { echo "FAIL chunked oversized: $code"; FAILS=$((FAILS+1)); }
+    code="$(head -c 14000000 /dev/zero | c -X POST -H 'Content-Type: image/png' -H 'X-BeanLog-CSRF: 1' --data-binary @- https://$HOST/api/v1/coffees/1/photos)"
+    [ "$code" = 413 ] && echo "PASS 14 MB body (over the 12 MB ingress ceiling): $code" || { echo "FAIL 14 MB body: $code"; FAILS=$((FAILS+1)); }
+    code="$(printf '{"email":"a@b.test","password":"x"}' | c -X POST -H 'Content-Type:' -H 'X-BeanLog-CSRF: 1' --data-binary @- https://$HOST/api/v1/auth/login)"
+    echo "  small body without content type: $code (informational; not 413)"
+    check "app still healthy after the oversized requests" HTTPS -f https://$HOST/health/ready
+}
+
+stage_scrub() {
+    say "scrub: the entrypoint's runtime_env step removes privileged variables from the serving process"
+    n=beanlog-scrubtest-$(date +%s)
+    docker run -d --name $n --network none -e BEANLOG_MIGRATE=1 -e BEANLOG_MIGRATE_BACKUP=confirmed -e BEANLOG_MIGRATION_DATABASE_URL=postgresql+psycopg://x@h/d \
+        -e BEANLOG_ADMIN_DATABASE_PASSWORD_FILE=/x -e BEANLOG_KEEP=yes --entrypoint sh $IMG3 -c 'eval "$(python -m app.ops.runtime_env)"; exec sleep 60' >/dev/null
+    sleep 2
+    pid="$(docker inspect -f '{{.State.Pid}}' $n)"
+    check "after exec, /proc/<pid>/environ of the serving process holds no migration or maintenance variable" bash -c "! tr '\0' '\n' < /proc/$pid/environ | grep -qE 'MIGRAT|ADMIN_DATABASE'"
+    check "an unrelated BEANLOG_ variable survives" bash -c "tr '\0' '\n' < /proc/$pid/environ | grep -q BEANLOG_KEEP=yes"
+    check "docker inspect still lists the configured values (hence the separate one-shot containers)" bash -c "docker inspect $n | grep -q BEANLOG_MIGRATE_BACKUP"
+    docker rm -f $n >/dev/null
+    check "the real serving container's configuration holds none of them at all" bash -c "! docker inspect beanlog | grep -qE 'MIGRATION_DATABASE|ADMIN_DATABASE|BEANLOG_MIGRATE'"
+}
+
+stage_forward() {
+    say "forward: migrate a RESTORED old-schema backup forward, then a fresh install straight to head"
+    old="$(jq -r .schema_revision $(cat $WORK/backup-dir)/metadata.json)"; echo "old-schema backup: $(cat $WORK/backup-dir) (schema $old)"
+    bash $B/restore.sh live "$(cat $WORK/backup-dir)" --identity /root/rehearsal-age-key.txt --yes --image $IMG1 2>&1 | grep -E "restore complete|row counts" | sed 's/^/  /'
+    check_out "database restored at the old schema" "$old" psqlq 'select version_num from alembic_version'
+    bash $B/deploy.sh $IMG3 2>&1 | grep -E "backup gate|Running upgrade|deployed|NOT" | sed 's/^/  /'
+    new="$(psqlq 'select version_num from alembic_version')"
+    [ "$new" != "$old" ] && echo "PASS restored backup migrated forward $old -> $new" || { echo "FAIL not migrated"; FAILS=$((FAILS+1)); }
+    for u in a b; do python3 -I $B/rehearsal/seed.py verify $HOST $CA $WORK/state-$u.json >/dev/null && echo "PASS account $u intact after migrate-forward of a restored backup" || { echo "FAIL $u"; FAILS=$((FAILS+1)); }; done
+    echo "-- fresh server: destroy everything, install straight to head --"
+    ( set -a; . /etc/atlas/controller.env; set +a; export ATLAS_HOME=/var/lib/atlas; /usr/local/bin/atlas apps stop beanlog; /usr/local/bin/atlas apps delete beanlog --yes ) >/dev/null 2>&1
+    docker rm -f beanlog-pg >/dev/null; docker volume rm beanlog-beta-pg beanlog-beta-data beanlog-beta-secrets >/dev/null; rm -rf /etc/beanlog/secrets /var/lib/beanlog/current /var/lib/beanlog/previous
+    bash $B/pg-init.sh $IMG3 2>&1 | tail -1
+    bash $B/deploy.sh $IMG3 --skip-backup-first-install 2>&1 | grep -E "deployed|NOT" | sed 's/^/  /'
+    check_out "fresh install is at the same head" "$new" psqlq 'select version_num from alembic_version'
+    check "fresh install ready over HTTPS" HTTPS -f https://$HOST/health/ready
 }
 
 stage_restart() {
@@ -420,12 +475,12 @@ stage_cleanup() {
     iptables -S | md5sum | sed 's/^/  iptables md5: /'; getent passwd atlas caddy | sed 's/^/  user: /'
 }
 stage_all() {
-    for s in prep install build stack verify seed spoof backup disaster release schema ops restart measure; do "stage_$s" || true; done
+    for s in prep install build stack verify seed spoof backup disaster release schema ops http scrub restart measure forward; do "stage_$s" || true; done
     say "TOTAL FAILURES: $FAILS"
 }
 
 case "${1:-}" in
-    prep) stage_prep ;; install) stage_install ;; build) stage_build ;; stack) stage_stack ;; verify) stage_verify ;; seed) stage_seed ;; spoof) stage_spoof ;; backup) stage_backup ;; disaster) stage_disaster ;; release) stage_release ;; restart) stage_restart ;; measure) stage_measure ;; cleanup) stage_cleanup ;; all) stage_all ;; ops) stage_ops ;; schema) stage_schema ;;
+    prep) stage_prep ;; install) stage_install ;; build) stage_build ;; stack) stage_stack ;; verify) stage_verify ;; seed) stage_seed ;; spoof) stage_spoof ;; backup) stage_backup ;; disaster) stage_disaster ;; release) stage_release ;; restart) stage_restart ;; measure) stage_measure ;; http) stage_http ;; scrub) stage_scrub ;; forward) stage_forward ;; cleanup) stage_cleanup ;; all) stage_all ;; ops) stage_ops ;; schema) stage_schema ;;
     *) sed -n 2,6p "$0"; exit 2 ;;
 esac
 echo "stage ${1} done; failures so far: $FAILS"

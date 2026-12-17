@@ -75,8 +75,8 @@ Planning range for the server side: **about US$15-30 per month plus the domain**
 Host: the Colima `atlas-test` VM (Ubuntu 24.04.4, 2 vCPU, 4 GiB, arm64), the only daemon labelled `atlas.test.disposable=true`.
 Docker Desktop, the Mac Atlas controller, the personal alpha volumes, Tailscale and the backups were never touched. Names were
 local-only (`beanlog.beta.localhost`, Caddy's internal CA), so **real ACME, DNS and a publicly trusted certificate are
-unverified**. The final clean run executed `rehearsal/guest.sh all` from a freshly cleaned VM: **96 checks passed, 0 failed**
-(about 7 minutes with warm image caches). Highlights (evidence = the check names printed by that script):
+unverified**. The final clean run executed `rehearsal/guest.sh all` from a freshly cleaned VM: **113 checks passed, 0 failed** on the final head
+(about 7 minutes with warm image caches; run 2 after the backend review fixes added forward migration of a restored backup, a fresh install to head, oversized-body 413 checks through Caddy, feedback export/purge and the runtime_env scrub check). Highlights (evidence = the check names printed by that script):
 
 | Area | What was proved |
 |---|---|
@@ -89,7 +89,7 @@ unverified**. The final clean run executed `rehearsal/guest.sh all` from a fresh
 | Backup (DB-2) | encrypted dump and files, off-server copy (rsync to a second directory; **not** a real ssh link), checksums verified without the key, wrong key cannot decrypt, no private key on the host |
 | Restore drill | scratch database and volume: all 39 table counts equal the recorded counts, same schema revision, photo digest equal, `pg_post_restore --check` passed, scratch objects removed |
 | Disaster | backup, then app, database, volumes **and secrets** destroyed, fresh `pg-init.sh`, `restore.sh live`, `deploy.sh`: users 2/2, coffees 4/4, bags 4/4 identical, photo files byte-identical, both accounts sign in with their old passwords, every old session revoked |
-| Deploy and rollback (A-7) | redeploy of a second image kept all data; code-only rollback worked; after a **real schema change** (9e4b7a2d6c15 to b3e8a5c1d7f9) the pre-migration backup gate ran, a code-only rollback was refused, `rollback.sh --restore` returned the schema and data to the backup and a later redeploy migrated forward again |
+| Deploy and rollback (A-7) | redeploy of a second image kept all data; code-only rollback worked; after a **real schema change** (b3e8a5c1d7f9 to c9f4a7d2e6b1; earlier 9e4b7a2d6c15 to b3e8a5c1d7f9) the pre-migration backup gate ran, a code-only rollback was refused, `rollback.sh --restore` returned the schema and data to the backup and a later redeploy migrated forward again |
 | Operator commands | bound and unbound invites, revoke, lockout and unlock, operator recovery token redeemed once (204, reuse 403), hidden-prompt password reset, export (mode 0700 with photos), PostgreSQL account deletion (15 rows and the photo; other accounts untouched) |
 | Resilience | SIGKILL of the app and PostgreSQL processes: both restarted by Docker and the site was ready again unattended; controller and Caddy restarts clean |
 
