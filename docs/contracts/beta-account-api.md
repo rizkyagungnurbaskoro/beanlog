@@ -25,7 +25,7 @@ Request: `{"token": "blrc_...", "new_password": "..."}` (both strings, `token` m
 |---|---|---|
 | 204 | - | Password replaced. **Every** session and refresh token of the account is revoked (the caller is not signed in afterwards: call `/auth/login`), the sign-in lockout is cleared, the token is spent. |
 | 403 | `recovery_invalid` | Unknown, malformed, expired, already used, superseded or the account is disabled. One generic answer for all of them. |
-| 422 | `validation_error` | `new_password` fails the policy (field `new_password`, codes as for `/auth/password`: e.g. `password_too_short`, `password_too_common`, `password_contains_email`). The token is **not** spent; the same token can be retried until it expires. |
+| 422 | `validation_error` | `new_password` fails the policy (field `new_password`, codes as for `/auth/password`: e.g. `password_too_short`, `password_too_common`, `password_matches_email`). The token is **not** spent; the same token can be retried until it expires. |
 | 429 | `too_many_attempts` | More than 10 failed attempts per client address per 15 minutes. `Retry-After` header (seconds). |
 | 403 | `csrf_header_missing` | Missing `X-BeanLog-CSRF: 1` (no bearer token on this endpoint). |
 

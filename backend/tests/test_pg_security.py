@@ -387,6 +387,7 @@ GRANTS = {  # table: (runtime role, maintenance role); pinned so a new table nee
     "recipe": ("DELETE,INSERT,SELECT,UPDATE", "SELECT"),
     "recipe_step": ("DELETE,INSERT,SELECT", "SELECT"),
     "recipe_version": ("DELETE,INSERT,SELECT", "SELECT"),
+    "recovery_token": ("INSERT,SELECT,UPDATE", "DELETE,INSERT,SELECT,UPDATE"),
     "registration_invite": ("INSERT,SELECT,UPDATE", "DELETE,INSERT,SELECT,UPDATE"),
     "roaster": ("DELETE,INSERT,SELECT,UPDATE", "SELECT"),
     "tasting": ("DELETE,INSERT,SELECT,UPDATE", "SELECT"),

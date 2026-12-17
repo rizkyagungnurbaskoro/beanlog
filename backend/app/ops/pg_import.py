@@ -56,7 +56,7 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any, Iterable, Optional
 
-SQLITE_HEAD = "d6a3f8c1e592"
+SQLITE_HEAD = "e7b2c9d4a186"
 MARKER = ".beanlog-import-incomplete"
 NOT_COPIED = ("auth_refresh_token", "auth_throttle")  # sign-in state does not travel
 PHOTO_TABLES = ("coffee_photo", "visit_photo")
@@ -352,7 +352,7 @@ def run(source: Path, target_url: str, photos_from: Optional[Path], photos_to: O
                         if row["revoked_at"] is None:
                             row["revoked_at"], row["revoke_reason"] = now, "operator"
                         row["access_token_hash"] = row["previous_access_token_hash"] = None
-                    elif t == "registration_invite" and row["used_at"] is None:
+                    elif t in ("registration_invite", "recovery_token") and row["used_at"] is None:
                         row["expires_at"] = min(row["expires_at"], now)
                     rows.append(tuple(row[c] for c in names))
                 with cur.copy(f"COPY {t} ({', '.join(names)}) FROM STDIN") as copy:

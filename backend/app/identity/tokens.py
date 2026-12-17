@@ -14,11 +14,12 @@ import secrets
 ACCESS_PREFIX = "blat_"
 REFRESH_PREFIX = "blrt_"
 INVITE_PREFIX = "blinv_"
+RECOVERY_PREFIX = "blrc_"
 
 _BODY = r"[A-Za-z0-9_-]{43}"
 _PATTERNS = {
     prefix: re.compile(re.escape(prefix) + _BODY)
-    for prefix in (ACCESS_PREFIX, REFRESH_PREFIX, INVITE_PREFIX)
+    for prefix in (ACCESS_PREFIX, REFRESH_PREFIX, INVITE_PREFIX, RECOVERY_PREFIX)
 }
 
 

@@ -50,7 +50,7 @@ from app.sync import models as _y  # noqa: F401
 
 IDENTITY_TABLES = frozenset({
     "user_account", "workspace", "workspace_membership", "auth_session", "auth_refresh_token",
-    "auth_throttle", "registration_invite", "auth_event",
+    "auth_throttle", "registration_invite", "auth_event", "recovery_token",
 })
 NOT_EXPORTED = frozenset({"idempotency_key"})   # internal bookkeeping, no user content
 PHOTO_TABLES = ("coffee_photo", "visit_photo")

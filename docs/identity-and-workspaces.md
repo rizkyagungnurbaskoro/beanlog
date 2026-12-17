@@ -84,8 +84,14 @@ recommendations persist nothing; they read owned tables only.
   the server, not the cookie, decides validity.
 - Argon2 verification runs outside the database write lock and at most two at a time
   (a semaphore), so a burst of logins cannot exhaust the 256 MiB container.
-- **Recovery:** there is no self-service password reset (no email delivery). The
-  operator CLI `reset-password` (host access required) is the only recovery path.
+- **Recovery (Phase 8A):** there is no e-mail delivery. The operator verifies the person out
+  of band and runs `issue-recovery --email E` (host access): a `blrc_` token, 1 hour by default
+  (4 hours at most), single use, stored as a digest, older unused tokens of the account are
+  superseded. The person redeems it at `POST /api/v1/auth/recovery/redeem` (contract in
+  `docs/contracts/beta-account-api.md`): new password, every session ended, lockout cleared,
+  generic `403 recovery_invalid` for any unusable token, 10 failures per client address per
+  15 minutes. `reset-password` stays as the operator-only path. Invites can be bound to an e-mail
+  (`create-invite --email`); a mismatch is the same generic `invite_invalid`.
 
 ### Mobile contract (defined, not used yet)
 `POST /auth/login {email, password, client:"mobile", device_label}` → `{account,
@@ -169,7 +175,8 @@ as arguments.
 | Inspect | `python -m app.identity.admin status` |
 | Take ownership of migrated single-user data (once) | `python -m app.identity.admin claim-legacy --email you@example.com` |
 | Add an account (empty workspace) | `python -m app.identity.admin create-account --email … ` |
-| Allow one person to self-register | set `BEANLOG_REGISTRATION=invite`, then `create-invite --days 7`; the code is printed once |
+| Allow one person to self-register | set `BEANLOG_REGISTRATION=invite`, then `create-invite --email friend@example.com --days 7` (`--any-email` for an unbound invite); the code is printed once |
+| Recovery after identity check | `issue-recovery --email … [--minutes 60]`; hand the token over, it works once |
 | Forgotten password | `reset-password --email …` (ends all of that account's sessions) |
 | Block an account (keeps its data) | `disable-account --email …` |
 | Suspected token theft / after restoring by hand | `revoke-all-sessions` |

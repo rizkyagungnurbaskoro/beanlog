@@ -43,6 +43,11 @@ class RegisterRequest(_Strict):
     display_name: Optional[str] = Field(default=None, max_length=100)
 
 
+class RecoveryRedeem(_Strict):
+    token: str = Field(min_length=1, max_length=200)
+    new_password: str = Field(min_length=1, max_length=1024)
+
+
 class PasswordChange(_Strict):
     current_password: str = Field(min_length=1, max_length=1024)
     new_password: str = Field(min_length=1, max_length=1024)
@@ -234,3 +239,12 @@ def register(data: RegisterRequest, request: Request, db: IdentityDB) -> Account
         display_name=data.display_name, client_addr=_client_addr(request),
     )  # fmt: skip
     return AccountRead(public_id=user.public_id, email=user.email, display_name=user.display_name)
+
+
+@router.post("/recovery/redeem", status_code=204)
+def redeem_recovery(data: RecoveryRedeem, request: Request, db: IdentityDB) -> Response:
+    """Spend an operator-issued recovery token: new password, every session ended, lockout cleared."""
+    service.redeem_recovery(db, token=data.token, new_password=data.new_password, client_addr=_client_addr(request))
+    response = Response(status_code=204)
+    _clear_cookies(response)
+    return response

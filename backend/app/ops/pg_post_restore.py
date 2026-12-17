@@ -74,6 +74,10 @@ def run(admin_url: str, revoke: bool = True) -> dict:
                 report["invites_expired"] = conn.execute(text(
                     "UPDATE registration_invite SET expires_at = now() WHERE used_at IS NULL AND expires_at > now()"
                 )).rowcount
+                # Same for recovery tokens: one spent after the backup must not come back.
+                report["recovery_tokens_expired"] = conn.execute(text(
+                    "UPDATE recovery_token SET expires_at = now() WHERE used_at IS NULL AND expires_at > now()"
+                )).rowcount
             else:
                 report["live_sessions"] = conn.execute(
                     text("SELECT count(*) FROM auth_session WHERE revoked_at IS NULL")).scalar()
