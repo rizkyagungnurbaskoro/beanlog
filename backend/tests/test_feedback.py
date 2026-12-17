@@ -52,3 +52,50 @@ def test_screenshot_is_stripped_single_and_only_for_the_author(api):
     assert len(files) == 1 and GPS not in files[0].read_bytes()
     assert api.post(f"{F}/{fid}/screenshot", content=png(), headers={"Content-Type": "image/png"}).status_code == 409
     assert api.post(f"{F}/{'0' * 16}/screenshot", content=png(), headers={"Content-Type": "image/png"}).status_code == 404
+
+
+# --- retention, export, terminal safety (review P2-3, P2-4) ----------------------------------------------
+
+
+def test_control_characters_are_refused_in_the_message(api):
+    for bad in ("hello \x1b[2J clear", "bell \x07", "c1 \x9b31m", "nul \x00"):
+        assert api.post(F, json=_body(message=bad)).status_code == 422, repr(bad)
+    assert api.post(F, json=_body(message="line one\nline two\tindented")).status_code == 201
+
+
+def test_list_feedback_escapes_control_and_format_characters(api, capsys):
+    from app.identity import admin
+
+    api.post(F, json=_body(message="plain"))
+    log = get_settings().resolved_data_dir / "feedback" / "feedback.jsonl"
+    entry = json.loads(log.read_text().splitlines()[0])
+    entry["message"] = "evil \x1b[31mred\x1b[0m ‮txt.exe ​zero\nsecond line"   # an old or hand-edited entry
+    log.write_text(json.dumps(entry, ensure_ascii=False) + "\n")
+    assert admin.main(["list-feedback"]) == 0
+    out = capsys.readouterr().out
+    assert "\x1b" not in out and "‮" not in out and "​" not in out
+    assert "\\u001b[31mred" in out and "\\u202etxt.exe" in out and "second line" in out
+
+
+def test_feedback_is_exported_and_purged_with_the_account(api):
+    fid = api.post(F, json=_body(message="Marker-feedback-A")).json()["id"]
+    api.post(f"{F}/{fid}/screenshot", content=png(), headers={"Content-Type": "image/png"})
+    exported = api.get("/api/v1/account/export")
+    doc = exported.json()
+    assert [e["message"] for e in doc["feedback"]] == ["Marker-feedback-A"] and "user" not in doc["feedback"][0]
+    assert doc["feedback"][0]["screenshot_files"] == [f"{fid}.png"]
+    import io
+    import zipfile
+
+    z = zipfile.ZipFile(io.BytesIO(api.get("/api/v1/account/export", params={"format": "zip"}).content))
+    assert f"feedback/{fid}.png" in z.namelist()
+    from tests.auth_helpers import authed_client
+
+    with authed_client() as other:
+        other_id = other.post(F, json=_body(message="Marker-feedback-B")).json()["id"]
+        assert "Marker-feedback-A" not in other.get("/api/v1/account/export").text
+        assert api.request("DELETE", "/api/v1/account", json={"password": "correct horse battery staple"}).status_code == 204
+        messages = [e["message"] for e in fb.read_entries()]
+        assert messages == ["Marker-feedback-B"]                       # the other account's entry stays
+        assert not list((get_settings().resolved_data_dir / "feedback").glob(f"{fid}.*"))
+        assert fb.entries_of(other.get("/api/v1/auth/session").json()["account"]["public_id"])[0]["id"] == other_id

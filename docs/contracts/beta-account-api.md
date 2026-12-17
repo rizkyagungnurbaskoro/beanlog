@@ -46,7 +46,7 @@ Request body (JSON, also on DELETE): `{"password": "<current password>"}`.
 
 | Status | `code` | When |
 |---|---|---|
-| 204 | - | The account, its workspace data (coffees, bags, ledger, brews, ratings, equipment, recipes, tastings, visits, sync cursors and operations, idempotency keys), photo files, sessions and refresh tokens are permanently deleted. Cookies are cleared. The workspace row stays as an anonymous empty tombstone (no data, no member). Backups taken earlier keep the data until they rotate (see the privacy notice). |
+| 204 | - | The account, its workspace data (coffees, bags, ledger, brews, ratings, equipment, recipes, tastings, visits, sync cursors and operations, idempotency keys), photo files, feedback entries and screenshots, sessions and refresh tokens are permanently deleted. Cookies are cleared. The workspace row stays as an anonymous empty tombstone (no data, no member). Backups taken earlier keep the data until they rotate (see the privacy notice). |
 | 422 | `validation_error` (field `password`, code `password_incorrect`) | Wrong password. Nothing is deleted. |
 | 429 | `too_many_attempts` | The password check shares the sign-in budget (5 wrong passwords per 15 minutes per account). |
 | 401 | `not_authenticated`, `access_expired`, `session_invalid` | As everywhere. |
@@ -64,12 +64,12 @@ creates an empty workspace. Deletion is irreversible and takes effect immediatel
   "tables": { "<table>": [ {<column>: <value>, ...}, ... ], ... },      // only the caller's workspace, empty tables omitted
   "photos": [ {"storage_key", "table", "content_type", "byte_size", "sha256", "file_url"} ] }  // file_url is the existing authenticated photo file route
 ```
-No password hash, token, session, invite or other account's data is ever included.
+The document also carries `"feedback"`: the feedback the account sent (`id, at, kind, message, app, app_version, platform, screenshot_files`). No password hash, token, session, invite or other account's data is ever included.
 
 ### `GET /api/v1/account/export?format=zip`
-`200 application/zip` (`beanlog-export.zip`): `export.json` (same document) plus `photos/<storage_key>` for every photo file that exists.
+`200 application/zip` (`beanlog-export.zip`): `export.json` (same document) plus `photos/<storage_key>` for every photo file that exists and `feedback/<id>.<ext>` for feedback screenshots.
 
-Errors: the usual 401s. At most 3 exports per account per 15 minutes (`429 too_many_attempts`, `Retry-After`).
+Errors: the usual 401s; `403 cross_site_request` when `Sec-Fetch-Site` is cross-site or same-site; at most 3 exports per account per 15 minutes (`429 too_many_attempts`, `Retry-After`); at most 2 exports at once on the server (`503 export_busy`, `Retry-After`); a zip over 200 MB is refused with `413 export_too_large` (use the JSON form and fetch photos one by one through `file_url`).
 
 ## 5. Operator CLI (unchanged unless noted)
 `issue-recovery --email E [--minutes N]` (new), `create-invite [--email E | --any-email] [--days N] [--note T]` (changed),

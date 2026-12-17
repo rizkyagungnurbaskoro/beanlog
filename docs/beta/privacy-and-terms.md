@@ -17,7 +17,7 @@ a server `[OWNER: hosting provider and country, once chosen]`. Contact: `[OWNER 
 | Your coffees, roasters, bags, brews, ratings, tasting notes, recipes, equipment | the product | everything you enter |
 | Photos you upload | the product | location and device metadata (EXIF/GPS/XMP) is removed on upload; pictures taken with the app's old versions or other tools may still show what they show |
 | Sign-in sessions and a short security log (event types and times) | keep your account safe | no passwords or tokens in the log; no IP address is kept in the audit log |
-| Feedback you send (text, app version, platform, optional screenshot) | improve the beta | do not put secrets in it |
+| Feedback you send (text, app version, platform, optional screenshot) | improve the beta | do not put secrets in it; kept until you delete your account, which deletes your feedback and screenshots too (backups excepted, as above), and included in your export |
 | Brew Bench on your phone | the app keeps its own copy of your brews and a queue of unsent changes | removed when you delete the app |
 
 **Not collected:** advertising or analytics identifiers, location, contacts, third-party tracking SDKs.

@@ -17,6 +17,7 @@ from app.identity import service
 from app.identity.deps import CurrentPrincipal, IdentityDB, WorkspaceDB
 from app.identity.models import UserAccount
 from app.ops import account_portability as portability
+from app.feedback.router import feedback_dir
 from app.photos import storage
 
 router = APIRouter(prefix="/api/v1/account", tags=["account"])
@@ -38,7 +39,7 @@ def delete_account(data: DeleteAccountRequest, principal: CurrentPrincipal, db: 
     user = db.get(UserAccount, principal.user_id)
     email = user.email_normalized if user is not None else ""
     db.rollback()
-    portability.purge_account(db, principal.user_id, principal.workspace_id, email)
+    portability.purge_account(db, principal.user_id, principal.workspace_id, email, principal.user_public_id)
     response = Response(status_code=204)
     _clear_cookies(response)
     return response
@@ -62,6 +63,7 @@ def export_account(
     document, _ = portability.export_document(
         db, workspace_id=principal.workspace_id, email=principal.email,
         display_name=principal.display_name, created_at=_account_created(identity, principal.user_id),
+        user_public_id=principal.user_public_id,
     )
     headers = {"Cache-Control": "no-store"}
     if format == "json":
@@ -78,6 +80,9 @@ def export_account(
                 archive.write(storage.path_for_key(photo["storage_key"]), f"photos/{photo['storage_key']}", zipfile.ZIP_STORED)
             except (OSError, ValueError):
                 continue   # a missing file stays listed in the manifest
+        for entry in document["feedback"]:
+            for name in entry["screenshot_files"]:
+                archive.write(feedback_dir() / name, f"feedback/{name}", zipfile.ZIP_STORED)
     spool.seek(0)
     return StreamingResponse(
         _chunks(spool), media_type="application/zip",

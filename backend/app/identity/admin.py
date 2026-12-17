@@ -133,10 +133,11 @@ def main(argv: Optional[list[str]] = None) -> int:
             for inv in service.list_invites(db):
                 print(f"{inv['id']:>4}  {inv['state']:<8} expires {inv['expires_at']:%Y-%m-%d %H:%M}Z  {inv['email'] or '(any e-mail)'}  {inv['note'] or ''}")
         elif args.command == "list-feedback":
-            from app.feedback.router import feedback_dir, read_entries
+            from app.feedback.router import feedback_dir, printable, read_entries
             for e in read_entries():
                 shot = "  [screenshot]" if any(feedback_dir().glob(f"{e['id']}.*")) else ""
-                print(f"{e['id']}  {e['at'][:16]}Z  {e['kind']:<5} {e['app']} {e['app_version']} ({e['platform']})  user {e['user']}{shot}\n    {e['message'][:400]}")
+                head = f"{e['id']}  {e['at'][:16]}Z  {e['kind']:<5} {e['app']} {e['app_version']} ({e['platform']})  user {e['user']}{shot}"
+                print(printable(head) + "\n    " + printable(str(e['message'])[:400]))   # old entries may hold control characters
         elif args.command == "revoke-invite":
             service.revoke_invite(db, args.id)
             print("Invite revoked.")

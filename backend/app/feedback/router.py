@@ -7,18 +7,22 @@ token, record from the user's collection or a device identifier. The operator re
 ``python -m app.identity.admin list-feedback``.
 """
 
+import fcntl
 import json
 import os
 import re
 import secrets
 import shutil
+import unicodedata
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import timedelta
 from pathlib import Path
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Request
 from fastapi import Path as PathParam
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints
 
 from app.core import clock
 from app.core.config import get_settings
@@ -34,10 +38,20 @@ Version = Annotated[str, StringConstraints(min_length=1, max_length=32, pattern=
 Platform = Annotated[str, StringConstraints(min_length=1, max_length=64, pattern=r"^[0-9A-Za-z .+_()/-]+$")]
 
 
+def _no_controls(value: str) -> str:
+    """Terminal escape sequences and other control characters have no place in a bug report: the operator
+    reads these in a terminal. Newline and tab stay."""
+    if any(unicodedata.category(c) == "Cc" and c not in "\n\t" for c in value):
+        raise ValueError("control characters are not allowed")
+    return value
+
+
 class FeedbackIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     kind: Literal["bug", "idea", "other"]
-    message: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4000)]
+    message: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4000), AfterValidator(_no_controls)
+    ]
     app: Literal["web", "ios"]
     app_version: Version
     platform: Platform
@@ -52,6 +66,58 @@ def feedback_dir() -> Path:
     path = get_settings().resolved_data_dir / "feedback"
     path.mkdir(mode=0o700, exist_ok=True)
     return path
+
+
+@contextmanager
+def _locked() -> Iterator[None]:
+    """Serialise appends with the rewrite done by ``purge_user`` (one process: flock on a lock file)."""
+    fd = os.open(feedback_dir() / ".lock", os.O_WRONLY | os.O_CREAT, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        os.close(fd)   # closing releases the lock
+
+
+def printable(text: str) -> str:
+    """``text`` safe for a terminal: control and format characters (Cc, Cf: ESC, bidi overrides, zero-width) are
+    shown as \\uXXXX escapes, except newline."""
+    return "".join(
+        c if c == "\n" or unicodedata.category(c) not in ("Cc", "Cf") else f"\\u{ord(c):04x}" for c in text
+    )
+
+
+def entries_of(user_public_id: str) -> list[dict]:
+    """The caller's own entries (without the account id), each with the names of its screenshot files."""
+    out = []
+    for entry in read_entries():
+        if entry.get("user") != user_public_id:
+            continue
+        shots = sorted(p.name for p in feedback_dir().glob(f"{entry['id']}.*"))
+        out.append({**{k: v for k, v in entry.items() if k != "user"}, "screenshot_files": shots})
+    return out
+
+
+def purge_user(user_public_id: str) -> int:
+    """Account deletion: remove every entry of the account and its screenshots. Returns the entry count."""
+    with _locked():
+        entries = read_entries()
+        mine = [e for e in entries if e.get("user") == user_public_id]
+        for entry in mine:
+            for shot in feedback_dir().glob(f"{entry['id']}.*"):
+                shot.unlink(missing_ok=True)
+        if mine:
+            keep = "".join(json.dumps(e, ensure_ascii=False) + "\n" for e in entries if e.get("user") != user_public_id)
+            log = feedback_dir() / "feedback.jsonl"
+            tmp = log.with_suffix(".tmp")
+            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            try:
+                os.write(fd, keep.encode())
+                os.fsync(fd)
+            finally:
+                os.close(fd)
+            os.replace(tmp, log)
+        return len(mine)
 
 
 def read_entries() -> list[dict]:
@@ -79,11 +145,12 @@ def submit(data: FeedbackIn, principal: CurrentPrincipal) -> FeedbackOut:
         raise TooMuchFeedback("Too much feedback today; try again tomorrow.", code="feedback_limit", headers={"Retry-After": "3600"})
     entry = {"id": secrets.token_hex(8), "at": now.isoformat(), "user": principal.user_public_id,
              **data.model_dump()}
-    fd = os.open(feedback_dir() / "feedback.jsonl", os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
-    try:
-        os.write(fd, (json.dumps(entry, ensure_ascii=False) + "\n").encode())   # one write: appends do not interleave
-    finally:
-        os.close(fd)
+    with _locked():
+        fd = os.open(feedback_dir() / "feedback.jsonl", os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
+        try:
+            os.write(fd, (json.dumps(entry, ensure_ascii=False) + "\n").encode())   # one write: appends do not interleave
+        finally:
+            os.close(fd)
     return FeedbackOut(id=entry["id"])
 
 

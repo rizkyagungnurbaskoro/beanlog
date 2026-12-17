@@ -124,8 +124,13 @@ def collect_export(db: Session, workspace_id: int) -> tuple[dict[str, list[dict]
     return tables, sorted(photos, key=lambda p: p["storage_key"])
 
 
-def export_document(db: Session, *, workspace_id: int, email: str, display_name: Optional[str], created_at: Any) -> tuple[dict, dict[str, int]]:
-    """The ``beanlog-export-v1`` document and its row counts."""
+def export_document(
+    db: Session, *, workspace_id: int, email: str, display_name: Optional[str], created_at: Any,
+    user_public_id: Optional[str] = None,
+) -> tuple[dict, dict[str, int]]:
+    """The ``beanlog-export-v1`` document and its row counts (feedback sent by the account included)."""
+    from app.feedback.router import entries_of
+
     tables, photos = collect_export(db, workspace_id)
     workspace = db.get(Workspace, workspace_id)
     document = {
@@ -135,6 +140,7 @@ def export_document(db: Session, *, workspace_id: int, email: str, display_name:
         "workspace": {"name": workspace.name if workspace else None},
         "tables": tables,
         "photos": photos,
+        "feedback": entries_of(user_public_id) if user_public_id else [],
     }
     return document, {name: len(rows) for name, rows in tables.items()}
 
@@ -148,8 +154,16 @@ def export_account(db: Session, email: str, out_dir: Path) -> ExportResult:
         raise PortabilityError("The export directory already exists.", code="export_exists")
     out_dir.mkdir(parents=True, mode=0o700)
     document, rows = export_document(
-        db, workspace_id=workspace_id, email=user.email, display_name=user.display_name, created_at=user.created_at
+        db, workspace_id=workspace_id, email=user.email, display_name=user.display_name, created_at=user.created_at,
+        user_public_id=user.public_id,
     )
+    if document["feedback"]:
+        from app.feedback.router import feedback_dir
+
+        (out_dir / "feedback").mkdir(mode=0o700)
+        for entry in document["feedback"]:
+            for name in entry["screenshot_files"]:
+                shutil.copyfile(feedback_dir() / name, out_dir / "feedback" / name)
     result = ExportResult(out_dir, rows=rows)
     photos_dir = out_dir / "photos"
     photos_dir.mkdir(mode=0o700)
@@ -191,10 +205,12 @@ def delete_account(db: Session, email: str, *, confirm_email: str, dry_run: bool
             if table.name in PHOTO_TABLES:
                 result.photos += n
         return result
-    return purge_account(db, user.id, workspace_id, user.email_normalized)
+    return purge_account(db, user.id, workspace_id, user.email_normalized, user.public_id)
 
 
-def purge_account(db: Session, user_id: int, workspace_id: int, email_normalized: str) -> DeleteResult:
+def purge_account(
+    db: Session, user_id: int, workspace_id: int, email_normalized: str, user_public_id: Optional[str] = None
+) -> DeleteResult:
     """Delete one account and its workspace (both backends). ``db`` must be a fresh session whose
     first access has not happened yet; operator or identity session, never workspace-bound."""
     mark_system(db)
@@ -204,6 +220,15 @@ def purge_account(db: Session, user_id: int, workspace_id: int, email_normalized
         photo_keys = _purge_sqlite(db, user_id, workspace_id, email_normalized, result)
     else:
         photo_keys = _purge_postgresql(db, user_id, workspace_id, email_normalized, result)
+    if user_public_id:   # the account's feedback and screenshots go with it
+        from app.feedback.router import purge_user
+
+        try:
+            result.rows["feedback"] = purge_user(user_public_id)
+        except OSError:
+            pass
+        if not result.rows.get("feedback"):
+            result.rows.pop("feedback", None)
     for key in photo_keys:   # files go only after the commit: a rolled-back purge keeps its photos
         try:
             storage.path_for_key(key).unlink(missing_ok=True)
