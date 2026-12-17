@@ -10,6 +10,9 @@
 # address that rate limits and lockouts are keyed on.
 set -eu
 python -m app.ops.preflight
+# DB-5: the serving process never keeps the migration or maintenance credentials. (A separate one-shot
+# container is still the real boundary, because `docker inspect` shows the configured environment.)
+eval "$(python -m app.ops.runtime_env)"
 if [ -n "${BEANLOG_FORWARDED_ALLOW_IPS:-}" ]; then
     # Every entry must be an IP address or a CIDR at least as narrow as /24 (IPv4) or /64
     # (IPv6): not '*', not a host name, not 0.0.0.0/0 or a block that includes other containers.

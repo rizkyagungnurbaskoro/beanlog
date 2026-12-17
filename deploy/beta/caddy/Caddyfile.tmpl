@@ -1,0 +1,45 @@
+# TLS ingress for the closed beta (rendered by install.sh into /etc/caddy/Caddyfile; do not edit there).
+# Caddy terminates TLS, redirects HTTP to HTTPS, sets HSTS and forwards to the Atlas proxy on 127.0.0.1:8080.
+# Never forward to 127.0.0.1:9000 (Atlas API) or to an app host_port (that bypasses Atlas routing).
+{
+__EMAIL_LINE__
+	# No trusted_proxies: Caddy believes no client-supplied X-Forwarded-* header.
+	servers {
+		timeouts {
+			read_header 10s
+			idle 2m
+		}
+	}
+}
+
+__HOST__ {
+__TLS_LINE__
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=15552000"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "no-referrer"
+		X-Frame-Options "DENY"
+		-Server
+	}
+
+	# Same ceiling as the Atlas proxy (12 MiB, ADR-0013); BeanLog enforces its own smaller limits.
+	request_body {
+		max_size 12MB
+	}
+
+	reverse_proxy 127.0.0.1:8080 {
+		# OVERWRITE, never append: the client cannot inject entries or choose the scheme.
+		header_up X-Forwarded-For {remote_host}
+		header_up X-Forwarded-Proto {scheme}
+		header_up -X-Real-IP
+		header_up -Forwarded
+		header_up -X-Forwarded-Host
+		header_up -X-Forwarded-Port
+		transport http {
+			dial_timeout 5s
+			response_header_timeout 60s
+		}
+	}
+}
