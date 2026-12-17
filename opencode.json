@@ -111,5 +111,6 @@
       "*beanlog-core-data*": "deny",
       "*8012*": "deny"
     }
-  }
+  },
+  "model": "claude-agent/claude-sonnet-5"
 }
