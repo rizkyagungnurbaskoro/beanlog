@@ -10,7 +10,7 @@ tests. Nothing is copied from it. Registration stays closed; you create the acco
 
 1. **Create the account** in **Terminal.app** (needs a hidden prompt; the `!` prompt in Claude Code has no TTY):
    ```bash
-   cd ~/Desktop/BeanLog/beanlog && deploy/core-account.sh YOUR-EMAIL
+   cd ~/Developer/personal/BeanLog/beanlog && deploy/core-account.sh YOUR-EMAIL
    ```
    Type the password twice (hidden). Use a password manager. The password is read on stdin, passed
    to the container on stdin, and never printed, logged, put in an argument or written to a file.
@@ -95,7 +95,7 @@ Health commands: `deploy/core-status.sh`, `curl -s http://127.0.0.1:8012/health/
 
 ## 4. Installing, inspecting and removing the launchd agents
 ```bash
-cd ~/Desktop/BeanLog/beanlog
+cd ~/Developer/personal/BeanLog/beanlog
 deploy/install-ops.sh install all        # or: backup | controller | awake
 deploy/install-ops.sh status
 deploy/install-ops.sh uninstall all      # or one of them; keeps logs, backups and state
@@ -149,7 +149,7 @@ The installed profile expires **2026-12-18 23:20 UTC**. After that the app will 
 Renewal installs the same bundle id and team **over** the app (SwiftData, Keychain and credentials are kept).
 It never uninstalls. Never delete the app to "fix" signing.
 ```bash
-cd ~/brew-bench                      # main checkout or ~/brew-bench-worktrees/phase-7e
+cd ~/Developer/personal/brew-bench   # main checkout or ~/Developer/personal/brew-bench-worktrees/phase-7e
 export DEVELOPMENT_TEAM=<your Apple team id>   # Xcode > Settings > Accounts; keep it in your shell profile, not in Git
 iOS/Tools/renew-dev-app.sh --check   # phone found? app installed? profile expiry of the last build
 iOS/Tools/renew-dev-app.sh           # phone plugged in and unlocked: build, verify ids, install over

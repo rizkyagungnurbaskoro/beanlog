@@ -216,7 +216,7 @@ Preserving the bundle id alone does **not** preserve data if the signing identit
 changes, which is why the migration (§8) is an export/import, never an in-place upgrade.
 
 ```bash
-cd ~/brew-bench/iOS            # after the owner merges feature/phase-7e-connected-alpha
+cd ~/Developer/personal/brew-bench/iOS            # after the owner merges feature/phase-7e-connected-alpha
 xcodegen generate
 # 1. Plug in the phone, unlock it, trust this Mac, enable Developer Mode (Settings > Privacy & Security).
 # 2. Open Xcode > Settings > Accounts: confirm the Personal Team. Then:
@@ -374,7 +374,7 @@ not part of this work. Nothing in it was read, exported or migrated.
 
 ### 11.5 Signing renewal (Personal Team)
 The profile expires after 7 days; the app then refuses to launch (its data stays). With the phone
-connected and unlocked, rebuild from `~/brew-bench/iOS` after the merge and install:
+connected and unlocked, rebuild from `~/Developer/personal/brew-bench/iOS` after the merge and install:
 `xcodebuild -project BrewBench.xcodeproj -scheme BrewBench -configuration Release -destination 'platform=iOS,id=<udid>' PRODUCT_BUNDLE_IDENTIFIER=com.kiigung.brewbench.dev BB_DISPLAY_NAME="Brew Bench Dev" DEVELOPMENT_TEAM=<TEAM-ID> -allowProvisioningUpdates build`
 then `xcrun devicectl device install app --device <id> <…/Release-iphoneos/BrewBench.app>`. Installing over
 the same bundle id keeps the app's data. Removing the app deletes its data and Keychain items.
