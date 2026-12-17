@@ -33,6 +33,8 @@ export const auth = {
       method: 'POST',
       body: { email, password, invite_code, display_name: display_name || undefined },
     }),
+  redeemRecovery: (token: string, new_password: string) =>
+    request<void>(`${AUTH}/recovery/redeem`, { method: 'POST', body: { token, new_password } }),
   logout: () => request<void>(`${AUTH}/logout`, { method: 'POST' }),
   logoutAll: () => request<void>(`${AUTH}/logout-all`, { method: 'POST' }),
   sessions: () => request<DeviceSession[]>(`${AUTH}/sessions`),

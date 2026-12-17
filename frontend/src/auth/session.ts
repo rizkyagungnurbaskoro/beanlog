@@ -89,3 +89,11 @@ export function startProactiveRefresh(intervalMs = 12 * 60_000): () => void {
 export function markRefreshed(): void {
   localStorage.setItem(LAST_REFRESH, String(Date.now()))
 }
+
+// True while the user is deliberately ending the session (sign out, account deletion), so the
+// sign-in screen can tell that apart from a session that expired or was revoked elsewhere.
+let leaving = false
+export const setLeaving = (value: boolean): void => {
+  leaving = value
+}
+export const isLeaving = (): boolean => leaving

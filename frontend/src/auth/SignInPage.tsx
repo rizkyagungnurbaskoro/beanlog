@@ -1,54 +1,34 @@
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { useState, type FormEvent } from 'react'
+import { useState, type FormEvent, type ReactNode } from 'react'
 import { auth, type AuthState } from '../api/auth'
 import { ApiError, errorMessage } from '../api/client'
 import { Button } from '../components/Button'
 import { Field } from '../components/Field'
+import { DEFAULT_MIN_LENGTH, PASSWORD_RULES, passwordProblem, takeLinkValue } from './passwordRules'
 import './auth.css'
 
-type Mode = 'sign-in' | 'register'
+type Mode = 'sign-in' | 'register' | 'recover'
 
 function message(error: unknown): string {
-  if (error instanceof ApiError && error.kind === 'rate_limited') {
-    return 'Too many attempts. Wait a few minutes before trying again.'
+  if (error instanceof ApiError) {
+    if (error.kind === 'rate_limited') return 'Too many attempts. Wait a few minutes before trying again.'
+    if (error.kind === 'unauthorized') return 'That email and password do not match. Check them and try again.'
+    if (error.code === 'invite_invalid') return 'This invite code is not valid. It may have expired, already been used, or been issued for a different email address. Use the address your invite was sent to, or ask for a new one.'
+    if (error.code === 'account_unavailable') return 'An account cannot be created with this email. Use another address, or sign in if you already have one.'
   }
   return errorMessage(error)
 }
 
-/** Sign in, or (only when the operator enabled invites) create an account with an invite
- *  code. There is no open sign-up and no password-recovery e-mail: a forgotten password
- *  is reset by the operator (docs/identity-and-workspaces.md). */
-export function SignInPage({ onSignedIn }: { onSignedIn: (state: AuthState) => void }) {
-  const config = useQuery({ queryKey: ['auth', 'config'], queryFn: auth.config, staleTime: Infinity })
-  const [mode, setMode] = useState<Mode>('sign-in')
-  const [email, setEmail] = useState('')
-  const [password, setPassword] = useState('')
-  const [invite, setInvite] = useState('')
-  const [name, setName] = useState('')
-
-  const submit = useMutation({
-    mutationFn: async () => {
-      if (mode === 'register') await auth.register(email, password, invite.trim(), name.trim())
-      return auth.login(email, password)
-    },
-    onSuccess: (state) => {
-      setPassword('')
-      onSignedIn(state)
-    },
-  })
-  const fieldError = (field: string) => (submit.error instanceof ApiError ? submit.error.fieldMessage(field) : undefined)
-  const invites = config.data?.registration === 'invite'
-  const minLength = config.data?.password_min_length ?? 12
-
-  function onSubmit(event: FormEvent) {
-    event.preventDefault()
-    if (!submit.isPending) submit.mutate()
+function recoveryMessage(error: unknown): string {
+  if (error instanceof ApiError) {
+    if (error.kind === 'rate_limited') return 'Too many attempts. Wait a few minutes before trying again.'
+    if (error.kind === 'unauthorized' || error.kind === 'forbidden' || error.kind === 'not_found' || error.status === 400 || error.status === 410)
+      return 'This recovery code is not valid. It may have expired or already been used. Ask your operator for a new one.'
   }
-  function switchMode(next: Mode) {
-    submit.reset()
-    setMode(next)
-  }
+  return errorMessage(error)
+}
 
+function Shell({ title, lede, children, foot }: { title: string; lede?: string; children: ReactNode; foot?: ReactNode }) {
   return (
     <main className="auth-page" id="main">
       <div className="auth-card">
@@ -56,63 +36,162 @@ export function SignInPage({ onSignedIn }: { onSignedIn: (state: AuthState) => v
           <span className="wordmark__name">BeanLog</span>
           <span className="wordmark__sub">Coffee archive</span>
         </p>
-        <h1 className="auth-card__title">{mode === 'sign-in' ? 'Sign in to your archive' : 'Create your archive'}</h1>
-        {mode === 'register' && (
-          <p className="auth-card__lede">Your archive starts empty and is private to your account.</p>
+        <h1 className="auth-card__title">{title}</h1>
+        {lede && <p className="auth-card__lede">{lede}</p>}
+        {children}
+        {foot && <div className="auth-card__foot">{foot}</div>}
+      </div>
+    </main>
+  )
+}
+
+function LinkButton({ onClick, children }: { onClick: () => void; children: ReactNode }) {
+  return (
+    <button type="button" className="link" onClick={onClick}>
+      {children}
+    </button>
+  )
+}
+
+/** Sign in, create an account with an invite code (closed beta: no open sign-up), or redeem
+ *  an operator-issued recovery code. There is no recovery e-mail: the operator hands out the
+ *  code (docs/identity-and-workspaces.md). `#invite=` / `#recovery=` links pre-fill the code. */
+export function SignInPage({ onSignedIn, notice }: { onSignedIn: (state: AuthState) => void; notice?: string }) {
+  const config = useQuery({ queryKey: ['auth', 'config'], queryFn: auth.config, staleTime: Infinity })
+  const [invite, setInvite] = useState(() => takeLinkValue('invite'))
+  const [recoveryCode, setRecoveryCode] = useState(() => takeLinkValue('recovery'))
+  const [mode, setMode] = useState<Mode>(() => (recoveryCode ? 'recover' : invite ? 'register' : 'sign-in'))
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const [confirm, setConfirm] = useState('')
+  const [name, setName] = useState('')
+  const [local, setLocal] = useState<{ field: 'password' | 'confirm'; text: string } | null>(null)
+  const [recovered, setRecovered] = useState(false)
+
+  const minLength = config.data?.password_min_length ?? DEFAULT_MIN_LENGTH
+  const invites = config.data?.registration === 'invite'
+
+  const submit = useMutation({
+    mutationFn: async () => {
+      if (mode === 'recover') {
+        await auth.redeemRecovery(recoveryCode.trim(), password)
+        return null
+      }
+      if (mode === 'register') await auth.register(email, password, invite.trim(), name.trim())
+      return auth.login(email, password)
+    },
+    onSuccess: (state) => {
+      setPassword('')
+      setConfirm('')
+      if (state) onSignedIn(state)
+      else {
+        setRecovered(true)
+        setMode('sign-in')
+      }
+    },
+  })
+  const fieldError = (field: string) => (submit.error instanceof ApiError ? submit.error.fieldMessage(field) : undefined)
+
+  function onSubmit(event: FormEvent) {
+    event.preventDefault()
+    if (submit.isPending) return
+    setLocal(null)
+    if (mode !== 'sign-in') {
+      const problem = passwordProblem(password, minLength, mode === 'register' ? email : undefined)
+      if (problem) return setLocal({ field: 'password', text: problem })
+      if (password !== confirm) return setLocal({ field: 'confirm', text: 'The two passwords differ.' })
+    }
+    submit.mutate()
+  }
+  function switchMode(next: Mode) {
+    submit.reset()
+    setLocal(null)
+    setPassword('')
+    setConfirm('')
+    setRecovered(false)
+    setMode(next)
+  }
+
+  const newPassword = mode !== 'sign-in'
+  const banner = submit.isError && !fieldError('password') && !fieldError('email') && !fieldError('new_password') && !fieldError('invite_code') && !fieldError('token')
+  const titles: Record<Mode, string> = { 'sign-in': 'Sign in to your archive', register: 'Create your archive', recover: 'Set a new password' }
+  const ledes: Record<Mode, string | undefined> = {
+    'sign-in': undefined,
+    register: 'Your archive starts empty and is private to your account.',
+    recover: 'Enter the recovery code your operator gave you, then choose a new password. Every signed-in device will be signed out.',
+  }
+  const foot = (
+    <>
+      {mode === 'sign-in' && invites && <LinkButton onClick={() => switchMode('register')}>I have an invite code</LinkButton>}
+      {mode === 'register' && <LinkButton onClick={() => switchMode('sign-in')}>I already have an account</LinkButton>}
+      {mode === 'sign-in' && <LinkButton onClick={() => switchMode('recover')}>I have a recovery code</LinkButton>}
+      {mode === 'recover' && <LinkButton onClick={() => switchMode('sign-in')}>Back to sign in</LinkButton>}
+      {mode === 'sign-in' && <p>Forgot your password? BeanLog sends no e-mail. Ask the person who runs this BeanLog for a recovery link, then open it or paste its code here.</p>}
+    </>
+  )
+
+  return (
+    <Shell title={titles[mode]} lede={ledes[mode]} foot={foot}>
+      <form className="auth-form" onSubmit={onSubmit} noValidate>
+        {notice && mode === 'sign-in' && !recovered && (
+          <p className="form-banner form-banner--info" role="status">
+            {notice}
+          </p>
         )}
-        <form className="auth-form" onSubmit={onSubmit} noValidate>
-          {submit.isError && !fieldError('password') && !fieldError('email') && (
-            <p className="form-banner" role="alert">
-              {message(submit.error)}
-            </p>
-          )}
-          {mode === 'register' && (
-            <>
-              <Field label="Invite code" required error={fieldError('invite_code')}>
-                <input className="input" value={invite} onChange={(e) => setInvite(e.target.value)} autoComplete="off" spellCheck={false} required />
-              </Field>
-              <Field label="Name" hint="Shown only to you.">
-                <input className="input" value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" maxLength={100} />
-              </Field>
-            </>
-          )}
+        {recovered && (
+          <p className="form-banner form-banner--info" role="status">
+            Password changed. Sign in with your new password.
+          </p>
+        )}
+        {banner && (
+          <p className="form-banner" role="alert">
+            {mode === 'recover' ? recoveryMessage(submit.error) : message(submit.error)}
+          </p>
+        )}
+        {mode === 'recover' && (
+          <Field label="Recovery code" required error={fieldError('token')}>
+            <input className="input" value={recoveryCode} onChange={(e) => setRecoveryCode(e.target.value)} autoComplete="off" spellCheck={false} required />
+          </Field>
+        )}
+        {mode === 'register' && (
+          <>
+            <Field label="Invite code" required error={fieldError('invite_code')}>
+              <input className="input" value={invite} onChange={(e) => setInvite(e.target.value)} autoComplete="off" spellCheck={false} required />
+            </Field>
+            <Field label="Name" hint="Shown only to you.">
+              <input className="input" value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" maxLength={100} />
+            </Field>
+          </>
+        )}
+        {mode !== 'recover' && (
           <Field label="Email" required error={fieldError('email')}>
             <input className="input" type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="username" inputMode="email" spellCheck={false} required />
           </Field>
-          <Field
-            label="Password"
+        )}
+        <Field
+          label={mode === 'recover' ? 'New password' : 'Password'}
+          required
+          error={(local?.field === 'password' ? local.text : undefined) ?? fieldError('password') ?? fieldError('new_password')}
+          hint={newPassword ? PASSWORD_RULES(minLength) : undefined}
+        >
+          <input
+            className="input"
+            type="password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            autoComplete={newPassword ? 'new-password' : 'current-password'}
             required
-            error={fieldError('password')}
-            hint={mode === 'register' ? `At least ${minLength} characters. A passphrase of a few words works well.` : undefined}
-          >
-            <input
-              className="input"
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              autoComplete={mode === 'register' ? 'new-password' : 'current-password'}
-              minLength={mode === 'register' ? minLength : undefined}
-              required
-            />
+          />
+        </Field>
+        {newPassword && (
+          <Field label="Repeat password" required error={local?.field === 'confirm' ? local.text : undefined}>
+            <input className="input" type="password" value={confirm} onChange={(e) => setConfirm(e.target.value)} autoComplete="new-password" required />
           </Field>
-          <Button type="submit" variant="primary" pending={submit.isPending} className="auth-form__submit">
-            {mode === 'sign-in' ? 'Sign in' : 'Create account'}
-          </Button>
-        </form>
-        <div className="auth-card__foot">
-          {invites &&
-            (mode === 'sign-in' ? (
-              <button type="button" className="link" onClick={() => switchMode('register')}>
-                I have an invite code
-              </button>
-            ) : (
-              <button type="button" className="link" onClick={() => switchMode('sign-in')}>
-                I already have an account
-              </button>
-            ))}
-          {mode === 'sign-in' && <p>Forgot your password? Ask the person who runs this BeanLog to reset it.</p>}
-        </div>
-      </div>
-    </main>
+        )}
+        <Button type="submit" variant="primary" pending={submit.isPending} className="auth-form__submit">
+          {mode === 'sign-in' ? 'Sign in' : mode === 'register' ? 'Create account' : 'Set password'}
+        </Button>
+      </form>
+    </Shell>
   )
 }
