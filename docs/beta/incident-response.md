@@ -7,7 +7,12 @@ For the single operator of the beta (3-5 friends). Commands assume you are root 
 ## Principles
 1. **Contain first, investigate second.** Revoking access is reversible; deleting evidence is not.
 2. **Take a backup of the current state before changing anything** (`$B/backup.sh --label incident`). It is
-   encrypted and needs your private age key to open, so it is safe to keep.
+   encrypted and needs your private age key to open, so it is safe to keep, and labelled backups are never pruned by the
+   nightly run.
+   **For a data-loss or corruption incident also stop the nightly backups** (`systemctl stop beanlog-backup.timer`): each
+   night's backup of a damaged database would thin out older good ones. Copy the last good backup somewhere safe first
+   (`cp -a /var/backups/beanlog/beanlog-<good> /root/keep/`), and start the timer again (`systemctl start beanlog-backup.timer`)
+   only after recovery.
 3. **Tell the affected people** what happened, what data was involved and what you did, in plain words, as soon as
    you know. Write the facts down in `docs/beta-readiness.md` (cause, fix, follow-up) afterwards.
 4. Do not publish details that identify a friend. Keep notes minimal.
@@ -76,7 +81,8 @@ Verify identity by a call or a message from a number you already know, never by 
 | A friend's temporary password | `ops.sh reset-password` again and ask them to change it. |
 
 ### Data loss or corruption (S1/S2)
-1. Stop writes: `$B/atlas.sh apps stop beanlog`.
+1. Stop writes: `$B/atlas.sh apps stop beanlog`, and stop the nightly backup so it cannot age out good copies:
+   `systemctl stop beanlog-backup.timer`.
 2. Back up what is left (`backup.sh --label incident` still works while PostgreSQL runs).
 3. Find the last good backup (`ls -1 /var/backups/beanlog`) and rehearse it first: `restore.sh drill DIR --identity KEY`.
 4. `restore.sh live DIR --identity KEY --yes` then `deploy.sh <image>`. The previous database stays as
@@ -85,7 +91,7 @@ Verify identity by a call or a message from a number you already know, never by 
 
 ### Disk full
 `docker system df` and `du -xh /var/lib/docker/volumes | sort -h | tail`. Backups: local copies are pruned to
-`BETA_BACKUP_KEEP`; check `/var/backups/beanlog`. Journal: capped at 500 MB. Container logs: capped at 30 MB each.
+thinned to daily 7 / weekly 4 / monthly 3 (labelled ones such as `incident` and `pre-rollback` are never pruned automatically; delete old ones by hand); check `/var/backups/beanlog`. Journal: capped at 500 MB. Container logs: capped at 30 MB each.
 
 ### Certificate problems
 Public certificate (Caddy/ACME): `journalctl -u caddy | grep -i -E 'error|obtain'`. Common causes: DNS A record not

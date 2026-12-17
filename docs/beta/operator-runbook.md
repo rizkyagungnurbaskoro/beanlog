@@ -91,19 +91,33 @@ Record the results in `docs/beta-readiness.md`.
 $B/build-image.sh beanlog:beta-<new>
 $B/deploy.sh beanlog:beta-<new>
 ```
-`deploy.sh` always: (1) takes an **encrypted backup that must succeed** (pre-migration gate, DB-2) and verifies it, (2) stops
-the app (one writer, about 10-30 s of downtime), (3) runs migrations in a one-shot owner container, a failed migration is
-transactional and the previous container is started again, (4) redeploys the secret-free Atlas spec rendered from
-`beta.env`, (5) checks `/health/ready` through Atlas **and** through HTTPS, then records the release in
-`/var/lib/beanlog/releases.log`.
+`deploy.sh` always runs, under one host-wide lock (see "One operation at a time"): (1) **stops the app** (about 10-30 s of
+downtime; the alternative, backing up while it runs, leaves a window of writes that the rollback point would not contain),
+(2) takes an **encrypted backup that must succeed** and verifies it (pre-migration gate, DB-2), (3) runs migrations in a
+one-shot owner container (a failed migration is transactional and the previous container is started again), (4) redeploys the
+secret-free Atlas spec rendered from `beta.env`, (5) checks `/health/ready` through Atlas **and** through HTTPS.
+**Every outcome after step 1 is appended to `/var/lib/beanlog/releases.log`**: `result=ok` or `result=FAILED`, the image,
+`prev=` (what ran before), `backup=` (the gate backup) and `schema=before>after`, also when the script dies from an
+unexpected error. A failure before the schema could change restarts the previous container by itself.
 
-**Rollback** (`rollback.sh`):
-* Code only, when the last deploy did not change the schema: redeploys the previous image (seconds). Rehearsed.
-* After a schema change a code-only rollback is **refused** (the old image would stay down on a newer schema).
-  `rollback.sh --restore --identity KEY` restores the pre-deploy backup (everything written since is lost) and redeploys the
-  previous image. Rehearsed with a real migration pair (b3e8a5c1d7f9 to c9f4a7d2e6b1; earlier 9e4b7a2d6c15 to b3e8a5c1d7f9): data came back exactly, then the new
-  image rolled forward again. Fixing forward is usually better when users have written data.
+**Rollback** (`rollback.sh`) acts on the **last line of that log**, whatever it says (ok, FAILED, ROLLBACK), not on guesswork:
+target = its `prev`, restore point = its `backup`, schema = its `before>after`.
+* Code only, when that action did not change the schema: redeploys the target (seconds). Rehearsed, including after a failed deploy.
+* After a schema change (also a deploy that failed *after* migrating) a code-only rollback is **refused** (the old image would
+  stay down on a newer schema). `rollback.sh --restore --identity KEY` first takes a safety backup of the current state
+  (`pre-rollback`), then restores the recorded backup (everything written since is lost) and redeploys the target. Rehearsed
+  with a real migration pair (b3e8a5c1d7f9 to c9f4a7d2e6b1): N fails after migrating, the restore returns to N-1 with the
+  post-gate write gone. Fixing forward is usually better when users have written data.
+* The rollback is itself recorded (`result=ROLLBACK`, `prev` = the image just left, `backup` = the safety backup), so running
+  `rollback.sh --restore` again goes **forward** again with the data as it was just before the first rollback (rehearsed:
+  N-1, N, N-1 in a row).
 * Atlas's own `apps rollback` restores a container, never data. Do not rely on it for schema changes.
+
+### One operation at a time
+`deploy.sh`, `rollback.sh`, `restore.sh`, `backup.sh`, `migrate.sh` and `secrets.sh rotate` take an exclusive lock
+(`/run/lock/beanlog-beta.lock`). A second interactive operation is refused at once with the holder named. The nightly backup unit
+waits up to 20 minutes for the lock instead of skipping (`BETA_LOCK_WAIT`). Read-only commands (`healthcheck.sh`, `audit.sh`,
+`ops.sh`) do not lock.
 Keep at least the previous two image tags (`docker images beanlog`); never reuse or `latest` a tag.
 
 ### Image pinning (H-6)
@@ -142,22 +156,30 @@ $B/ops.sh status
 ```
 Send an invite code over a different channel than the web address. Verify a person out of band before recovery,
 unlock or reset. Deletion removes rows, photo files, sessions and the account on PostgreSQL (rehearsed, other accounts
-untouched); **backups keep the data until they rotate** (`BETA_BACKUP_KEEP` local copies, remote per its retention): say so
+untouched); **backups keep the data until they rotate** (local copies thin out to daily 7 / weekly 4 / monthly 3, remote per its retention): say so
 in the privacy notice. After an export, hand it over securely and run `$B/ops.sh admin-rm-export <name>` plus delete the host copy.
 
 ## 6. Backups, restore, drill
 * Nightly timer (`beanlog-backup.timer`, 03:30 Singapore time) runs `backup.sh`: `pg_dump -Fc` as the superuser through
   the container's local socket (so all workspaces are included) streamed into `age`, then the photo and feedback files
   streamed into `age`, `metadata.json` (schema revision, per-table row counts, file count and digest) and `SHA256SUMS`.
-  **No plaintext backup is ever written to disk.** The dump is taken first and the files second, so a photo uploaded in
-  between is at worst an orphan, never a row without its file. Result:
-  `/var/backups/beanlog/beanlog-<UTC>[-label]/`.
+  **No plaintext backup is ever written to disk.** The dump and the per-table row counts come from **one exported
+  snapshot** (`REPEATABLE READ`, `pg_dump --snapshot`), so the recorded counts are exactly what the dump holds even while people
+  write (rehearsed with a writer inserting every 30 ms). The files are listed once and the archive and its digest are made from
+  that list; the files are taken after the dump, so a photo uploaded in between is at worst an orphan, never a row without its file.
+  Result: `/var/backups/beanlog/beanlog-<UTC>[-label]/`.
+* **Retention:** unlabelled (nightly) backups are thinned to the newest of each of the last 7 days, 4 ISO weeks and 3 months
+  (`deploy/backup_retention.py`, Singapore calendar), and only verified ones count. **Labelled** backups (`pre-deploy`,
+  `pre-rollback`, `incident`, `disaster`) never count toward that and are never pruned by a nightly run; only `pre-deploy`
+  ones beyond the newest 10 are removed. Delete the others by hand when you are sure.
 * **Off-server copy:** set `BETA_BACKUP_RSYNC_DEST` (rsync over ssh to a machine that is not this server, with a
   dedicated key at `BETA_BACKUP_SSH_KEY` and a pinned host key). A failed copy fails the backup and alerts. Retention on the
   remote side is yours (suggest 14 daily, 8 weekly).
 * **Keys:** only the *public* age key is on the server. Keep the private key in a password manager **and** on paper/second
   device. Losing it makes every backup unreadable; add a second recipient line to `backup.recipients` for a spare key.
-* `backup-verify.sh DIR` checks checksums, age headers and metadata without the private key.
+* `backup-verify.sh DIR` checks checksums, age headers and metadata without the private key. A backup nobody can decrypt is
+  worthless, so the **monthly restore drill is the decryptability proof** on the server (the key is not there); with the key
+  at hand, `backup-verify.sh DIR --identity KEY` also decrypts both files completely and checks the dump header and archive.
 * **Restore drill (do monthly and after every schema change):**
   `$B/restore.sh drill /var/backups/beanlog/beanlog-<UTC> --identity /dev/shm/key.txt`. Put the key on tmpfs and delete it
   afterwards. It restores into a scratch database and volume, compares **every table's row count** with `metadata.json`,
@@ -188,7 +210,8 @@ in the privacy notice. After an export, hand it over securely and run `$B/ops.sh
 ## 8. Security checklist (what is enforced, where)
 | Item | Mechanism |
 |---|---|
-| Only 22/80/443 reachable | ufw (default deny, SSH rate limited) + loopback-only bindings; `audit.sh` checks sockets **and** Docker-published ports (Docker bypasses ufw) |
+| Configuration guards | `load_config` refuses `BETA_TLS=internal` unless the domain is `*.localhost`/`*.test`, an unknown TLS mode, and a malformed `BETA_ACME_EMAIL` |
+| Only 22/80/443 reachable | ufw (default deny, SSH rate limited) + loopback-only bindings; `audit.sh` checks TCP and UDP sockets **and** every Docker-published port, including a specific non-loopback IP (Docker bypasses ufw; Caddy's UDP 443 HTTP/3 socket is tolerated because ufw leaves it closed) |
 | Cloud metadata (169.254.169.254) unreachable from containers | `beanlog-docker-user.service` inserts a REJECT rule in `DOCKER-USER` (A-9); verified with a container probe |
 | Atlas controller private | loopback `127.0.0.1:9000`, bearer token, 401 without it; token in `/etc/atlas/controller.env` (root, 0600) |
 | Secrets are files | `/etc/beanlog/secrets` (root, 0700): app, migrate, admin, pg directories mounted read-only into only the container that needs them; read through `*_PASSWORD_FILE`; absent from `docker inspect` and the Atlas spec (checked by grepping the real values) |
@@ -199,10 +222,10 @@ Keep the OS patched (`unattended-upgrades`) and reboot for kernel updates in a q
 come from their own apt repositories and update with `apt upgrade`.
 
 ### Rotating secrets
-* **Database role password:** `docker exec -i beanlog-pg psql -U postgres -c "ALTER ROLE beanlog_app PASSWORD '<new>'"`
-  (type it via stdin, not argv), write the same value to `/etc/beanlog/secrets/master/pg-app.pass`, run `$B/secrets.sh init`
-  (re-distributes without regenerating anything that exists) and restart the app (`$B/atlas.sh apps restart beanlog`).
-  Owner and maintenance roles work the same way (they are only used by one-shot containers: no restart needed).
+* **Database role password:** `$B/secrets.sh rotate app` (or `owner`, `maint`). It makes a new random password, applies
+  `ALTER ROLE` **through stdin** (never an argument or the shell history), then replaces the master file and redistributes the
+  per-container copies. For `app` restart the app afterwards (`$B/atlas.sh apps restart beanlog`); owner and maintenance
+  are only read by one-shot containers. Rehearsed: the old password is refused, the app and `ops.sh` work with the new ones.
 * **PostgreSQL server certificate (2 years):** `$B/secrets.sh renew-cert && docker restart beanlog-pg`. The check warns 30 days before.
 * **Atlas token:** edit `ATLAS_API_TOKEN` in `/etc/atlas/controller.env`, `systemctl restart atlas-controller`.
 * **Private CA (10 years):** delete `/etc/beanlog/secrets/ca` and `pg/server.*`, run `secrets.sh init`, restart both containers.
