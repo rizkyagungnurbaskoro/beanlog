@@ -1,0 +1,128 @@
+#!/usr/bin/env bash
+# Shared helpers for the closed-beta host scripts. Source it; do not run it.
+# shellcheck shell=bash
+set -euo pipefail
+
+BETA_ETC="${BETA_ETC:-/etc/beanlog}"
+BETA_STATE="${BETA_STATE:-/var/lib/beanlog}"
+BETA_HOME="${BETA_HOME:-/opt/beanlog}"
+SECRETS="$BETA_ETC/secrets"
+ATLAS_ENV=/etc/atlas/controller.env
+
+die() { printf '%s: %s\n' "$(basename "$0")" "$*" >&2; exit 1; }
+log() { printf '%s %s\n' "$(date -u +%FT%TZ)" "$*"; }
+need_root() { [ "$(id -u)" -eq 0 ] || die "run as root (sudo)"; }
+
+load_config() {
+    [ -r "$BETA_ETC/beta.env" ] || die "missing $BETA_ETC/beta.env (copy deploy/beta/beta.env.example)"
+    # shellcheck disable=SC1091
+    set -a; . "$BETA_ETC/beta.env"; set +a
+    BETA_APP="${BETA_APP:-beanlog}"
+    : "${BETA_BASE_DOMAIN:?BETA_BASE_DOMAIN is not set}"
+    BETA_TLS="${BETA_TLS:-acme}"
+    BETA_TIMEZONE="${BETA_TIMEZONE:-Asia/Singapore}"
+    BETA_PG_IMAGE="${BETA_PG_IMAGE:-postgres:18-alpine}"
+    BETA_PG_MEMORY="${BETA_PG_MEMORY:-512m}"
+    BETA_PG_CPUS="${BETA_PG_CPUS:-1.0}"
+    BETA_APP_MEMORY_MB="${BETA_APP_MEMORY_MB:-384}"
+    BETA_APP_CPUS="${BETA_APP_CPUS:-1.0}"
+    BETA_NETWORK_SUBNET="${BETA_NETWORK_SUBNET:-10.89.0.0/24}"
+    BETA_SSH_PORT="${BETA_SSH_PORT:-22}"
+    BETA_BACKUP_DIR="${BETA_BACKUP_DIR:-/var/backups/beanlog}"
+    BETA_BACKUP_KEEP="${BETA_BACKUP_KEEP:-14}"
+    BETA_BACKUP_RECIPIENTS="${BETA_BACKUP_RECIPIENTS:-$BETA_ETC/backup.recipients}"
+    BETA_BACKUP_RSYNC_DEST="${BETA_BACKUP_RSYNC_DEST:-}"
+    BETA_BACKUP_SSH_KEY="${BETA_BACKUP_SSH_KEY:-$SECRETS/backup_ssh_key}"
+    BETA_ALERT_CMD="${BETA_ALERT_CMD:-}"
+    PUBLIC_HOST="$BETA_APP.$BETA_BASE_DOMAIN"
+    PG_NAME=beanlog-pg
+    PG_DB=beanlog
+    NETWORK=atlas-network
+    VOL_DATA=beanlog-beta-data
+    VOL_PG=beanlog-beta-pg
+    VOL_SECRETS=beanlog-beta-secrets
+    export PUBLIC_HOST
+    case "$BETA_BASE_DOMAIN" in *[!a-z0-9.-]*|"") die "BETA_BASE_DOMAIN must be lowercase DNS labels";; esac
+}
+
+# The Docker daemon is the host's own (the default socket). Guard against a stray DOCKER_HOST/context.
+docker_guard() {
+    unset DOCKER_CONTEXT
+    export DOCKER_HOST="${BETA_DOCKER_HOST:-unix:///var/run/docker.sock}"
+}
+
+# Atlas CLI with the controller token, never printed.
+atlasctl() {
+    ( set -a; . "$ATLAS_ENV"; set +a
+      export ATLAS_HOME=/var/lib/atlas ATLAS_BASE_DOMAIN="$BETA_BASE_DOMAIN"
+      exec /usr/local/bin/atlas "$@" )
+}
+
+current_image() { [ -s "$BETA_STATE/current" ] && cat "$BETA_STATE/current" || true; }
+
+pg_psql() { docker exec -i "$PG_NAME" psql -U postgres -v ON_ERROR_STOP=1 -X -q "$@"; }
+
+url_runtime() { printf 'postgresql+psycopg://beanlog_app@%s:5432/%s?sslmode=verify-full&sslrootcert=/secrets/ca.crt' "$PG_NAME" "${1:-$PG_DB}"; }
+url_owner()   { printf 'postgresql+psycopg://beanlog_owner@%s:5432/%s?sslmode=verify-full&sslrootcert=/secrets/ca.crt' "$PG_NAME" "${1:-$PG_DB}"; }
+url_maint()   { printf 'postgresql+psycopg://beanlog_maint@%s:5432/%s?sslmode=verify-full&sslrootcert=/secrets/ca.crt' "$PG_NAME" "${1:-$PG_DB}"; }
+
+# One-shot BeanLog container with privileged credentials (migration or operator tools), kept out of
+# the serving container (finding DB-5). Usage: oneshot ROLE IMAGE [-i] [-e K=V ...] -- python-args...
+# ROLE selects the secrets directory mounted read-only at /secrets: migrate | admin.
+oneshot() {
+    local role="$1" image="$2"; shift 2
+    local flags=() envs=() db="$PG_DB" data_vol="$VOL_DATA"
+    while [ $# -gt 0 ]; do
+        case "$1" in
+            -i) flags+=(-i); shift ;;
+            -e) envs+=(-e "$2"); shift 2 ;;
+            --db) db="$2"; shift 2 ;;
+            --data-volume) data_vol="$2"; shift 2 ;;
+            --) shift; break ;;
+            *) die "oneshot: bad argument $1" ;;
+        esac
+    done
+    case "$role" in
+        migrate) envs+=(-e "BEANLOG_MIGRATION_DATABASE_URL=$(url_owner "$db")"
+                        -e BEANLOG_MIGRATION_DATABASE_PASSWORD_FILE=/secrets/db-owner.pass
+                        -e "BEANLOG_DATABASE_URL=$(url_runtime "$db")"
+                        -e BEANLOG_DATABASE_PASSWORD_FILE=/secrets/db-app.pass) ;;
+        admin)   envs+=(-e "BEANLOG_ADMIN_DATABASE_URL=$(url_maint "$db")"
+                        -e BEANLOG_ADMIN_DATABASE_PASSWORD_FILE=/secrets/db-maint.pass
+                        -e "BEANLOG_DATABASE_URL=$(url_runtime "$db")") ;;
+        *) die "oneshot: unknown role $role" ;;
+    esac
+    docker run --rm "${flags[@]}" --network "$NETWORK" --user 10001:10001 \
+        --read-only --tmpfs /tmp:rw,size=64m --cap-drop ALL --security-opt no-new-privileges \
+        --memory 256m --pids-limit 128 --log-driver none \
+        -v "$data_vol:/data" -v "$SECRETS/$role:/secrets:ro" \
+        -e BEANLOG_ENV=production -e BEANLOG_DATA_DIR=/data -e "BEANLOG_TIMEZONE=$BETA_TIMEZONE" \
+        "${envs[@]}" --entrypoint python "$image" "$@"
+}
+
+# Wait until a command succeeds: wait_for SECONDS DESCRIPTION cmd...
+wait_for() {
+    local n="$1" what="$2"; shift 2
+    local i
+    for ((i = 0; i < n; i++)); do "$@" >/dev/null 2>&1 && return 0; sleep 1; done
+    die "timed out waiting for $what"
+}
+
+alert() {
+    logger -t beanlog-beta -p user.err -- "$*" || true
+    [ -z "${BETA_ALERT_CMD:-}" ] || "$BETA_ALERT_CMD" "$*" || true
+}
+
+# HTTPS through the real ingress without DNS: connects to this host, keeps the public name for SNI/Host.
+https_local() { curl -sS --max-time 15 --resolve "$PUBLIC_HOST:443:127.0.0.1" "$@"; }
+caddy_root_ca() { echo /var/lib/caddy/.local/share/caddy/pki/authorities/local/root.crt; }
+
+ensure_network() {
+    if docker network inspect "$NETWORK" >/dev/null 2>&1; then
+        local have; have="$(docker network inspect "$NETWORK" --format '{{range .IPAM.Config}}{{.Subnet}}{{end}}')"
+        [ "$have" = "$BETA_NETWORK_SUBNET" ] || die "$NETWORK has subnet $have, expected $BETA_NETWORK_SUBNET (BEANLOG_FORWARDED_ALLOW_IPS trusts exactly that)"
+    else
+        docker network create --driver bridge --subnet "$BETA_NETWORK_SUBNET" --label atlas.managed=true "$NETWORK" >/dev/null
+        log "created $NETWORK ($BETA_NETWORK_SUBNET)"
+    fi
+}

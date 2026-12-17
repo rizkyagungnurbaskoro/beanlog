@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily BeanLog beta backup (03:30 Singapore time is 19:30 UTC)
+
+[Timer]
+OnCalendar=*-*-* 19:30:00 UTC
+RandomizedDelaySec=600
+Persistent=true
+
+[Install]
+WantedBy=timers.target

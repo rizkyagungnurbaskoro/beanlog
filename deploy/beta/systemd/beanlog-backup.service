@@ -1,0 +1,11 @@
+[Unit]
+Description=BeanLog beta encrypted backup
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/beanlog/deploy/beta/backup.sh
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=1800

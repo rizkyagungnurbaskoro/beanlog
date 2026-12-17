@@ -1,0 +1,28 @@
+[Unit]
+Description=Atlas controller (loopback API, token auth)
+After=docker.service network-online.target
+Wants=docker.service
+Requires=docker.service
+
+[Service]
+Type=simple
+User=atlas
+Group=atlas
+# Token and settings live in a root-only file; systemd reads it before dropping privileges.
+EnvironmentFile=/etc/atlas/controller.env
+ExecStart=/usr/local/bin/atlas-controller
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=90
+RuntimeDirectory=atlas
+RuntimeDirectoryMode=0755
+RuntimeDirectoryPreserve=yes
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+MemoryMax=128M
+
+[Install]
+WantedBy=multi-user.target

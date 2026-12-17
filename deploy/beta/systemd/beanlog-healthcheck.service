@@ -1,0 +1,8 @@
+[Unit]
+Description=BeanLog beta health check
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/beanlog/deploy/beta/healthcheck.sh
+TimeoutStartSec=120

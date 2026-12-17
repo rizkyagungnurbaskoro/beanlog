@@ -1,0 +1,15 @@
+[Unit]
+Description=BeanLog beta: DOCKER-USER rules (block container access to the cloud metadata address)
+After=docker.service
+Requires=docker.service
+PartOf=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+# Idempotent: -C checks, -I inserts only when missing. REJECT gives containers an immediate error.
+ExecStart=/bin/sh -c 'iptables -C DOCKER-USER -d 169.254.169.254/32 -j REJECT 2>/dev/null || iptables -I DOCKER-USER 1 -d 169.254.169.254/32 -j REJECT'
+ExecStop=/bin/sh -c 'iptables -D DOCKER-USER -d 169.254.169.254/32 -j REJECT 2>/dev/null || true'
+
+[Install]
+WantedBy=multi-user.target
