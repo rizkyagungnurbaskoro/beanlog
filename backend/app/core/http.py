@@ -21,7 +21,7 @@ from starlette.requests import Request
 from starlette.responses import FileResponse, JSONResponse, Response
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
-from app.core.config import get_settings
+from app.core.config import get_settings, normalise_origin
 
 CSRF_HEADER = "x-beanlog-csrf"
 UNSAFE = frozenset({"POST", "PUT", "PATCH", "DELETE"})
@@ -38,7 +38,7 @@ def _origin_ok(origin: "str | None", public_base_url: "str | None") -> bool:
     a cookie-authenticated request must come from exactly that origin (native clients send no Origin)."""
     if origin is None or public_base_url is None:
         return True
-    return origin.lower().rstrip("/") == public_base_url
+    return normalise_origin(origin) == public_base_url
 
 
 class ApiSecurityMiddleware:

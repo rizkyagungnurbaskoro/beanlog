@@ -82,10 +82,12 @@ class Settings(BaseSettings):
         if value is None or not value.strip():
             return None
         url = urlsplit(value.strip())
-        if url.scheme not in ("http", "https") or not url.hostname or url.path not in ("", "/") or url.query or url.fragment \
-                or url.username or url.password:
+        if url.path not in ("", "/") or url.query or url.fragment or url.username or url.password:
             raise ValueError("BEANLOG_PUBLIC_BASE_URL must be an origin such as https://beta.example.com")
-        return f"{url.scheme}://{url.netloc}".lower()
+        origin = normalise_origin(value.strip())
+        if origin is None:
+            raise ValueError("BEANLOG_PUBLIC_BASE_URL must be an origin such as https://beta.example.com")
+        return origin
 
     @property
     def public_https(self) -> bool:
@@ -176,6 +178,27 @@ class Settings(BaseSettings):
         return self._role_url(
             self.migration_database_url, self.migration_database_password_file, "BEANLOG_MIGRATION_DATABASE_URL"
         )
+
+
+def normalise_origin(raw: str) -> Optional[str]:
+    """``scheme://host[:port]`` in the form a browser sends in ``Origin``: lowercase, the host in punycode
+    (IDNA), the default port (:443 for https, :80 for http) dropped. ``None`` when ``raw`` is not an origin."""
+    try:
+        url = urlsplit(raw.strip())
+        host, port = url.hostname, url.port
+    except ValueError:
+        return None
+    if url.scheme not in ("http", "https") or not host:
+        return None
+    try:
+        host = host.encode("idna").decode("ascii").lower()
+    except UnicodeError:
+        return None
+    if ":" in host:
+        host = f"[{host}]"
+    if port is not None and port == {"http": 80, "https": 443}[url.scheme]:
+        port = None
+    return f"{url.scheme}://{host}" + (f":{port}" if port is not None else "")
 
 
 def _load_zone(name: str) -> ZoneInfo:

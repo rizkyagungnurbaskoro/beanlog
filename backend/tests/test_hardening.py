@@ -173,6 +173,23 @@ def test_preflight_prints_the_warning_and_refuses_public_without_the_ips(tmp_pat
     assert "warning" in capsys.readouterr().err
 
 
+@pytest.mark.parametrize("configured, browser", [
+    ("https://Beta.Example.test:443", "https://beta.example.test"),
+    ("https://beta.example.test/", "https://beta.example.test"),
+    ("http://beta.example.test:80", "http://beta.example.test"),
+    ("https://beta.example.test:8443", "https://beta.example.test:8443"),
+    ("https://b\u00fccher.example", "https://xn--bcher-kva.example"),
+])
+def test_public_base_url_is_normalised_to_the_form_browsers_send(configured, browser):
+    from app.core.http import _origin_ok
+
+    s = _settings(public_base_url=configured)
+    assert s.public_base_url == browser and s.public_https == browser.startswith("https")
+    assert _origin_ok(browser, s.public_base_url)
+    assert _origin_ok(browser.upper().replace("HTTPS", "https").replace("HTTP", "http"), s.public_base_url)
+    assert not _origin_ok("https://evil.example", s.public_base_url)
+
+
 def test_public_base_url_must_be_an_origin():
     assert _settings(public_base_url="https://Beta.Example.test/").public_base_url == "https://beta.example.test"
     for bad in ("beta.example.test", "ftp://x.test", "https://x.test/app", "https://u:p@x.test", "https://x.test?q=1"):
