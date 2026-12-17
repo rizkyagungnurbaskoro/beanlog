@@ -9,6 +9,8 @@ the server buffer and parse a large body; authentication itself stays in the rou
 
 from __future__ import annotations
 
+import re
+
 from starlette.datastructures import Headers
 from starlette.requests import cookie_parser
 from starlette.responses import JSONResponse
@@ -21,17 +23,15 @@ LIMITS = (
     ("/api/v1/sync/", 1024 * 1024),
     ("/api/v1/brew-observations/", 64 * 1024),
 )
-BODY_METHODS = frozenset({"POST", "PUT", "PATCH"})
+BODY_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 # Every other JSON request is capped too, before it is read into memory (the unstorable-text guard
 # reads whole JSON bodies): sign-in and the rest of /auth are tiny, normal product JSON is far below
 # the default. Photo uploads are multipart and capped by their own route.
+# Whatever the Content-Type (none, text/plain, a DELETE with a body ...): the cap applies to every
+# /api/ write. Only the raw-image routes are exempt; they stream to disk under their own size cap.
+_OWN_CAP = re.compile(r"/api/v1/(coffees/[^/]+/photos|visits/[^/]+/photos|feedback/[0-9a-f]{16}/screenshot)")
 AUTH_JSON_LIMIT = 16 * 1024
 DEFAULT_JSON_LIMIT = 256 * 1024
-
-
-def _is_json(headers: Headers) -> bool:
-    kind = headers.get("content-type", "").split(";", 1)[0].strip().lower()
-    return kind == "application/json" or kind.endswith("+json")
 
 
 def _limit(path: str) -> int | None:
@@ -68,8 +68,9 @@ class BodyLimitMiddleware:
         headers = Headers(scope=scope)
         limit = _limit(path)
         needs_credential = limit is not None
-        if limit is None and path.startswith("/api/") and _is_json(headers):
-            limit = AUTH_JSON_LIMIT if path.startswith("/api/v1/auth/") else DEFAULT_JSON_LIMIT
+        if limit is None and (path == "/api" or path.startswith("/api/")) and not _OWN_CAP.fullmatch(path):
+            small = path.startswith(("/api/v1/auth/", "/api/v1/account"))
+            limit = AUTH_JSON_LIMIT if small else DEFAULT_JSON_LIMIT
         if limit is None:
             await self.app(scope, receive, send)
             return
