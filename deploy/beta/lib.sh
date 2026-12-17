@@ -29,7 +29,6 @@ load_config() {
     BETA_NETWORK_SUBNET="${BETA_NETWORK_SUBNET:-10.89.0.0/24}"
     BETA_SSH_PORT="${BETA_SSH_PORT:-22}"
     BETA_BACKUP_DIR="${BETA_BACKUP_DIR:-/var/backups/beanlog}"
-    BETA_BACKUP_KEEP="${BETA_BACKUP_KEEP:-14}"
     BETA_BACKUP_RECIPIENTS="${BETA_BACKUP_RECIPIENTS:-$BETA_ETC/backup.recipients}"
     BETA_BACKUP_RSYNC_DEST="${BETA_BACKUP_RSYNC_DEST:-}"
     BETA_BACKUP_SSH_KEY="${BETA_BACKUP_SSH_KEY:-$SECRETS/backup_ssh_key}"
@@ -43,6 +42,32 @@ load_config() {
     VOL_SECRETS=beanlog-beta-secrets
     export PUBLIC_HOST
     case "$BETA_BASE_DOMAIN" in *[!a-z0-9.-]*|"") die "BETA_BASE_DOMAIN must be lowercase DNS labels";; esac
+    case "$BETA_TLS" in
+        acme) ;;
+        internal) case "$BETA_BASE_DOMAIN" in *.localhost|localhost|*.test|test) ;; *) die "BETA_TLS=internal (Caddy's private CA, untrusted by browsers) is only for a *.localhost or *.test rehearsal domain";; esac ;;
+        *) die "BETA_TLS must be acme or internal" ;;
+    esac
+    if [ -n "${BETA_ACME_EMAIL:-}" ]; then
+        printf '%s' "$BETA_ACME_EMAIL" | grep -Eq '^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$' || die "BETA_ACME_EMAIL is not a plain e-mail address"
+    fi
+}
+
+# One beta operation at a time (deploy, rollback, restore, backup, migrate). Children of a locked script inherit
+# BETA_LOCK_HELD and do not lock again. BETA_LOCK_WAIT=<seconds> waits (the backup timer does); default is to refuse.
+BETA_LOCKFILE="${BETA_LOCKFILE:-/run/lock/beanlog-beta.lock}"
+acquire_lock() {
+    [ "${BETA_LOCK_HELD:-}" = 1 ] && return 0
+    command -v flock >/dev/null || die "flock is missing (util-linux)"
+    mkdir -p "$(dirname "$BETA_LOCKFILE")"
+    exec 9>>"$BETA_LOCKFILE"
+    local wait="${BETA_LOCK_WAIT:-0}"
+    if [ "$wait" -gt 0 ]; then
+        flock -w "$wait" 9 || die "another beta operation still holds $BETA_LOCKFILE after ${wait}s ($(cat "$BETA_LOCKFILE" 2>/dev/null | tail -1)); skipped"
+    else
+        flock -n 9 || die "another beta operation (deploy, rollback, restore, backup) is running: $(cat "$BETA_LOCKFILE" 2>/dev/null | tail -1). Wait for it to finish."
+    fi
+    : > "$BETA_LOCKFILE"; printf 'pid %s: %s since %s\n' "$$" "$(basename "$0")" "$(date -u +%FT%TZ)" >&9
+    export BETA_LOCK_HELD=1
 }
 
 # The Docker daemon is the host's own (the default socket). Guard against a stray DOCKER_HOST/context.

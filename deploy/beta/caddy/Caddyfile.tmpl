@@ -7,6 +7,8 @@ __EMAIL_LINE__
 	servers {
 		timeouts {
 			read_header 10s
+			read_body 2m
+			write 2m
 			idle 2m
 		}
 	}

@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Host firewall (finding A-9). Idempotent.
 #   ufw: default deny inbound; allow SSH (rate limited), 80, 443.
-#   DOCKER-USER (separate systemd unit, beanlog-docker-user.service): containers cannot reach the cloud metadata
-#   address 169.254.169.254 (instance credentials), and nothing outside the host can reach container networks directly.
+#   DOCKER-USER (separate systemd unit, beanlog-docker-user.service): traffic FORWARDED from containers to the cloud metadata
+#   address 169.254.169.254 (instance credentials) is rejected. It does not filter traffic to the host itself or
+#   between containers; those are covered by loopback-only bindings and ufw.
 # ufw does not filter Docker-published ports; that is why nothing is published beyond loopback (audit.sh checks it).
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"

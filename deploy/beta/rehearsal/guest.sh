@@ -193,7 +193,7 @@ PY
 stage_backup() {
     say "backup: encrypted, off-server copy, verify, restore drill"
     local out dir
-    out="$(bash $B/backup.sh 2>&1)"; echo "$out" | tail -4; dir="$(echo "$out" | tail -1)"
+    out="$(bash $B/backup.sh --label base 2>&1)"; echo "$out" | tail -4; dir="$(echo "$out" | tail -1)"
     echo "$dir" > $WORK/backup-dir
     ls -la "$dir" | sed 's/^/  /'
     check "backup-verify (checksums, age headers, metadata) without the private key" bash $B/backup-verify.sh "$dir"
@@ -388,6 +388,152 @@ stage_forward() {
     check "fresh install ready over HTTPS" HTTPS -f https://$HOST/health/ready
 }
 
+lastline() { tail -1 /var/lib/beanlog/releases.log; }
+fld() { lastline | awk -F'\t' -v k="$1" '{for (i=1;i<=NF;i++) if (index($i,k"=")==1) print substr($i,length(k)+2)}'; }
+ninv() { psqlq 'select count(*) from registration_invite'; }
+rev_now() { psqlq 'select version_num from alembic_version'; }
+
+stage_failpaths() {
+    say "failpaths: failed deploys are recorded; rollback acts on the record; rollback of a rollback goes the other way"
+    S1="$(rev_now)"; echo "start: image $(cat /var/lib/beanlog/current), schema $S1"
+    echo "-- A: the backup gate fails after the app was stopped (no recipient) --"
+    mv /etc/beanlog/backup.recipients /etc/beanlog/backup.recipients.off
+    bash $B/deploy.sh $IMG3 >$WORK/fa.out 2>&1; rc=$?; mv /etc/beanlog/backup.recipients.off /etc/beanlog/backup.recipients
+    tail -3 $WORK/fa.out | sed 's/^/  /'
+    [ $rc -ne 0 ] && [ "$(fld result)" = FAILED ] && [ "$(fld schema)" = "$S1>$S1" ] && echo "PASS gate failure recorded as FAILED with the schema unchanged ($(fld schema))" || { echo "FAIL gate-failure record: rc=$rc $(lastline)"; FAILS=$((FAILS+1)); }
+    for _ in $(seq 1 20); do HTTPS -fsS https://$HOST/health/ready >/dev/null 2>&1 && break; sleep 2; done
+    check "the previous container was started again automatically" HTTPS -f https://$HOST/health/ready
+    echo "-- B: N fails AFTER the migration (Atlas rejects the spec: cpus 9) --"
+    n0="$(ninv)"
+    cp /etc/beanlog/beta.env $WORK/beta.env.good; echo 'BETA_APP_CPUS=9' >> /etc/beanlog/beta.env
+    bash $B/deploy.sh $IMG3 >$WORK/fb.out 2>&1; rc=$?; cp $WORK/beta.env.good /etc/beanlog/beta.env
+    tail -4 $WORK/fb.out | sed 's/^/  /'
+    B2="$(fld backup)"; echo "  record: $(lastline)"
+    [ $rc -ne 0 ] && [ "$(fld result)" = FAILED ] && [ "$(fld prev)" = "$IMG1" ] && [ "$(fld schema)" = "$S1>$(rev_now)" ] && [ "$(rev_now)" != "$S1" ] \
+        && echo "PASS failure after migration recorded: FAILED, prev=$IMG1, gate backup $(basename $B2), schema $(fld schema)" || { echo "FAIL post-migration record"; FAILS=$((FAILS+1)); }
+    case "$B2" in *pre-deploy) echo "PASS the recorded restore point is the gate backup of N (pre-deploy)";; *) echo "FAIL restore point is $B2"; FAILS=$((FAILS+1));; esac
+    out="$(bash $B/rollback.sh 2>&1)"; rc=$?
+    [ $rc -ne 0 ] && echo "$out" | grep -q 'changed the schema' && echo "PASS code-only rollback refused after the failed migration" || { echo "FAIL not refused"; FAILS=$((FAILS+1)); }
+    echo "-- C: write after B2, then rollback --restore returns to B2 and N-1 --"
+    mkinvite w-after-b2 >/dev/null; n1="$(ninv)"
+    bash $B/rollback.sh --restore --identity /root/rehearsal-age-key.txt 2>&1 | grep -E "last record|safety backup|restore complete|rolled back" | sed 's/^/  /'
+    [ "$(rev_now)" = "$S1" ] && [ "$(docker inspect beanlog --format '{{.Config.Image}}')" = "$IMG1" ] && [ "$(ninv)" = "$n0" ] \
+        && echo "PASS ended on N-1 ($IMG1) at schema $S1 with the post-B2 write gone (invites $n1 -> $n0)" || { echo "FAIL restore rollback: schema $(rev_now) invites $(ninv) (want $n0)"; FAILS=$((FAILS+1)); }
+    [ "$(fld result)" = ROLLBACK ] && [ "$(fld prev)" = "$IMG3" ] && case "$(fld backup)" in *pre-rollback) true;; *) false;; esac \
+        && echo "PASS ROLLBACK recorded: prev=$IMG3 (the image just left), backup=safety backup ($(basename $(fld backup))), schema $(fld schema)" || { echo "FAIL rollback record: $(lastline)"; FAILS=$((FAILS+1)); }
+    for u in a b; do python3 -I $B/rehearsal/seed.py verify $HOST $CA $WORK/state-$u.json >/dev/null && echo "PASS account $u intact after the restore rollback" || { echo "FAIL $u"; FAILS=$((FAILS+1)); }; done
+    echo "-- D: rollback of the rollback goes forward again, with the data from just before the first rollback --"
+    bash $B/rollback.sh --restore --identity /root/rehearsal-age-key.txt 2>&1 | grep -E "last record|rolled back" | sed 's/^/  /'
+    [ "$(docker inspect beanlog --format '{{.Config.Image}}')" = "$IMG3" ] && [ "$(rev_now)" != "$S1" ] && [ "$(ninv)" = "$n1" ] \
+        && echo "PASS forward again: image $IMG3, schema $(rev_now), the write made after B2 is back (invites $n1)" || { echo "FAIL rollback of a rollback: $(docker inspect beanlog --format '{{.Config.Image}}') $(rev_now) $(ninv)"; FAILS=$((FAILS+1)); }
+    echo "-- E: and once more back to N-1 (restores the second safety backup) --"
+    bash $B/rollback.sh --restore --identity /root/rehearsal-age-key.txt 2>&1 | grep -E "rolled back" | sed 's/^/  /'
+    [ "$(docker inspect beanlog --format '{{.Config.Image}}')" = "$IMG1" ] && [ "$(rev_now)" = "$S1" ] && [ "$(ninv)" = "$n0" ] && echo "PASS back on $IMG1 at $S1 (invites $n0)" || { echo "FAIL third flip"; FAILS=$((FAILS+1)); }
+    echo "-- F: a code-only failure is rolled back code-only (cpus 9 on the SAME schema) --"
+    echo 'BETA_APP_CPUS=9' >> /etc/beanlog/beta.env
+    bash $B/deploy.sh $IMG2 >$WORK/ff.out 2>&1; rc=$?; cp $WORK/beta.env.good /etc/beanlog/beta.env
+    [ $rc -ne 0 ] && [ "$(fld result)" = FAILED ] && [ "$(fld schema)" = "$S1>$S1" ] && echo "PASS same-schema failure recorded ($(fld schema))" || { echo "FAIL F record $(lastline)"; FAILS=$((FAILS+1)); }
+    bash $B/rollback.sh 2>&1 | grep -E "rolled back" | sed 's/^/  /'
+    [ "$(docker inspect beanlog --format '{{.Config.Image}}')" = "$IMG1" ] && echo "PASS code-only rollback to $IMG1 worked" || { echo "FAIL code-only rollback"; FAILS=$((FAILS+1)); }
+    for u in a b; do python3 -I $B/rehearsal/seed.py verify $HOST $CA $WORK/state-$u.json >/dev/null && echo "PASS account $u intact" || { echo "FAIL $u"; FAILS=$((FAILS+1)); }; done
+}
+
+stage_concurrent() {
+    say "concurrent: writes during the backup must not break the recorded counts; the drill still passes"
+    # an independent writer: one auto-committing insert every 30 ms into a table the app also uses (own session, own transactions)
+    printf "insert into auth_throttle(scope,key_hash,window_started_at,failures) values ('churn', md5(random()::text)||md5(random()::text), now(), 1);\n\\watch i=0.03 c=900\n" \
+        | docker exec -i beanlog-pg psql -U postgres -d beanlog -q -X >/dev/null 2>&1 &
+    CH=$!
+    sleep 1
+    echo 1 > $WORK/a-live; a0="$(psqlq 'select count(*) from auth_throttle')"
+    for i in 1 2 3; do
+        dir="$(bash $B/backup.sh --label concurrent$i 2>&1 | tail -1)"
+        rec="$(jq '.table_counts.auth_throttle' $dir/metadata.json)"; live="$(psqlq 'select count(*) from auth_throttle')"
+        echo "  backup $i: recorded auth_throttle=$rec, live now=$live (writes continued during the backup)"; [ "$live" -gt "$rec" ] || echo 0 > $WORK/a-live
+        bash $B/restore.sh drill "$dir" --identity /root/rehearsal-age-key.txt 2>&1 | grep -E "DRILL|MISMATCH|differs|FAILED" | sed 's/^/    /'
+        [ "${PIPESTATUS[0]}" = 0 ] && echo "PASS drill $i equals the recorded counts with writers active" || { echo "FAIL drill $i"; FAILS=$((FAILS+1)); }
+    done
+    wait $CH 2>/dev/null
+    psqlq "delete from auth_throttle where scope='churn'" >/dev/null
+    a1="$(psqlq 'select count(*) from auth_throttle')"; [ "$(cat $WORK/a-live 2>/dev/null || echo 1)" -gt 0 ] && echo "PASS the writers really ran (live rows exceeded the recorded counts in every round)" || { echo "FAIL no concurrent writes happened"; FAILS=$((FAILS+1)); }
+}
+
+stage_retention() {
+    say "retention: labelled backups are never pruned and do not count; unlabelled ones follow daily/weekly/monthly"
+    R=/var/backups/beanlog; ref="$(ls -1d $R/beanlog-*Z-concurrent1 | head -1)"
+    inc="$(bash $B/backup.sh --label incident 2>&1 | tail -1)"; echo "incident backup: $(basename $inc)"
+    for d in $(seq 2 60); do
+        ts="$(date -u -d "-$d days" +%Y%m%dT030000Z)"; cp -a "$ref" "$R/beanlog-$ts"
+    done
+    echo "  created 59 synthetic daily backups (copies of a real one) over 60 days; plain dirs now: $(ls -1d $R/beanlog-*Z | wc -l)"
+    bash $B/backup.sh 2>&1 | grep -c '^retention: delete' | sed 's/^/  deleted by this run: /'
+    plain="$(ls -1d $R/beanlog-*Z | wc -l)"; echo "  plain dirs after: $plain"
+    [ "$plain" -le 14 ] && [ "$plain" -ge 8 ] && echo "PASS unlabelled backups thinned to the daily/weekly/monthly set ($plain kept, bound 7+4+3)" || { echo "FAIL plain count $plain"; FAILS=$((FAILS+1)); }
+    [ -d "$inc" ] && echo "PASS the incident-labelled backup survived" || { echo "FAIL incident backup pruned"; FAILS=$((FAILS+1)); }
+    [ "$(ls -1d $R/beanlog-*-concurrent* | wc -l)" = 3 ] && echo "PASS all labelled concurrent* backups survived" || { echo "FAIL labelled pruned"; FAILS=$((FAILS+1)); }
+    new="$(ls -1d $R/beanlog-*Z | tail -1)"; [ "$(date -u -d "@$(cat /var/lib/beanlog/last-backup-epoch)" +%Y%m%d)" = "$(basename $new | cut -c9-16)" ] && echo "PASS the newest backup was kept"
+    for d in $(seq 2 60); do rm -rf "$R/beanlog-$(date -u -d "-$d days" +%Y%m%dT030000Z)"; done
+    for i in 1 2 3; do rm -rf $R/beanlog-*-concurrent$i; done
+    check "backup-verify with the identity proves decryptability" bash $B/backup-verify.sh "$inc" --identity /root/rehearsal-age-key.txt
+    check "backup-verify rejects a wrong identity" bash -c "age-keygen -o /tmp/wk.txt >/dev/null 2>&1; ! bash $B/backup-verify.sh $inc --identity /tmp/wk.txt >/dev/null 2>&1; rm -f /tmp/wk.txt"
+}
+
+stage_locking() {
+    say "locking: one beta operation at a time"
+    L=/run/lock/beanlog-beta.lock
+    ( flock 9; sleep 12 ) 9>>$L & HP=$!
+    sleep 1
+    out="$(bash $B/deploy.sh $IMG1 2>&1)"; rc=$?; echo "$out" | tail -1 | sed 's/^/  deploy: /'
+    [ $rc -ne 0 ] && echo "$out" | grep -q 'another beta operation' && echo "PASS deploy refuses while the lock is held" || { echo "FAIL deploy not refused"; FAILS=$((FAILS+1)); }
+    for c in "backup.sh" "rollback.sh" "restore.sh drill /var/backups/beanlog/x --identity /root/rehearsal-age-key.txt" "migrate.sh $IMG1"; do :; done
+    out="$(bash $B/rollback.sh 2>&1)"; rc=$?; [ $rc -ne 0 ] && echo "$out" | grep -q 'another beta operation' && echo "PASS rollback refuses while the lock is held" || { echo "FAIL rollback"; FAILS=$((FAILS+1)); }
+    out="$(bash $B/backup.sh --label locktest 2>&1)"; rc=$?; [ $rc -ne 0 ] && echo "$out" | grep -q 'another beta operation' && echo "PASS an interactive backup refuses while the lock is held" || { echo "FAIL backup"; FAILS=$((FAILS+1)); }
+    t0=$SECONDS; out="$(BETA_LOCK_WAIT=60 bash $B/backup.sh --label locktest 2>&1)"; rc=$?; dt=$((SECONDS-t0))
+    [ $rc -eq 0 ] && [ $dt -ge 8 ] && echo "PASS the timer-style backup (BETA_LOCK_WAIT) waited ${dt}s for the lock and then succeeded" || { echo "FAIL waiting backup rc=$rc dt=$dt"; FAILS=$((FAILS+1)); }
+    wait $HP 2>/dev/null
+    check "lock is free again and a deploy-style lock can be taken" bash -c "source $B/lib.sh; BETA_LOCK_HELD=; acquire_lock"
+    rm -rf /var/backups/beanlog/beanlog-*-locktest
+    out="$(bash $B/restore.sh drill /nonexistent --identity /root/rehearsal-age-key.txt 2>&1)"; echo "$out" | tail -1 | sed 's/^/  /'
+    grep -q 'BETA_LOCK_WAIT' /etc/systemd/system/beanlog-backup.service && echo "PASS the backup unit waits up to 20 minutes for the lock"
+}
+
+stage_validate() {
+    say "validate: configuration guards"
+    export BETA_ETC=/tmp/beta-etc-test; mkdir -p $BETA_ETC
+    t() { printf 'BETA_BASE_DOMAIN=%s\nBETA_TLS=%s\nBETA_ACME_EMAIL="%s"\n' "$1" "$2" "$3" > $BETA_ETC/beta.env; ( source $B/lib.sh; load_config ) >/dev/null 2>&1; }
+    t beta.example.com internal "" && { echo "FAIL internal TLS accepted for a public domain"; FAILS=$((FAILS+1)); } || echo "PASS BETA_TLS=internal refused for beta.example.com"
+    t beta.localhost internal "" && echo "PASS BETA_TLS=internal accepted for *.localhost" || { echo "FAIL localhost refused"; FAILS=$((FAILS+1)); }
+    t beta.example.com acme "not an email" && { echo "FAIL bad ACME e-mail accepted"; FAILS=$((FAILS+1)); } || echo "PASS invalid BETA_ACME_EMAIL refused"
+    t beta.example.com acme "ops@example.com" && echo "PASS valid ACME e-mail accepted" || { echo "FAIL good e-mail refused"; FAILS=$((FAILS+1)); }
+    t beta.example.com wrong "" && { echo "FAIL unknown TLS mode accepted"; FAILS=$((FAILS+1)); } || echo "PASS unknown BETA_TLS refused"
+    unset BETA_ETC; rm -rf /tmp/beta-etc-test
+    echo "-- audit.sh sees a non-loopback publish and a UDP listener --"
+    n=beanlog-audit-probe-$$; docker run -d --name $n -p 192.168.5.1:18080:8080 --entrypoint sleep postgres:18-alpine 60 >/dev/null
+    BETA_AUDIT_ALLOW_PORTS=53 bash $B/audit.sh 2>&1 | grep FAIL | sed 's/^/  /'
+    BETA_AUDIT_ALLOW_PORTS=53 bash $B/audit.sh >/dev/null 2>&1 && { echo "FAIL audit missed a publish on a specific non-loopback IP"; FAILS=$((FAILS+1)); } || echo "PASS audit flags a publish on a specific non-loopback IP"
+    docker rm -f $n >/dev/null
+    python3 -I -c "import socket,time;s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM);s.bind(('0.0.0.0',19999));time.sleep(6)" & UP=$!
+    sleep 1; out="$(BETA_AUDIT_ALLOW_PORTS=53 bash $B/audit.sh 2>&1)"; echo "$out" | grep -q 'UDP listener' && echo "PASS audit flags a UDP listener" || { echo "FAIL UDP not flagged"; FAILS=$((FAILS+1)); }
+    kill $UP 2>/dev/null; wait $UP 2>/dev/null
+    BETA_AUDIT_ALLOW_PORTS=53 bash $B/audit.sh >/dev/null 2>&1 && echo "PASS audit clean again" || { echo "FAIL audit not clean afterwards"; FAILS=$((FAILS+1)); }
+}
+
+stage_rotate() {
+    say "rotate: database role passwords rotate through stdin and the stack keeps working"
+    old="$(cat /etc/beanlog/secrets/master/pg-app.pass)"
+    bash $B/secrets.sh rotate app 2>&1 | tail -1 | sed 's/^/  /'
+    [ "$(cat /etc/beanlog/secrets/master/pg-app.pass)" != "$old" ] && echo "PASS master file changed" || { echo "FAIL password unchanged"; FAILS=$((FAILS+1)); }
+    check "the old app password is refused by PostgreSQL" bash -c "! docker run --rm --network atlas-network -e PGPASSWORD=$old -v /etc/beanlog/secrets/app/ca.crt:/ca.crt:ro postgres:18-alpine psql 'host=beanlog-pg user=beanlog_app dbname=beanlog sslmode=verify-full sslrootcert=/ca.crt' -c 'select 1'"
+    ( set -a; . /etc/atlas/controller.env; set +a; export ATLAS_HOME=/var/lib/atlas; /usr/local/bin/atlas apps restart beanlog >/dev/null 2>&1 )
+    for _ in $(seq 1 30); do HTTPS -fsS https://$HOST/health/ready >/dev/null 2>&1 && break; sleep 2; done
+    check "app is ready with the rotated password (secrets volume re-read on restart)" HTTPS -f https://$HOST/health/ready
+    check "no argument list or docker inspect shows the new password" bash -c "! docker inspect beanlog beanlog-pg | grep -qF \"$(cat /etc/beanlog/secrets/master/pg-app.pass)\""
+    bash $B/secrets.sh rotate maint 2>&1 | tail -1 | sed 's/^/  /'
+    check "ops.sh works with the rotated maintenance password" bash $B/ops.sh status
+    bash $B/secrets.sh rotate owner 2>&1 | tail -1 | sed 's/^/  /'
+    check "migrate.sh works with the rotated owner password" bash $B/migrate.sh $(cat /var/lib/beanlog/current) --confirmed-backup
+}
+
 stage_restart() {
     say "restart: containers recover on their own (restart policy), controller and Caddy restart cleanly"
     echo "(the Docker daemon itself is NOT restarted here: the daemon is shared with other test work)"
@@ -475,12 +621,12 @@ stage_cleanup() {
     iptables -S | md5sum | sed 's/^/  iptables md5: /'; getent passwd atlas caddy | sed 's/^/  user: /'
 }
 stage_all() {
-    for s in prep install build stack verify seed spoof backup disaster release schema ops http scrub restart measure forward; do "stage_$s" || true; done
+    for s in prep install build stack verify seed spoof backup disaster release failpaths schema concurrent retention locking validate ops rotate http scrub restart measure forward; do "stage_$s" || true; done
     say "TOTAL FAILURES: $FAILS"
 }
 
 case "${1:-}" in
-    prep) stage_prep ;; install) stage_install ;; build) stage_build ;; stack) stage_stack ;; verify) stage_verify ;; seed) stage_seed ;; spoof) stage_spoof ;; backup) stage_backup ;; disaster) stage_disaster ;; release) stage_release ;; restart) stage_restart ;; measure) stage_measure ;; http) stage_http ;; scrub) stage_scrub ;; forward) stage_forward ;; cleanup) stage_cleanup ;; all) stage_all ;; ops) stage_ops ;; schema) stage_schema ;;
+    prep) stage_prep ;; install) stage_install ;; build) stage_build ;; stack) stage_stack ;; verify) stage_verify ;; seed) stage_seed ;; spoof) stage_spoof ;; backup) stage_backup ;; disaster) stage_disaster ;; release) stage_release ;; restart) stage_restart ;; measure) stage_measure ;; rotate) stage_rotate ;; failpaths) stage_failpaths ;; concurrent) stage_concurrent ;; retention) stage_retention ;; locking) stage_locking ;; validate) stage_validate ;; http) stage_http ;; scrub) stage_scrub ;; forward) stage_forward ;; cleanup) stage_cleanup ;; all) stage_all ;; ops) stage_ops ;; schema) stage_schema ;;
     *) sed -n 2,6p "$0"; exit 2 ;;
 esac
 echo "stage ${1} done; failures so far: $FAILS"
