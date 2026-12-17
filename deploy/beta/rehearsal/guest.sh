@@ -26,6 +26,14 @@ guard() {
 }
 guard
 
+# Invite helper that works on both the old image (no --email flag) and the merged backend.
+mkinvite() {   # mkinvite NOTE [EMAIL]  -> prints the code
+    local out
+    if [ -n "${2:-}" ]; then out="$(bash $B/ops.sh invite --email "$2" --days 1 --note "$1" 2>&1)"; else out="$(bash $B/ops.sh invite --any-email --days 1 --note "$1" 2>&1)"; fi
+    case "$out" in *usage:*|*rror*) out="$(bash $B/ops.sh invite --days 1 --note "$1" 2>&1)";; esac
+    echo "$out" | grep -oE '[A-Za-z0-9_-]{20,}' | tail -1
+}
+
 stage_prep() {
     say prep
     mkdir -p /etc/beanlog
@@ -58,6 +66,7 @@ stage_install() {
 }
 stage_build() {
     say build
+    if docker image inspect $IMG1 >/dev/null 2>&1; then echo "image $IMG1 already built (cached from the first run); skipping"; return 0; fi
     local t0=$SECONDS
     bash $B/build-image.sh $IMG1 2>&1 | tail -5
     echo "build seconds: $((SECONDS-t0))"
@@ -124,8 +133,7 @@ stage_seed() {
     say "seed: two synthetic accounts, data, photo (through HTTPS)"
     pw='Rehearsal-pw-2026-xyz'
     for u in a b; do
-        out="$(bash $B/ops.sh invite --email rehearsal-$u@example.test --days 1 --note "rehearsal-$u" 2>&1)"; echo "$out" | sed 's/[A-Za-z0-9_-]\{20,\}/<code>/' | head -3
-        code="$(echo "$out" | grep -oE '[A-Za-z0-9_-]{20,}' | tail -1)"
+        code="$(mkinvite "rehearsal-$u" rehearsal-$u@example.test)"; echo "  invite code issued (${#code} chars, not printed)"
         python3 -I $B/rehearsal/seed.py register $HOST $CA rehearsal-$u@example.test "$pw" "$code" || echo "  (register not created: the account may already exist from an earlier run)"
         python3 -I $B/rehearsal/seed.py populate $HOST $CA rehearsal-$u@example.test "$pw" $WORK/state-$u.json || { echo "FAIL populate $u"; FAILS=$((FAILS+1)); }
     done
@@ -230,7 +238,7 @@ stage_disaster() {
 
 stage_release() {
     say "release: second image, redeploy keeps data, rollback, schema-change refusal"
-    bash $B/build-image.sh $IMG2 2>&1 | tail -1
+    docker image inspect $IMG2 >/dev/null 2>&1 && echo "image $IMG2 already built" || bash $B/build-image.sh $IMG2 2>&1 | tail -1
     bash $B/deploy.sh $IMG2 2>&1 | tail -3
     check_out "current release is $IMG2" "$IMG2" cat /var/lib/beanlog/current
     check_out "previous release recorded" "$IMG1" cat /var/lib/beanlog/previous
@@ -247,7 +255,7 @@ stage_release() {
     out="$(bash $B/rollback.sh 2>&1)"; rc=$?; echo "$out" | tail -2 | sed 's/^/  /'
     [ $rc -ne 0 ] && echo "$out" | grep -q 'changed the schema' && echo "PASS code-only rollback refused after a schema change" || { echo "FAIL refusal not enforced"; FAILS=$((FAILS+1)); }
     echo "-- rollback WITH data restore: a write made after the pre-deploy backup must be undone --"
-    bash $B/ops.sh invite --any-email --note written-after-backup >/dev/null 2>&1
+    mkinvite written-after-backup >/dev/null
     n1="$(psqlq 'select count(*) from registration_invite')"
     bash $B/rollback.sh --restore --identity /root/rehearsal-age-key.txt 2>&1 | grep -E "restore complete|rolled back|row counts" | sed 's/^/  /'
     n2="$(psqlq 'select count(*) from registration_invite')"
@@ -260,9 +268,9 @@ stage_release() {
 stage_ops() {
     say "ops: operator commands (invite, recovery, export, delete) against PostgreSQL"
     pw='Rehearsal-pw-2026-xyz'; E=rehearsal-c@example.test
-    code="$(bash $B/ops.sh invite --email $E --days 1 --note rehearsal-c 2>&1 | grep -oE '[A-Za-z0-9_-]{20,}' | tail -1)"
+    code="$(mkinvite rehearsal-c $E)"
     python3 -I $B/rehearsal/seed.py register $HOST $CA $E "$pw" "$code" >/dev/null && python3 -I $B/rehearsal/seed.py populate $HOST $CA $E "$pw" $WORK/state-c.json >/dev/null && echo "PASS account c created and populated"
-    id="$(bash $B/ops.sh invite --any-email --days 1 --note to-revoke 2>&1 | grep -c .)"; last="$(bash $B/ops.sh invites | tail -1 | awk '{print $1}')"
+    mkinvite to-revoke >/dev/null; last="$(bash $B/ops.sh invites | tail -1 | awk '{print $1}')"
     bash $B/ops.sh revoke-invite "$last" | sed 's/^/  /'; bash $B/ops.sh invites | tail -2 | sed 's/^/  /'
     check "revoked invite is listed as revoked" bash -c "bash $B/ops.sh invites | tail -1 | grep -q revoked"
     echo "-- lockout and unlock --"
@@ -316,7 +324,7 @@ stage_schema() {
     out="$(bash $B/rollback.sh 2>&1)"; rc=$?; echo "$out" | tail -1 | sed 's/^/  /'
     [ $rc -ne 0 ] && echo "$out" | grep -q 'changed the schema' && echo "PASS refused" || { echo "FAIL not refused"; FAILS=$((FAILS+1)); }
     echo "-- rollback with restore of the pre-migration backup, then roll forward again --"
-    bash $B/ops.sh invite --any-email --note after-migration >/dev/null 2>&1
+    mkinvite after-migration >/dev/null
     bash $B/rollback.sh --restore --identity /root/rehearsal-age-key.txt 2>&1 | grep -E "restore complete|rolled back" | sed 's/^/  /'
     back="$(psqlq 'select version_num from alembic_version')"
     [ "$back" = "$old" ] && echo "PASS schema is back at $back on $(docker inspect beanlog --format '{{.Config.Image}}')" || { echo "FAIL schema $back"; FAILS=$((FAILS+1)); }
@@ -328,9 +336,11 @@ stage_schema() {
 stage_restart() {
     say "restart: containers recover on their own (restart policy), controller and Caddy restart cleanly"
     echo "(the Docker daemon itself is NOT restarted here: the daemon is shared with other test work)"
-    docker kill beanlog >/dev/null; docker kill beanlog-pg >/dev/null
+    # A crash is simulated by SIGKILL on the container's main process from the host. (`docker kill` and `docker stop`
+    # count as deliberate stops and the unless-stopped policy then leaves the container down; see the runbook.)
+    kill -9 "$(docker inspect -f '{{.State.Pid}}' beanlog)" "$(docker inspect -f '{{.State.Pid}}' beanlog-pg)"
     for _ in $(seq 1 60); do HTTPS -fsS https://$HOST/health/ready >/dev/null 2>&1 && break; sleep 2; done
-    check "after killing the app and PostgreSQL processes the stack is ready again without intervention" HTTPS -f https://$HOST/health/ready
+    check "after a SIGKILL of the app and PostgreSQL processes the stack is ready again without intervention" HTTPS -f https://$HOST/health/ready
     docker inspect beanlog beanlog-pg --format '  {{.Name}} restarts={{.RestartCount}} status={{.State.Status}}'
     systemctl restart atlas-controller; sleep 3
     check "controller restart leaves the app serving and the controller answering" bash -c "curl -fsS --cacert $CA --resolve $HOST:443:127.0.0.1 https://$HOST/health/ready >/dev/null && source /opt/beanlog/deploy/beta/lib.sh && BETA_STATE=/var/lib/beanlog; load_config; atlasctl apps list >/dev/null"
@@ -368,17 +378,54 @@ with cf.ThreadPoolExecutor(4) as ex:
 print("requests", len(res), "ok", sum(1 for r in res if r == 200), "seconds %.1f" % (time.time() - t0))
 PY
     ( for _ in $(seq 1 12); do docker stats --no-stream --format '{{.Name}} {{.MemUsage}} {{.CPUPerc}}' beanlog beanlog-pg atlas-proxy; sleep 1; done > $WORK/stats-load.txt ) &
-    python3 -I $WORK/load.py $HOST $CA $WORK/state-a.json; wait
+    SP=$!
+    python3 -I $WORK/load.py $HOST $CA $WORK/state-a.json; wait $SP
     echo "-- peak samples during load (highest memory and CPU seen per container) --"
-    awk '{n=$1; split($2,m,"MiB"); mem=m[1]+0; cpu=$4+0; if(mem>M[n])M[n]=mem; if(cpu>C[n])C[n]=cpu} END{for(n in M) printf "  %s: peak mem %.1f MiB, peak cpu %.1f%%\n", n, M[n], C[n]}' $WORK/stats-load.txt
+    awk '{n=$1; split($2,m,"MiB"); mem=m[1]+0; cpu=$5+0; if(mem>M[n])M[n]=mem; if(cpu>C[n])C[n]=cpu} END{for(n in M) printf "  %s: peak mem %.1f MiB, peak cpu %.1f%%\n", n, M[n], C[n]}' $WORK/stats-load.txt
     echo "-- disk --"
     docker system df --format '  {{.Type}}: {{.Size}} (reclaimable {{.Reclaimable}})'
     df -h / | sed 's/^/  /'
     docker volume ls -q | grep '^beanlog' | while read -r v; do echo "  volume $v: $(docker run --rm --network none -v $v:/v:ro postgres:18-alpine du -sk /v 2>/dev/null | cut -f1) KiB"; done
 }
 
+stage_cleanup() {
+    say "cleanup: remove everything this rehearsal installed (CLEAN_KEEP_IMAGES=1 keeps the built images and Docker build cache)"
+    systemctl disable --now beanlog-backup.timer beanlog-healthcheck.timer atlas-controller caddy beanlog-docker-user.service 2>&1 | grep -v Removed | sed 's/^/  /' || true
+    ( set -a; . /etc/atlas/controller.env 2>/dev/null; set +a; export ATLAS_HOME=/var/lib/atlas
+      /usr/local/bin/atlas apps stop beanlog >/dev/null 2>&1; /usr/local/bin/atlas apps delete beanlog --yes >/dev/null 2>&1 ) || true
+    docker rm -f beanlog beanlog-pg atlas-proxy >/dev/null 2>&1 || true
+    docker network rm atlas-network >/dev/null 2>&1 || true
+    docker volume rm beanlog-beta-data beanlog-beta-pg beanlog-beta-secrets >/dev/null 2>&1 || true
+    docker volume ls -q --filter label=beanlog.drill=1 | xargs -r docker volume rm >/dev/null 2>&1 || true
+    if [ "${CLEAN_KEEP_IMAGES:-0}" != 1 ]; then docker rmi beanlog:rehearsal-1 beanlog:rehearsal-2 beanlog:rehearsal-3 alpine:latest >/dev/null 2>&1 || true; fi
+    ufw --force disable >/dev/null 2>&1 || true; ufw --force reset >/dev/null 2>&1 || true
+    iptables -D DOCKER-USER -d 169.254.169.254/32 -j REJECT 2>/dev/null || true
+    rm -f /etc/systemd/system/atlas-controller.service /etc/systemd/system/beanlog-*.service /etc/systemd/system/beanlog-*.timer
+    rm -rf /etc/systemd/system/caddy.service.d /etc/systemd/journald.conf.d/beanlog.conf
+    DEBIAN_FRONTEND=noninteractive apt-get purge -y -qq caddy ufw age rsync jq libjq1 libonig5 debian-keyring debian-archive-keyring apt-transport-https >/dev/null 2>&1 || true
+    rm -f /etc/apt/sources.list.d/caddy-stable.list /usr/share/keyrings/caddy-stable-archive-keyring.gpg
+    rm -rf /var/lib/caddy /etc/caddy /usr/local/share/ca-certificates/Caddy* 
+    getent passwd atlas >/dev/null && userdel atlas; getent group atlas >/dev/null && groupdel atlas || true
+    rm -rf /var/lib/atlas /etc/atlas /etc/beanlog /var/lib/beanlog /var/backups/beanlog /var/backups/beanlog-offsite /var/lib/beanlog-rehearsal
+    rm -f /usr/local/bin/atlas /usr/local/bin/atlas-controller /root/rehearsal-age-key.txt
+    # daemon.json: drop the two log keys the installer added (no daemon restart: the daemon is shared)
+    if [ "${CLEAN_KEEP_IMAGES:-0}" != 1 ] && command -v python3 >/dev/null; then
+        python3 -I -c "import json;p='/etc/docker/daemon.json';d=json.load(open(p));d.pop('log-driver',None);d.pop('log-opts',None);json.dump(d,open(p,'w'),indent=2)"
+    fi
+    systemctl daemon-reload; systemctl restart systemd-journald
+    if [ "${CLEAN_KEEP_IMAGES:-0}" != 1 ]; then rm -rf /opt/beanlog /opt/atlas-bin; fi
+    echo "-- state after cleanup --"
+    docker ps -a --format '  container: {{.Names}} {{.Status}}'; docker network ls --format '  network: {{.Name}}'; docker volume ls -q | sed 's/^/  volume: /'
+    dpkg -l | awk '/^ii/{print $2}' | sort > /tmp/pkgs-after.txt; echo "  packages differing from before: $(comm -3 /tmp/pkgs-before.txt /tmp/pkgs-after.txt | tr '\n' ' ')"
+    iptables -S | md5sum | sed 's/^/  iptables md5: /'; getent passwd atlas caddy | sed 's/^/  user: /'
+}
+stage_all() {
+    for s in prep install build stack verify seed spoof backup disaster release schema ops restart measure; do "stage_$s" || true; done
+    say "TOTAL FAILURES: $FAILS"
+}
+
 case "${1:-}" in
-    prep) stage_prep ;; install) stage_install ;; build) stage_build ;; stack) stage_stack ;; verify) stage_verify ;; seed) stage_seed ;; spoof) stage_spoof ;; backup) stage_backup ;; disaster) stage_disaster ;; release) stage_release ;; restart) stage_restart ;; measure) stage_measure ;; ops) stage_ops ;; schema) stage_schema ;;
+    prep) stage_prep ;; install) stage_install ;; build) stage_build ;; stack) stage_stack ;; verify) stage_verify ;; seed) stage_seed ;; spoof) stage_spoof ;; backup) stage_backup ;; disaster) stage_disaster ;; release) stage_release ;; restart) stage_restart ;; measure) stage_measure ;; cleanup) stage_cleanup ;; all) stage_all ;; ops) stage_ops ;; schema) stage_schema ;;
     *) sed -n 2,6p "$0"; exit 2 ;;
 esac
 echo "stage ${1} done; failures so far: $FAILS"
