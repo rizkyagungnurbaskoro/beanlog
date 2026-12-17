@@ -101,16 +101,27 @@ transactional and the previous container is started again, (4) redeploys the sec
 * Code only, when the last deploy did not change the schema: redeploys the previous image (seconds). Rehearsed.
 * After a schema change a code-only rollback is **refused** (the old image would stay down on a newer schema).
   `rollback.sh --restore --identity KEY` restores the pre-deploy backup (everything written since is lost) and redeploys the
-  previous image. Rehearsed with a real migration pair (9e4b7a2d6c15 to b3e8a5c1d7f9): data came back exactly, then the new
+  previous image. Rehearsed with a real migration pair (b3e8a5c1d7f9 to c9f4a7d2e6b1; earlier 9e4b7a2d6c15 to b3e8a5c1d7f9): data came back exactly, then the new
   image rolled forward again. Fixing forward is usually better when users have written data.
 * Atlas's own `apps rollback` restores a container, never data. Do not rely on it for schema changes.
 Keep at least the previous two image tags (`docker images beanlog`); never reuse or `latest` a tag.
 
 ### Image pinning (H-6)
-Floating tags are used by the Dockerfile base images and `BETA_PG_IMAGE`. Before launch, pin `BETA_PG_IMAGE` to a digest
-(`docker pull postgres:18-alpine && docker inspect --format '{{index .RepoDigests 0}}' postgres:18-alpine`) and record the
-digests of the Dockerfile base images in the release notes. Upgrading PostgreSQL major versions is a dump/restore job
-(`docs/postgresql.md` section 10); minor updates: pull the new tag, `docker rm -f beanlog-pg`, `pg-init.sh` (the volume stays).
+The Dockerfile pins both base images (`node:24-alpine`, `python:3.12-slim-bookworm`) and `beta.env.example` pins
+`BETA_PG_IMAGE` (`postgres:18-alpine`) by the digest of the **multi-arch index**, so amd64 and arm64 resolve to reviewed
+content and a registry re-tag cannot change what you build (digests resolved 2026-12-17 and rebuilt in the rehearsal).
+To refresh deliberately (monthly, or for a security fix): `$B/pin-images.sh` prints the current `name@sha256:` values; paste
+them into `Dockerfile` and `/etc/beanlog/beta.env`, rebuild, run the rehearsal or at least `restore.sh drill`, commit.
+A PostgreSQL **major** upgrade is a dump/restore job (`docs/postgresql.md` section 10); a minor refresh: set the new
+digest, `docker rm -f beanlog-pg`, `pg-init.sh` (the volume stays). Python packages are not hash-pinned yet (`requirements.txt`
+has no hashes): an owner decision for later.
+
+### The serving process and privileged variables (DB-5)
+Migration and maintenance credentials never reach the serving container: they exist only in one-shot containers
+(`migrate.sh`, `ops.sh`). As defence in depth the entrypoint also runs `python -m app.ops.runtime_env` before `exec`, which
+unsets them. Rehearsed: a container started with all of them set shows none in `/proc/<pid>/environ` of the serving
+process after `exec` (an unrelated variable survives), while `docker inspect` of that container still lists what it was
+*configured* with. That is why the real serving container is configured without them in the first place.
 
 ## 5. People
 All commands run through `$B/ops.sh`, which uses a one-shot container with the maintenance role; passwords are read at
@@ -183,7 +194,7 @@ in the privacy notice. After an export, hand it over securely and run `$B/ops.sh
 | Secrets are files | `/etc/beanlog/secrets` (root, 0700): app, migrate, admin, pg directories mounted read-only into only the container that needs them; read through `*_PASSWORD_FILE`; absent from `docker inspect` and the Atlas spec (checked by grepping the real values) |
 | Database | no published port; `hostssl` + scram only, plaintext rejected; `verify-full` with a private CA (host name `beanlog-pg`); roles are not superuser, runtime role cannot DDL; connection limits 20/5/5 |
 | Container hardening | non-root, read-only root filesystem for PostgreSQL and one-shot jobs, capabilities dropped, `no-new-privileges`, memory/CPU/pid limits |
-| TLS | Caddy automatic certificates, HTTP redirect, HSTS 6 months (also set by the app), nosniff, frame deny, 12 MB body limit |
+| TLS and limits | Caddy automatic certificates, HTTP redirect, HSTS 6 months (also set by the app), nosniff, frame deny. Request bodies: Caddy and Atlas cap at 12 MB; the app caps 16 KiB on `/auth/*` and 256 KiB on other JSON **before reading the body, with or without a content type or Content-Length** (rehearsed through Caddy: 413 for 100 KB, 400 KB, chunked and 14 MB bodies) |
 Keep the OS patched (`unattended-upgrades`) and reboot for kernel updates in a quiet hour; Docker, containerd and Caddy
 come from their own apt repositories and update with `apt upgrade`.
 
