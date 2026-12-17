@@ -230,7 +230,19 @@ def _pool_timeout_response(request: Request, exc: PoolTimeoutError) -> JSONRespo
     return _app_error_response(request, DatabaseBusyError())
 
 
+def _unhandled_response(request: Request, exc: Exception) -> JSONResponse:
+    """Any exception no handler claimed: a fixed body, never the message, type or traceback.
+    The details go to the server log (type and route only; request bodies and query strings may hold secrets)."""
+    logger.error("Unhandled %s on %s %s", type(exc).__name__, request.method, request.url.path, exc_info=exc)
+    return JSONResponse(
+        status_code=500,
+        content={"detail": "Internal server error.", "code": "internal_error"},
+        headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"},
+    )
+
+
 def register_exception_handlers(app: FastAPI) -> None:
+    app.add_exception_handler(Exception, _unhandled_response)
     app.add_exception_handler(AppError, _app_error_response)  # type: ignore[arg-type]
     app.add_exception_handler(DBAPIError, _database_error_response)  # type: ignore[arg-type]
     app.add_exception_handler(PoolTimeoutError, _pool_timeout_response)  # type: ignore[arg-type]

@@ -12,6 +12,7 @@ import os
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal, Optional
+from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
 from pydantic import Field, field_validator
@@ -55,6 +56,11 @@ class Settings(BaseSettings):
     session_absolute_ttl_s: int = 90 * 24 * 3600
     # Comma-separated host names the /api answers on (empty = any host).
     allowed_hosts: str = ""
+    # Public origin of the deployment, e.g. https://beta.example.com (no path). Enables HSTS when it is
+    # https and pins the accepted browser Origin of unsafe cookie requests (Phase 8A, S-5).
+    public_base_url: Optional[str] = None
+    # Proxy addresses uvicorn may believe X-Forwarded-* from (read by the container entrypoint too).
+    forwarded_allow_ips: Optional[str] = None
     # PostgreSQL (Phase 7B, docs/postgresql.md). The password may be kept out of the URL
     # and the environment by naming a file (Docker/Atlas secret) holding it.
     database_password_file: Optional[Path] = None
@@ -69,6 +75,21 @@ class Settings(BaseSettings):
     db_pool_timeout_s: float = Field(default=10.0, gt=0, le=120)
     db_statement_timeout_ms: int = Field(default=30_000, ge=100, le=600_000)
     db_lock_timeout_ms: int = Field(default=5_000, ge=100, le=600_000)
+
+    @field_validator("public_base_url")
+    @classmethod
+    def _validate_public_base_url(cls, value: Optional[str]) -> Optional[str]:
+        if value is None or not value.strip():
+            return None
+        url = urlsplit(value.strip())
+        if url.scheme not in ("http", "https") or not url.hostname or url.path not in ("", "/") or url.query or url.fragment \
+                or url.username or url.password:
+            raise ValueError("BEANLOG_PUBLIC_BASE_URL must be an origin such as https://beta.example.com")
+        return f"{url.scheme}://{url.netloc}".lower()
+
+    @property
+    def public_https(self) -> bool:
+        return bool(self.public_base_url) and self.public_base_url.startswith("https://")  # type: ignore[union-attr]
 
     @field_validator("timezone")
     @classmethod
@@ -200,6 +221,9 @@ def _validate_postgresql_url(url: URL, password_file: Optional[Path], name: str,
         raise ConfigError(f"{name} must use the postgresql+psycopg:// scheme (psycopg 3).")
     if not url.host or not url.database or not url.username:
         raise ConfigError(f"{name} must name a host, a user and a database.")
+    if env == "production" and url.password is not None:
+        # An inline password leaks through the environment, `docker inspect` and process listings.
+        raise ConfigError(f"{name} must not contain a password in production; keep it in the matching *_PASSWORD_FILE secret file.")
     if password_file is not None:
         if url.password is not None:
             raise ConfigError(f"{name} contains a password and {name}_PASSWORD_FILE is also set; use one.")
@@ -216,6 +240,14 @@ def _validate_postgresql_url(url: URL, password_file: Optional[Path], name: str,
             and url.host not in ("127.0.0.1", "localhost", "::1"):
         # Over any network (including a container network) production requires TLS.
         raise ConfigError(f"{name} must use sslmode=require, verify-ca or verify-full in production unless the server is on loopback.")
+    if env == "production" and url.host not in ("127.0.0.1", "localhost", "::1"):
+        # `require` encrypts but never checks who answered; verify-full checks the certificate chain AND
+        # the host name against the private CA the operator provides (DB-6).
+        if url.query.get("sslmode") != "verify-full":
+            raise ConfigError(f"{name} must use sslmode=verify-full in production (a verified connection, not just encryption).")
+        root = url.query.get("sslrootcert")
+        if not root or not Path(str(root)).is_absolute():
+            raise ConfigError(f"{name} needs sslrootcert=<absolute path of the CA file> with sslmode=verify-full in production.")
     return url
 
 

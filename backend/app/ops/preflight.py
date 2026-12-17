@@ -153,10 +153,31 @@ def _migrate(db: Path, data_dir: Path, state: SchemaState, revision: Optional[st
     print(f"preflight: migrated to {new_rev}")
 
 
+def _check_hardening(settings: Settings) -> None:
+    """Unsafe production configuration (S-5): warnings are printed, errors (public https deployment) refuse to start."""
+    from app.core.hardening import startup_problems
+
+    problems = startup_problems(settings)
+    for warning in problems.warnings:
+        print(f"preflight: warning: {warning}", file=sys.stderr)
+    if problems.errors:
+        raise PreflightError("; ".join(problems.errors))
+    if settings.database_backend == "postgresql":
+        from sqlalchemy.engine import make_url
+
+        try:
+            root = make_url(settings.resolved_database_url).query.get("sslrootcert")
+        except ConfigError as exc:
+            raise PreflightError(str(exc)) from None
+        if root and not Path(str(root)).is_file():
+            raise PreflightError("the database CA file (sslrootcert) does not exist or is not a file")
+
+
 def run(environ: Mapping[str, str], mountinfo_path: str = MOUNTINFO) -> None:
     settings = _load_settings()
     if settings.env != "production":
         raise PreflightError("BEANLOG_ENV must be production")
+    _check_hardening(settings)
     if os.geteuid() == 0:
         raise PreflightError("refusing to run as root")
     if settings.data_dir is None:

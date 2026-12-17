@@ -323,11 +323,19 @@ def vol(tmp_path, monkeypatch, pg_cluster, scratch):
     monkeypatch.setenv("BEANLOG_TIMEZONE", "UTC")
     monkeypatch.setattr(preflight.os, "geteuid", lambda: 10001)
 
-    def url(role):  # production requires an explicit sslmode; the disposable cluster has no TLS
-        return pg_cluster.url(role, scratch) + "?sslmode=disable"
+    def url(role, var):
+        """Production refuses inline passwords (DB-6): the password goes into a secret file.
+        It also requires an explicit sslmode; the disposable cluster has no TLS (loopback)."""
+        from sqlalchemy.engine import make_url
 
-    monkeypatch.setenv("BEANLOG_DATABASE_URL", url("beanlog_app"))
-    monkeypatch.setenv("BEANLOG_MIGRATION_DATABASE_URL", url("beanlog_owner"))
+        parsed = make_url(pg_cluster.url(role, scratch))
+        secret = tmp_path / f"{role}.pw"
+        secret.write_text(parsed.password + "\n")
+        monkeypatch.setenv(var, str(secret))
+        return parsed._replace(password=None).render_as_string(hide_password=False) + "?sslmode=disable"
+
+    monkeypatch.setenv("BEANLOG_DATABASE_URL", url("beanlog_app", "BEANLOG_DATABASE_PASSWORD_FILE"))
+    monkeypatch.setenv("BEANLOG_MIGRATION_DATABASE_URL", url("beanlog_owner", "BEANLOG_MIGRATION_DATABASE_PASSWORD_FILE"))
     monkeypatch.delenv("BEANLOG_ADMIN_DATABASE_URL", raising=False)
     get_settings.cache_clear()
     reset_db_state()
@@ -388,15 +396,24 @@ def test_preflight_refuses_a_damaged_schema(vol, pg_cluster, scratch, damage, me
         _run(vol)
 
 
-def test_preflight_refuses_a_privileged_runtime_role(vol, pg_cluster, scratch, monkeypatch):
+def test_preflight_refuses_a_privileged_runtime_role(vol, pg_cluster, scratch, monkeypatch, tmp_path):
     """Pointing the runtime URL at the owner (or any role that owns the tables) is refused."""
+    from sqlalchemy.engine import make_url
+
     pg_cluster.migrate(scratch)
-    monkeypatch.setenv("BEANLOG_DATABASE_URL", pg_cluster.url("beanlog_owner", scratch) + "?sslmode=disable")
-    get_settings.cache_clear()
+
+    def as_role(role):  # production keeps the password in a file (DB-6)
+        parsed = make_url(pg_cluster.url(role, scratch))
+        secret = tmp_path / f"{role}.runtime.pw"
+        secret.write_text(parsed.password + "\n")
+        monkeypatch.setenv("BEANLOG_DATABASE_PASSWORD_FILE", str(secret))
+        monkeypatch.setenv("BEANLOG_DATABASE_URL", parsed._replace(password=None).render_as_string(hide_password=False) + "?sslmode=disable")
+        get_settings.cache_clear()
+
+    as_role("beanlog_owner")
     with pytest.raises(PreflightError, match="owns"):
         _run(vol)
-    monkeypatch.setenv("BEANLOG_DATABASE_URL", pg_cluster.url("beanlog_maint", scratch) + "?sslmode=disable")
-    get_settings.cache_clear()
+    as_role("beanlog_maint")
     with pytest.raises(PreflightError, match="BYPASSRLS"):
         _run(vol)
 
