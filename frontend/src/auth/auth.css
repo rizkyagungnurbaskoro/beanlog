@@ -92,3 +92,12 @@
 .account-password {
   max-width: 400px;
 }
+
+/* One-time codes: wrap at any character so the whole code is visible. */
+.auth-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+  word-break: break-all;
+  resize: none;
+}

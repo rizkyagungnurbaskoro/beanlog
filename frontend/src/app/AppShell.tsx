@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { NavLink, Outlet, ScrollRestoration, useLocation, useNavigate, useSearchParams } from 'react-router'
 import { ButtonLink } from '../components/Button'
 import { Icon } from '../components/Layout'
@@ -66,6 +66,11 @@ function AccountLink({ compact = false }: { compact?: boolean }) {
 }
 
 export function AppShell() {
+  const { pathname } = useLocation()
+  // The mobile tab bar scrolls sideways: keep the current section in view.
+  useEffect(() => {
+    document.querySelector('.tabbar__link.active')?.scrollIntoView({ inline: 'center', block: 'nearest' })
+  }, [pathname])
   return (
     <div className="shell">
       <a href="#main" className="skip-link">

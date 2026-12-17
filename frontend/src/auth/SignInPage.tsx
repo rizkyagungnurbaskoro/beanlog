@@ -45,6 +45,22 @@ function Shell({ title, lede, children, foot }: { title: string; lede?: string; 
   )
 }
 
+/** Invite and recovery codes are ~50 characters: a wrapping, monospace box shows all of one. */
+function CodeInput({ value, onChange }: { value: string; onChange: (next: string) => void }) {
+  return (
+    <textarea
+      className="textarea auth-code"
+      rows={3}
+      value={value}
+      onChange={(e) => onChange(e.target.value.replace(/\s+/g, ''))}
+      autoComplete="off"
+      autoCapitalize="off"
+      spellCheck={false}
+      required
+    />
+  )
+}
+
 function LinkButton({ onClick, children }: { onClick: () => void; children: ReactNode }) {
   return (
     <button type="button" className="link" onClick={onClick}>
@@ -150,13 +166,13 @@ export function SignInPage({ onSignedIn, notice }: { onSignedIn: (state: AuthSta
         )}
         {mode === 'recover' && (
           <Field label="Recovery code" required error={fieldError('token')}>
-            <input className="input" value={recoveryCode} onChange={(e) => setRecoveryCode(e.target.value)} autoComplete="off" spellCheck={false} required />
+            <CodeInput value={recoveryCode} onChange={setRecoveryCode} />
           </Field>
         )}
         {mode === 'register' && (
           <>
             <Field label="Invite code" required error={fieldError('invite_code')}>
-              <input className="input" value={invite} onChange={(e) => setInvite(e.target.value)} autoComplete="off" spellCheck={false} required />
+              <CodeInput value={invite} onChange={setInvite} />
             </Field>
             <Field label="Name" hint="Shown only to you.">
               <input className="input" value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" maxLength={100} />
