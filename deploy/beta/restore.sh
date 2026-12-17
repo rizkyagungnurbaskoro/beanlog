@@ -22,7 +22,7 @@ while [ $# -gt 0 ]; do case "$1" in
 docker image inspect "$IMAGE" >/dev/null || die "image $IMAGE not found"
 "$HERE/backup-verify.sh" "$DIR"
 META="$DIR/metadata.json"
-TS="$(date -u +%Y%m%dT%H%M%SZ)"
+TS="$(date -u +%s)"   # lowercase digits only: safe inside unquoted SQL identifiers
 
 create_db() {   # create_db NAME : empty database with the project's ownership/grants (same SQL as the bootstrap)
     local name="$1"
@@ -40,7 +40,7 @@ restore_files() {  # restore_files VOLUME : untar into the volume as uid 10001
         -v "$1:/data" --entrypoint tar "$BETA_PG_IMAGE" -x -C /data -f -
 }
 live_counts() {  # live_counts NAME : "table|count" lines
-    printf "%s\n\\gexec\n" "select format('select %L, count(*) from %I', table_name, table_name) from information_schema.tables where table_schema='public' and table_type='BASE TABLE' order by table_name;" \
+    printf "%s \\gexec\n" "select format('select %L, count(*) from %I', table_name, table_name) from information_schema.tables where table_schema='public' and table_type='BASE TABLE' order by table_name" \
         | pg_psql -d "$1" -At -F '|' | grep -v '^$'
 }
 compare_counts() {  # compare_counts NAME : exit 1 on any difference from metadata.json

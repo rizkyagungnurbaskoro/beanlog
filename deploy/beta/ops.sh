@@ -3,7 +3,8 @@
 # role (the serving container never has privileged database credentials). Passwords are read at a hidden prompt and
 # travel on stdin only. Nothing here sends e-mail.
 #   ops.sh status
-#   ops.sh invite [--days N] [--note TEXT]        create an invite (the code is shown once)
+#   ops.sh invite --email E [--days N] [--note TEXT]   invite bound to ONE address (code shown once); --any-email for an unbound one
+#   ops.sh recovery EMAIL [--minutes N]           one-time recovery token (1-240 min, default 60) after you verified the person
 #   ops.sh invites                                 list invites (open / used / expired / revoked)
 #   ops.sh revoke-invite ID
 #   ops.sh create-account EMAIL                    for the owner's own account (hidden password prompt)
@@ -34,6 +35,8 @@ cmd="${1:-}"; shift || true
 case "$cmd" in
     status) cli status ;;
     invite) cli create-invite "$@" ;;
+    recovery) e="${1:?email}"; shift; cli issue-recovery --email "$e" "$@"
+              echo "Pass the token over a DIFFERENT channel than the address; it is shown once and works once." ;;
     invites) cli list-invites ;;
     revoke-invite) cli revoke-invite --id "${1:?id}" ;;
     create-account) prompt_pw PW; printf '%s\n' "$PW" | cli_i create-account --email "${1:?email}" --password-stdin; unset PW; cli status ;;

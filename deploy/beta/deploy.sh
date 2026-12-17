@@ -59,6 +59,6 @@ if [ "$BETA_TLS" = internal ]; then CA=(--cacert "$(caddy_root_ca)"); else CA=()
 https_local "${CA[@]}" -f "https://$PUBLIC_HOST/health/ready" >/dev/null || { log "ready behind Atlas but HTTPS ingress failed (systemctl status caddy)"; exit 1; }
 
 printf '%s\n' "$IMAGE" > "$BETA_STATE/current"
-[ -z "$previous" ] || printf '%s\n' "$previous" > "$BETA_STATE/previous"
+[ -z "$previous" ] || [ "$previous" = "$IMAGE" ] || printf '%s\n' "$previous" > "$BETA_STATE/previous"
 printf '%s\t%s\tprev=%s\tbackup=%s\tschema=%s>%s\n' "$(date -u +%FT%TZ)" "$IMAGE" "${previous:-none}" "$backup" "${before:-empty}" "$after" >> "$BETA_STATE/releases.log"
 log "deployed $IMAGE (schema ${before:-empty} -> $after). Health: https://$PUBLIC_HOST/health/ready"

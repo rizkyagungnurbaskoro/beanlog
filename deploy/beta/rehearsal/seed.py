@@ -57,7 +57,7 @@ def login(host, ca, email, password):
 def snapshot(host, ca, token, state):
     coffee = state["coffee_id"]
     s, b = call(host, ca, "GET", f"/api/v1/bags/{state['bag_id']}", token=token)
-    bag = json.loads(b)
+    bag = json.loads(b); bag = bag.get("bag", bag)
     s2, photo = call(host, ca, "GET", f"/api/v1/photos/{state['photo_id']}/file", token=token)
     return {"bag_remaining_mg": bag["remaining_weight_mg"], "photo_sha256": hashlib.sha256(photo).hexdigest(), "photo_status": s2, "bag_status": s}
 
@@ -75,11 +75,13 @@ def main():
         c = js(call(host, ca, "POST", "/api/v1/coffees", {"name": "Rehearsal Lot " + email.split("@")[0], "roaster_id": r["id"], "country": "ID", "process": "Washed"}, token=t))
         k = {"Idempotency-Key": str(uuid.uuid4())}
         bag = js(call(host, ca, "POST", f"/api/v1/coffees/{c['id']}/bags", {"purchased_weight_mg": 250000, "purchased_on": "2026-12-01", "roast_date": "2026-11-25"}, headers=k, token=t))
+        bag = bag.get("bag", bag)
         call(host, ca, "POST", f"/api/v1/bags/{bag['id']}/open", {}, headers={"Idempotency-Key": str(uuid.uuid4())}, token=t)
         s, pb = call(host, ca, "POST", f"/api/v1/coffees/{c['id']}/photos?filename=r.png", raw=png(), headers={"Content-Type": "image/png"}, token=t)
         assert s == 201, f"photo {s} {pb[:100]}"
         photo = json.loads(pb)
         brew = js(call(host, ca, "POST", "/api/v1/brews", {"bag_id": bag["id"], "method": "pour_over", "planned_dose_mg": 18000, "planned_water_mg": 288000}, headers={"Idempotency-Key": str(uuid.uuid4())}, token=t))
+        brew = brew.get("brew", brew)
         s, bb = call(host, ca, "POST", f"/api/v1/brews/{brew['id']}/complete", {"dose_mg": 18000}, headers={"Idempotency-Key": str(uuid.uuid4())}, token=t)
         assert s in (200, 201), f"brew {s} {bb[:100]}"
         state = {"email": email, "password": pw, "coffee_id": c["id"], "bag_id": bag["id"], "photo_id": photo["id"], "brew_id": brew["id"]}

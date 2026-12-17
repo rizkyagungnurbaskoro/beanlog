@@ -37,7 +37,8 @@ b="$(age_of "$BETA_STATE/last-backup-epoch")"; [ "$b" -le 36 ] && ok "last backu
 if [ -n "$BETA_BACKUP_RSYNC_DEST" ]; then o="$(age_of "$BETA_STATE/last-offsite-epoch")"; [ "$o" -le 36 ] && ok "off-server copy ${o}h ago" || fail "off-server copy ${o}h ago"; fi
 d="$(age_of "$BETA_STATE/last-drill-epoch")"; [ "$d" -le 840 ] && ok "last restore drill ${d}h ago" || warn "no restore drill in 35 days"
 
-if echo | openssl s_client -connect 127.0.0.1:443 -servername "$PUBLIC_HOST" 2>/dev/null | openssl x509 -noout -checkend $((14*86400)) >/dev/null 2>&1; then ok "public certificate valid > 14 days"; else fail "public certificate expires within 14 days or is unreadable"; fi
+if [ "$BETA_TLS" = internal ]; then ok "public certificate check skipped (Caddy internal CA issues 12-hour certificates and renews them itself)"
+elif echo | openssl s_client -connect 127.0.0.1:443 -servername "$PUBLIC_HOST" 2>/dev/null | openssl x509 -noout -checkend $((14*86400)) >/dev/null 2>&1; then ok "public certificate valid > 14 days"; else fail "public certificate expires within 14 days or is unreadable"; fi
 openssl x509 -in "$SECRETS/pg/server.crt" -noout -checkend $((30*86400)) >/dev/null 2>&1 && ok "postgres certificate valid > 30 days" || warn "postgres certificate expires within 30 days (secrets.sh renew-cert)"
 "$HERE/audit.sh" -q >/dev/null 2>&1 && ok "exposure audit" || fail "exposure audit (run audit.sh)"
 

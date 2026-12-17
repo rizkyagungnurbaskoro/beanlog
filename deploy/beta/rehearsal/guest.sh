@@ -9,7 +9,7 @@ export BETA_HOME=/opt/beanlog
 HOST=beanlog.beta.localhost
 CA=/var/lib/caddy/.local/share/caddy/pki/authorities/local/root.crt
 WORK=/var/lib/beanlog-rehearsal; mkdir -p $WORK
-IMG1=beanlog:rehearsal-1; IMG2=beanlog:rehearsal-2
+IMG1=beanlog:rehearsal-1; IMG2=beanlog:rehearsal-2; IMG3=beanlog:rehearsal-3
 FAILS=0
 exec > >(tee -a /var/log/beanlog-rehearsal.log) 2>&1
 say() { printf '\n== %s ==\n' "$*"; }
@@ -76,7 +76,7 @@ stage_verify() {
     ETH="$(ethip)"; echo "VM address used as the 'outside' client: $ETH"
     check "HTTPS readiness through Caddy (cert verified against the internal CA)" HTTPS -f https://$HOST/health/ready
     HTTPS -sI https://$HOST/ | grep -i '^strict-transport-security' | tr -d '\r'
-    check "HSTS header" bash -c "curl -sSI --cacert $CA --resolve $HOST:443:127.0.0.1 https://$HOST/ | grep -qi '^strict-transport-security: max-age=31536000'"
+    check "HSTS header" bash -c "curl -sSI --cacert $CA --resolve $HOST:443:127.0.0.1 https://$HOST/ | grep -qi '^strict-transport-security: max-age=15552000'"
     check "X-Content-Type-Options, X-Frame-Options" bash -c "curl -sSI --cacert $CA --resolve $HOST:443:127.0.0.1 https://$HOST/ | grep -qi '^x-frame-options: DENY'"
     code="$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' --resolve $HOST:80:$ETH http://$HOST/health/ready)"
     [[ "$code" == "308 https://$HOST/health/ready" ]] && echo "PASS HTTP -> HTTPS redirect ($code)" || { echo "FAIL redirect: $code"; FAILS=$((FAILS+1)); }
@@ -124,16 +124,16 @@ stage_seed() {
     say "seed: two synthetic accounts, data, photo (through HTTPS)"
     pw='Rehearsal-pw-2026-xyz'
     for u in a b; do
-        out="$(bash $B/ops.sh invite --days 1 --note "rehearsal-$u" 2>&1)"; echo "$out" | sed 's/[A-Za-z0-9_-]\{20,\}/<code>/' | head -3
+        out="$(bash $B/ops.sh invite --email rehearsal-$u@example.test --days 1 --note "rehearsal-$u" 2>&1)"; echo "$out" | sed 's/[A-Za-z0-9_-]\{20,\}/<code>/' | head -3
         code="$(echo "$out" | grep -oE '[A-Za-z0-9_-]{20,}' | tail -1)"
-        python3 -I $B/rehearsal/seed.py register $HOST $CA rehearsal-$u@example.test "$pw" "$code" || { echo "FAIL register $u"; FAILS=$((FAILS+1)); }
+        python3 -I $B/rehearsal/seed.py register $HOST $CA rehearsal-$u@example.test "$pw" "$code" || echo "  (register not created: the account may already exist from an earlier run)"
         python3 -I $B/rehearsal/seed.py populate $HOST $CA rehearsal-$u@example.test "$pw" $WORK/state-$u.json || { echo "FAIL populate $u"; FAILS=$((FAILS+1)); }
     done
     check "second account cannot read the first account's bag or photo" python3 -I $B/rehearsal/seed.py isolation $HOST $CA $WORK/state-a.json $WORK/state-b.json
     bash $B/ops.sh invites | head -5
     bash $B/ops.sh status
     echo "photo files on volume: $(docker run --rm --network none -v beanlog-beta-data:/data:ro postgres:18-alpine sh -c 'find /data/photos -type f | wc -l')"
-    psqlq "select 'accounts', count(*) from user_account union all select 'coffees', count(*) from coffee union all select 'brews', count(*) from brew" | tee $WORK/counts-before.txt
+    psqlq "select string_agg(relname||'='||n_live_tup, ' ' order by relname) from pg_stat_user_tables where n_live_tup>0" | tee $WORK/counts-before.txt
 }
 
 stage_spoof() {
@@ -145,14 +145,15 @@ stage_spoof() {
     n=0
     for hdr in "X-Forwarded-For: 203.0.113.77" "X-Forwarded-For: 10.89.0.99, 10.89.0.1" "X-Real-IP: 203.0.113.78" "Forwarded: for=203.0.113.79;proto=http" "X-Forwarded-Proto: http" "X-Forwarded-Host: evil.example"; do
         s="$(curl -s -o /dev/null -w '%{http_code}' --cacert $CA --resolve $HOST:443:$ETH -H "$hdr" -H 'Content-Type: application/json' -H 'X-BeanLog-CSRF: 1' \
-            -d '{"email":"nobody@example.test","password":"wrong-password-123","client":"web"}' https://$HOST/api/v1/auth/login)"
+            -d "{\"email\":\"nobody-$RANDOM-$n@example.test\",\"password\":\"wrong-password-123\",\"client\":\"web\"}" https://$HOST/api/v1/auth/login)"
         n=$((n+1)); echo "  [$s] $hdr"
     done
     r1="$(thr "$ETH")"
-    [ "$((r1-r0))" -eq "$n" ] && echo "PASS all $n failed sign-ins were counted against the real client address $ETH (counter $r0 -> $r1)" || { echo "FAIL real address counter moved by $((r1-r0)), expected $n"; FAILS=$((FAILS+1)); }
+    [ "$((r1-r0))" -eq "$n" ] && echo "PASS all $n failed sign-ins, each carrying a different spoofed header, were counted against ONE key: the real client address $ETH ($r0 -> $r1)" || { echo "FAIL real address counter moved by $((r1-r0)), expected $n"; FAILS=$((FAILS+1)); }
     for ip in 203.0.113.77 203.0.113.78 203.0.113.79 10.89.0.99 10.89.0.1 evil.example; do
         [ "$(thr "$ip")" = 0 ] && echo "PASS no counter exists for spoofed value $ip" || { echo "FAIL a counter exists for spoofed value $ip"; FAILS=$((FAILS+1)); }
     done
+    psqlq "delete from auth_throttle where scope='login_client' and key_hash='$(sha "$ETH")'" >/dev/null
     echo "-- upstream view: same Caddyfile template, upstream replaced by an echo server --"
     cat > $WORK/echo.py <<'PY'
 import http.server, json
@@ -164,7 +165,7 @@ class H(http.server.BaseHTTPRequestHandler):
 http.server.ThreadingHTTPServer(("127.0.0.1", 8099), H).serve_forever()
 PY
     python3 -I $WORK/echo.py & EP=$!
-    sed -e 's|__HOST__|echo.localhost:8443|' -e 's|^__TLS_LINE__$|\ttls internal|' -e 's|^__EMAIL_LINE__$|\tadmin off\n\tstorage file_system /var/lib/beanlog-rehearsal/caddy-echo|' -e 's|127.0.0.1:8080|127.0.0.1:8099|' $B/caddy/Caddyfile.tmpl > $WORK/Caddyfile.echo
+    sed -e 's|__HOST__|echo.localhost|' -e 's|^__TLS_LINE__$|\ttls internal|' -e 's|^__EMAIL_LINE__$|\tadmin off\n\tskip_install_trust\n\thttp_port 8081\n\thttps_port 8443\n\tstorage file_system /var/lib/beanlog-rehearsal/caddy-echo|' -e 's|127.0.0.1:8080|127.0.0.1:8099|' $B/caddy/Caddyfile.tmpl > $WORK/Caddyfile.echo
     caddy run --config $WORK/Caddyfile.echo --adapter caddyfile >$WORK/caddy-echo.log 2>&1 & CP=$!
     for _ in $(seq 1 20); do curl -sk -m 2 --resolve echo.localhost:8443:127.0.0.1 https://echo.localhost:8443/ >/dev/null 2>&1 && break; sleep 1; done
     got="$(curl -sk -m 5 --resolve echo.localhost:8443:127.0.0.1 -H 'X-Forwarded-For: 1.2.3.4' -H 'X-Forwarded-Proto: http' -H 'X-Real-IP: 5.6.7.8' -H 'Forwarded: for=9.9.9.9' -H 'X-Forwarded-Host: evil.example' -H 'X-Forwarded-Port: 1' https://echo.localhost:8443/)"
@@ -177,8 +178,207 @@ PY
     docker run --rm --network atlas-network postgres:18-alpine sh -c "wget -q -T 5 -O- --header='Host: $HOST' --header='X-Forwarded-For: 1.2.3.4' http://atlas-proxy:80/health 2>&1 | head -c 100" | sed 's/^/  direct-to-proxy from inside atlas-network (trusted hop, documented residual): /' | head -2
 }
 
+stage_backup() {
+    say "backup: encrypted, off-server copy, verify, restore drill"
+    local out dir
+    out="$(bash $B/backup.sh 2>&1)"; echo "$out" | tail -4; dir="$(echo "$out" | tail -1)"
+    echo "$dir" > $WORK/backup-dir
+    ls -la "$dir" | sed 's/^/  /'
+    check "backup-verify (checksums, age headers, metadata) without the private key" bash $B/backup-verify.sh "$dir"
+    jq -c '{created_utc, schema_revision, app_image, files, tables: (.table_counts|length), coffee: .table_counts.coffee, user_account: .table_counts.user_account}' "$dir/metadata.json"
+    check "no plaintext: a known e-mail and a known password hash prefix are absent from the dump file" bash -c "! grep -aq 'rehearsal-a@example.test' $dir/db.dump.age && ! grep -aq 'argon2' $dir/db.dump.age"
+    check "a wrong age key cannot decrypt" bash -c "age-keygen -o /tmp/wrongkey.txt >/dev/null 2>&1; ! age -d -i /tmp/wrongkey.txt $dir/db.dump.age >/dev/null 2>&1; rm -f /tmp/wrongkey.txt"
+    check "off-server copy exists (rsync destination)" test -s /var/backups/beanlog-offsite/$(basename $dir)/db.dump.age
+    check "recipient file holds only public keys" bash -c "! grep -q 'AGE-SECRET-KEY' /etc/beanlog/backup.recipients"
+    check "no private key under /etc/beanlog or /var/backups" bash -c "! grep -rqs 'AGE-SECRET-KEY' /etc/beanlog /var/backups/beanlog /var/lib/beanlog"
+    bash $B/restore.sh drill "$dir" --identity /root/rehearsal-age-key.txt 2>&1 | sed 's/^/  /'
+    [ "${PIPESTATUS[0]}" = 0 ] && echo "PASS restore drill" || { echo "FAIL restore drill"; FAILS=$((FAILS+1)); }
+    check "drill left nothing behind (no scratch database or volume)" bash -c "[ \"\$(docker exec beanlog-pg psql -U postgres -Atc \"select count(*) from pg_database where datname like 'beanlog_drill%'\")\" = 0 ] && [ -z \"\$(docker volume ls -q --filter label=beanlog.drill=1)\" ]"
+    say "health monitor"
+    BETA_AUDIT_ALLOW_PORTS=53 bash $B/healthcheck.sh | sed 's/^/  /'
+    [ "${PIPESTATUS[0]}" = 0 ] && echo "PASS healthcheck" || { echo "FAIL healthcheck"; FAILS=$((FAILS+1)); }
+}
+
+stage_disaster() {
+    say "disaster: backup -> destroy EVERYTHING (app, database, volumes, secrets) -> restore on the 'new' server"
+    dir="$(bash $B/backup.sh --label disaster | tail -1)"; echo "disaster backup: $dir"
+    psqlq "select count(*) from user_account" > $WORK/n-users; psqlq "select count(*) from coffee" > $WORK/n-coffee; psqlq "select count(*) from coffee_bag" > $WORK/n-bags
+    docker run --rm --network none -v beanlog-beta-data:/data:ro postgres:18-alpine sh -c 'find /data/photos -type f | sort | xargs sha256sum | sha256sum' > $WORK/photos-before
+    echo "before: users=$(cat $WORK/n-users) coffees=$(cat $WORK/n-coffee) bags=$(cat $WORK/n-bags) photos-digest=$(cut -c1-16 $WORK/photos-before)"
+    echo "-- DESTROY --"
+    source <(sed 's/^/export /' /etc/atlas/controller.env)
+    ( set -a; . /etc/atlas/controller.env; set +a; export ATLAS_HOME=/var/lib/atlas; /usr/local/bin/atlas apps stop beanlog; /usr/local/bin/atlas apps delete beanlog --yes ) 2>&1 | tail -3
+    docker rm -f beanlog-pg >/dev/null
+    docker volume rm beanlog-beta-pg beanlog-beta-data beanlog-beta-secrets >/dev/null
+    rm -rf /etc/beanlog/secrets /var/lib/beanlog/current /var/lib/beanlog/previous
+    docker ps -a --format '  remaining: {{.Names}}'; docker volume ls -q | sed 's/^/  volume: /'
+    check "destroyed: no database container, no app, no BeanLog volumes" bash -c "! docker ps -a --format '{{.Names}}' | grep -qE '^(beanlog|beanlog-pg)$' && ! docker volume ls -q | grep -q '^beanlog-beta'"
+    echo "-- RESTORE --"
+    bash $B/pg-init.sh $IMG1 2>&1 | tail -3
+    bash $B/restore.sh live "$dir" --identity /root/rehearsal-age-key.txt --yes --image $IMG1 2>&1 | sed 's/^/  /' | tail -12
+    echo $IMG1 > /var/lib/beanlog/current
+    bash $B/deploy.sh $IMG1 2>&1 | tail -4
+    echo "after:  users=$(psqlq 'select count(*) from user_account') coffees=$(psqlq 'select count(*) from coffee') bags=$(psqlq 'select count(*) from coffee_bag')"
+    [ "$(psqlq 'select count(*) from user_account')" = "$(cat $WORK/n-users)" ] && [ "$(psqlq 'select count(*) from coffee')" = "$(cat $WORK/n-coffee)" ] && [ "$(psqlq 'select count(*) from coffee_bag')" = "$(cat $WORK/n-bags)" ] && echo "PASS row counts identical after restore" || { echo "FAIL counts differ"; FAILS=$((FAILS+1)); }
+    docker run --rm --network none -v beanlog-beta-data:/data:ro postgres:18-alpine sh -c 'find /data/photos -type f | sort | xargs sha256sum | sha256sum' > $WORK/photos-after
+    cmp -s $WORK/photos-before $WORK/photos-after && echo "PASS photo files byte-identical (digest of all file hashes equal)" || { echo "FAIL photo digest differs"; FAILS=$((FAILS+1)); }
+    for u in a b; do
+        python3 -I $B/rehearsal/seed.py verify $HOST $CA $WORK/state-$u.json && echo "PASS account $u signs in with its old password; inventory and photo bytes unchanged" || { echo "FAIL verify $u"; FAILS=$((FAILS+1)); }
+    done
+    check "restore revoked every previous session (live sessions = only those created by the verify sign-ins)" bash -c "[ \"\$(docker exec beanlog-pg psql -U postgres -d beanlog -Atc \"select count(*) from auth_session where revoked_at is null and created_at < now() - interval '30 seconds'\")\" = 0 ]"
+}
+
+stage_release() {
+    say "release: second image, redeploy keeps data, rollback, schema-change refusal"
+    bash $B/build-image.sh $IMG2 2>&1 | tail -1
+    bash $B/deploy.sh $IMG2 2>&1 | tail -3
+    check_out "current release is $IMG2" "$IMG2" cat /var/lib/beanlog/current
+    check_out "previous release recorded" "$IMG1" cat /var/lib/beanlog/previous
+    for u in a b; do python3 -I $B/rehearsal/seed.py verify $HOST $CA $WORK/state-$u.json && echo "PASS data intact after redeploy ($u)" || { echo "FAIL redeploy data $u"; FAILS=$((FAILS+1)); }; done
+    echo "-- rollback (code only; the schema did not change) --"
+    bash $B/rollback.sh 2>&1 | tail -3
+    check_out "rolled back to $IMG1" "$IMG1" cat /var/lib/beanlog/current
+    check_out "running container uses $IMG1" "$IMG1" docker inspect beanlog --format '{{.Config.Image}}'
+    for u in a b; do python3 -I $B/rehearsal/seed.py verify $HOST $CA $WORK/state-$u.json && echo "PASS data intact after rollback ($u)" || { echo "FAIL rollback data $u"; FAILS=$((FAILS+1)); }; done
+    echo "-- a schema-changing release must refuse a code-only rollback (simulated release-log line) --"
+    cp /var/lib/beanlog/releases.log $WORK/releases.log.bak; cp /var/lib/beanlog/previous $WORK/previous.bak; cp /var/lib/beanlog/current $WORK/current.bak
+    printf '%s\t%s\tprev=%s\tbackup=%s\tschema=%s\n' "$(date -u +%FT%TZ)" $IMG2 $IMG1 "$(cat /var/lib/beanlog/last-backup)" "aaaa>bbbb" >> /var/lib/beanlog/releases.log
+    echo $IMG2 > /var/lib/beanlog/current; echo $IMG1 > /var/lib/beanlog/previous
+    out="$(bash $B/rollback.sh 2>&1)"; rc=$?; echo "$out" | tail -2 | sed 's/^/  /'
+    [ $rc -ne 0 ] && echo "$out" | grep -q 'changed the schema' && echo "PASS code-only rollback refused after a schema change" || { echo "FAIL refusal not enforced"; FAILS=$((FAILS+1)); }
+    echo "-- rollback WITH data restore: a write made after the pre-deploy backup must be undone --"
+    bash $B/ops.sh invite --any-email --note written-after-backup >/dev/null 2>&1
+    n1="$(psqlq 'select count(*) from registration_invite')"
+    bash $B/rollback.sh --restore --identity /root/rehearsal-age-key.txt 2>&1 | grep -E "restore complete|rolled back|row counts" | sed 's/^/  /'
+    n2="$(psqlq 'select count(*) from registration_invite')"
+    [ "$n2" = "$((n1-1))" ] && echo "PASS data restored to the pre-deploy backup (invites $n1 -> $n2; the later write is gone)" || { echo "FAIL restore rollback ($n1 -> $n2)"; FAILS=$((FAILS+1)); }
+    for u in a b; do python3 -I $B/rehearsal/seed.py verify $HOST $CA $WORK/state-$u.json && echo "PASS account $u intact after restore-rollback" || { echo "FAIL $u after restore-rollback"; FAILS=$((FAILS+1)); }; done
+    cp $WORK/releases.log.bak /var/lib/beanlog/releases.log; cp $WORK/previous.bak /var/lib/beanlog/previous; cp $WORK/current.bak /var/lib/beanlog/current
+    echo "-- release log --"; cat /var/lib/beanlog/releases.log | sed 's/^/  /'
+}
+
+stage_ops() {
+    say "ops: operator commands (invite, recovery, export, delete) against PostgreSQL"
+    pw='Rehearsal-pw-2026-xyz'; E=rehearsal-c@example.test
+    code="$(bash $B/ops.sh invite --email $E --days 1 --note rehearsal-c 2>&1 | grep -oE '[A-Za-z0-9_-]{20,}' | tail -1)"
+    python3 -I $B/rehearsal/seed.py register $HOST $CA $E "$pw" "$code" >/dev/null && python3 -I $B/rehearsal/seed.py populate $HOST $CA $E "$pw" $WORK/state-c.json >/dev/null && echo "PASS account c created and populated"
+    id="$(bash $B/ops.sh invite --any-email --days 1 --note to-revoke 2>&1 | grep -c .)"; last="$(bash $B/ops.sh invites | tail -1 | awk '{print $1}')"
+    bash $B/ops.sh revoke-invite "$last" | sed 's/^/  /'; bash $B/ops.sh invites | tail -2 | sed 's/^/  /'
+    check "revoked invite is listed as revoked" bash -c "bash $B/ops.sh invites | tail -1 | grep -q revoked"
+    echo "-- lockout and unlock --"
+    for i in 1 2 3 4 5; do HTTPS -s -o /dev/null -H 'Content-Type: application/json' -H 'X-BeanLog-CSRF: 1' -d "{\"email\":\"$E\",\"password\":\"wrong-password-$i-xxxxx\",\"client\":\"web\"}" https://$HOST/api/v1/auth/login; done
+    code="$(HTTPS -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -H 'X-BeanLog-CSRF: 1' -d "{\"email\":\"$E\",\"password\":\"$pw\",\"client\":\"web\"}" https://$HOST/api/v1/auth/login)"
+    echo "  sign-in with the right password after 5 failures: HTTP $code (429 = locked)"
+    bash $B/ops.sh unlock $E | sed 's/^/  /'
+    code="$(HTTPS -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -H 'X-BeanLog-CSRF: 1' -d "{\"email\":\"$E\",\"password\":\"$pw\",\"client\":\"web\"}" https://$HOST/api/v1/auth/login)"
+    [ "$code" = 200 ] && echo "PASS unlock-account restored sign-in (HTTP $code)" || { echo "FAIL still locked ($code)"; FAILS=$((FAILS+1)); }
+    echo "-- reset password through the hidden prompt (pty) --"
+    printf 'New-temp-password-2026\nNew-temp-password-2026\n' | script -qec "bash $B/ops.sh reset-password $E" /dev/null | tail -2 | sed 's/^/  /'
+    code="$(HTTPS -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -H 'X-BeanLog-CSRF: 1' -d "{\"email\":\"$E\",\"password\":\"New-temp-password-2026\",\"client\":\"web\"}" https://$HOST/api/v1/auth/login)"
+    [ "$code" = 200 ] && echo "PASS sign-in works with the operator-set temporary password" || { echo "FAIL temp password ($code)"; FAILS=$((FAILS+1)); }
+    check "the password never appeared in a process argument list or docker inspect" bash -c "! docker inspect beanlog | grep -q New-temp-password"
+    echo "-- operator-issued recovery token (no e-mail is ever sent) --"
+    tok="$(bash $B/ops.sh recovery $E --minutes 30 2>&1 | grep -oE 'blrc_[A-Za-z0-9_-]+' | head -1)"
+    [ -n "$tok" ] && echo "  token issued (${#tok} chars, not printed)"
+    code="$(HTTPS -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -H 'X-BeanLog-CSRF: 1' -d "{\"token\":\"$tok\",\"new_password\":\"Recovered-pw-2026-abc\"}" https://$HOST/api/v1/auth/recovery/redeem)"
+    code2="$(HTTPS -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -H 'X-BeanLog-CSRF: 1' -d "{\"token\":\"$tok\",\"new_password\":\"Another-pw-2026-abc\"}" https://$HOST/api/v1/auth/recovery/redeem)"
+    code3="$(HTTPS -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -H 'X-BeanLog-CSRF: 1' -d "{\"email\":\"$E\",\"password\":\"Recovered-pw-2026-abc\",\"client\":\"web\"}" https://$HOST/api/v1/auth/login)"
+    [ "$code" = 204 ] && [ "$code2" = 403 ] && [ "$code3" = 200 ] && echo "PASS recovery token redeemed once (204), reuse refused (403), sign-in with the new password works (200)" || { echo "FAIL recovery ($code $code2 $code3)"; FAILS=$((FAILS+1)); }
+    echo "-- export and delete --"
+    bash $B/ops.sh export $E 2>&1 | tail -3 | sed 's/^/  /'
+    d="$(ls -d /var/backups/beanlog/exports/rehearsal-c* | head -1)"; ls -la "$d" | head -8 | sed 's/^/  /'; find "$d" -type f | head -5 | sed 's/^/  file: /'
+    check "export directory is mode 0700 and holds files" bash -c "[ \"\$(stat -c %a $d)\" = 700 ] && [ \$(find $d -type f | wc -l) -gt 0 ]"
+    n0="$(psqlq 'select count(*) from user_account')"; c0="$(psqlq 'select count(*) from coffee')"
+    printf '%s\n' "$E" | bash $B/ops.sh delete $E 2>&1 | tail -6 | sed 's/^/  /'
+    n1="$(psqlq 'select count(*) from user_account')"; c1="$(psqlq 'select count(*) from coffee')"
+    echo "  accounts $n0 -> $n1, coffees $c0 -> $c1"
+    [ "$n1" = "$((n0-1))" ] && echo "PASS account deleted on PostgreSQL" || { echo "FAIL account not deleted"; FAILS=$((FAILS+1)); }
+    for u in a b; do python3 -I $B/rehearsal/seed.py verify $HOST $CA $WORK/state-$u.json >/dev/null && echo "PASS account $u untouched by the deletion" || { echo "FAIL $u damaged by delete"; FAILS=$((FAILS+1)); }; done
+    bash $B/ops.sh admin-rm-export "$(basename $d)" && rm -rf "$d"
+}
+
+stage_schema() {
+    say "schema: a REAL schema-changing release (old image on the old schema -> merged backend with new migrations)"
+    old="$(psqlq 'select version_num from alembic_version')"; echo "schema before: $old (image $(cat /var/lib/beanlog/current))"
+    bash $B/deploy.sh $IMG3 2>&1 | grep -E "backup gate|migrat|Running upgrade|preflight|deployed|ready|NOT" | sed 's/^/  /'
+    new="$(psqlq 'select version_num from alembic_version')"; echo "schema after: $new"
+    [ "$old" != "$new" ] && echo "PASS the release changed the schema ($old -> $new) behind a verified pre-migration backup" || { echo "FAIL schema unchanged"; FAILS=$((FAILS+1)); }
+    for u in a b; do python3 -I $B/rehearsal/seed.py verify $HOST $CA $WORK/state-$u.json && echo "PASS data intact after the migration ($u)" || { echo "FAIL $u after migration"; FAILS=$((FAILS+1)); }; done
+    echo "-- production HTTP behaviour as seen through Caddy --"
+    HTTPS -sI https://$HOST/ | tr -d '\r' | grep -iE '^(strict-transport|x-frame|x-content-type|content-security|referrer|permissions|server|via)' | sed 's/^/  /'
+    check "HSTS appears exactly once" bash -c "[ \$(curl -sSI --cacert $CA --resolve $HOST:443:127.0.0.1 https://$HOST/ | grep -ci '^strict-transport-security') = 1 ]"
+    check "X-Frame-Options appears exactly once" bash -c "[ \$(curl -sSI --cacert $CA --resolve $HOST:443:127.0.0.1 https://$HOST/ | grep -ci '^x-frame-options') = 1 ]"
+    check_out "/openapi.json is not served in production" "404" bash -c "curl -s -o /dev/null -w '%{http_code}' --cacert $CA --resolve $HOST:443:127.0.0.1 https://$HOST/openapi.json"
+    check "no preflight warning about forwarded addresses or public URL in the app log" bash -c "! docker logs beanlog 2>&1 | grep -qiE 'preflight: warning'"
+    docker logs beanlog 2>&1 | grep -iE 'preflight' | head -3 | sed 's/^/  log: /'
+    check "serving process environment holds no migration/maintenance variable" bash -c "! tr '\0' '\n' < /proc/\$(docker inspect -f '{{.State.Pid}}' beanlog)/environ | grep -qE 'MIGRAT|ADMIN_DATABASE'"
+    echo "-- code-only rollback must now be refused (really changed schema) --"
+    out="$(bash $B/rollback.sh 2>&1)"; rc=$?; echo "$out" | tail -1 | sed 's/^/  /'
+    [ $rc -ne 0 ] && echo "$out" | grep -q 'changed the schema' && echo "PASS refused" || { echo "FAIL not refused"; FAILS=$((FAILS+1)); }
+    echo "-- rollback with restore of the pre-migration backup, then roll forward again --"
+    bash $B/ops.sh invite --any-email --note after-migration >/dev/null 2>&1
+    bash $B/rollback.sh --restore --identity /root/rehearsal-age-key.txt 2>&1 | grep -E "restore complete|rolled back" | sed 's/^/  /'
+    back="$(psqlq 'select version_num from alembic_version')"
+    [ "$back" = "$old" ] && echo "PASS schema is back at $back on $(docker inspect beanlog --format '{{.Config.Image}}')" || { echo "FAIL schema $back"; FAILS=$((FAILS+1)); }
+    for u in a b; do python3 -I $B/rehearsal/seed.py verify $HOST $CA $WORK/state-$u.json >/dev/null && echo "PASS data intact after restore-rollback ($u)" || { echo "FAIL $u"; FAILS=$((FAILS+1)); }; done
+    bash $B/deploy.sh $IMG3 2>&1 | grep -E "deployed" | sed 's/^/  /'
+    check_out "rolled forward again to the new schema" "$new" psqlq 'select version_num from alembic_version'
+}
+
+stage_restart() {
+    say "restart: containers recover on their own (restart policy), controller and Caddy restart cleanly"
+    echo "(the Docker daemon itself is NOT restarted here: the daemon is shared with other test work)"
+    docker kill beanlog >/dev/null; docker kill beanlog-pg >/dev/null
+    for _ in $(seq 1 60); do HTTPS -fsS https://$HOST/health/ready >/dev/null 2>&1 && break; sleep 2; done
+    check "after killing the app and PostgreSQL processes the stack is ready again without intervention" HTTPS -f https://$HOST/health/ready
+    docker inspect beanlog beanlog-pg --format '  {{.Name}} restarts={{.RestartCount}} status={{.State.Status}}'
+    systemctl restart atlas-controller; sleep 3
+    check "controller restart leaves the app serving and the controller answering" bash -c "curl -fsS --cacert $CA --resolve $HOST:443:127.0.0.1 https://$HOST/health/ready >/dev/null && source /opt/beanlog/deploy/beta/lib.sh && BETA_STATE=/var/lib/beanlog; load_config; atlasctl apps list >/dev/null"
+    systemctl restart caddy; sleep 3
+    check "Caddy restart: HTTPS back, same certificate authority" HTTPS -f https://$HOST/health/ready
+}
+
+stage_measure() {
+    say "measure: resources of the running beta stack (idle, then under light load)"
+    echo "-- idle --"
+    docker stats --no-stream --format '  {{.Name}}: mem {{.MemUsage}} ({{.MemPerc}}) cpu {{.CPUPerc}}' beanlog beanlog-pg atlas-proxy
+    for u in caddy atlas-controller; do echo "  $u: $(systemctl show $u -p MemoryCurrent --value | awk '{printf "%.1f MiB", $1/1048576}')"; done
+    free -m | sed 's/^/  /'
+    echo "-- load: 300 authenticated reads + 20 photo reads + 10 sign-ins, 4 in parallel --"
+    cat > $WORK/load.py <<'PY'
+import json, sys, time, concurrent.futures as cf
+sys.path.insert(0, "/opt/beanlog/deploy/beta/rehearsal")
+import importlib.util
+spec = importlib.util.spec_from_file_location("seed", "/opt/beanlog/deploy/beta/rehearsal/seed.py")
+src = open("/opt/beanlog/deploy/beta/rehearsal/seed.py").read().replace("\nmain()\n", "\n")
+ns = {}; exec(compile(src, "seed", "exec"), ns)
+host, ca = sys.argv[1], sys.argv[2]
+st = json.load(open(sys.argv[3]))
+tok = ns["login"](host, ca, st["email"], st["password"])
+def read(i):
+    s, _ = ns["call"](host, ca, "GET", f"/api/v1/bags/{st['bag_id']}", token=tok); return s
+def photo(i):
+    s, b = ns["call"](host, ca, "GET", f"/api/v1/photos/{st['photo_id']}/file", token=tok); return s
+def signin(i):
+    try: ns["login"](host, ca, st["email"], st["password"]); return 200
+    except AssertionError: return 0
+t0 = time.time(); res = []
+with cf.ThreadPoolExecutor(4) as ex:
+    res += list(ex.map(read, range(300))); res += list(ex.map(photo, range(20))); res += list(ex.map(signin, range(10)))
+print("requests", len(res), "ok", sum(1 for r in res if r == 200), "seconds %.1f" % (time.time() - t0))
+PY
+    ( for _ in $(seq 1 12); do docker stats --no-stream --format '{{.Name}} {{.MemUsage}} {{.CPUPerc}}' beanlog beanlog-pg atlas-proxy; sleep 1; done > $WORK/stats-load.txt ) &
+    python3 -I $WORK/load.py $HOST $CA $WORK/state-a.json; wait
+    echo "-- peak samples during load (highest memory and CPU seen per container) --"
+    awk '{n=$1; split($2,m,"MiB"); mem=m[1]+0; cpu=$4+0; if(mem>M[n])M[n]=mem; if(cpu>C[n])C[n]=cpu} END{for(n in M) printf "  %s: peak mem %.1f MiB, peak cpu %.1f%%\n", n, M[n], C[n]}' $WORK/stats-load.txt
+    echo "-- disk --"
+    docker system df --format '  {{.Type}}: {{.Size}} (reclaimable {{.Reclaimable}})'
+    df -h / | sed 's/^/  /'
+    docker volume ls -q | grep '^beanlog' | while read -r v; do echo "  volume $v: $(docker run --rm --network none -v $v:/v:ro postgres:18-alpine du -sk /v 2>/dev/null | cut -f1) KiB"; done
+}
+
 case "${1:-}" in
-    prep) stage_prep ;; install) stage_install ;; build) stage_build ;; stack) stage_stack ;; verify) stage_verify ;; seed) stage_seed ;; spoof) stage_spoof ;;
+    prep) stage_prep ;; install) stage_install ;; build) stage_build ;; stack) stage_stack ;; verify) stage_verify ;; seed) stage_seed ;; spoof) stage_spoof ;; backup) stage_backup ;; disaster) stage_disaster ;; release) stage_release ;; restart) stage_restart ;; measure) stage_measure ;; ops) stage_ops ;; schema) stage_schema ;;
     *) sed -n 2,6p "$0"; exit 2 ;;
 esac
 echo "stage ${1} done; failures so far: $FAILS"

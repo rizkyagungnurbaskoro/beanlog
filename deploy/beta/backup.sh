@@ -32,7 +32,7 @@ docker exec "$PG_NAME" pg_dump -U postgres -Fc --no-owner -d "$PG_DB" | age -R "
 
 # 2. facts recorded at dump time: schema revision and exact row counts per table (used by the restore drill)
 revision="$(pg_psql -d "$PG_DB" -At -c 'select version_num from alembic_version' | head -1)"
-counts="$(printf "%s\n\\gexec\n" "select format('select %L, count(*) from %I', table_name, table_name) from information_schema.tables where table_schema='public' and table_type='BASE TABLE' order by table_name;" \
+counts="$(printf "%s \\gexec\n" "select format('select %L, count(*) from %I', table_name, table_name) from information_schema.tables where table_schema='public' and table_type='BASE TABLE' order by table_name" \
     | pg_psql -d "$PG_DB" -At -F '|' | grep -v '^$')"
 [ -n "$counts" ] || die "could not read table counts"
 

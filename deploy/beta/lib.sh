@@ -97,6 +97,8 @@ oneshot() {
         --memory 256m --pids-limit 128 --log-driver none \
         -v "$data_vol:/data" -v "$SECRETS/$role:/secrets:ro" \
         -e BEANLOG_ENV=production -e BEANLOG_DATA_DIR=/data -e "BEANLOG_TIMEZONE=$BETA_TIMEZONE" \
+        -e "BEANLOG_PUBLIC_BASE_URL=https://$PUBLIC_HOST" -e "BEANLOG_FORWARDED_ALLOW_IPS=$BETA_NETWORK_SUBNET" \
+        -e "BEANLOG_ALLOWED_HOSTS=$PUBLIC_HOST" \
         "${envs[@]}" --entrypoint python "$image" "$@"
 }
 
