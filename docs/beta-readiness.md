@@ -124,3 +124,23 @@ Branch `feat/beta-readiness`. Endpoint contract: `docs/contracts/beta-account-ap
 | DB-5 | **partly** | The serving process drops the migration and maintenance variables at start, and `python -m app.ops.runtime_env` prints `unset` lines for the entrypoint. This does **not** remove them from `/proc/<pid>/environ` or `docker inspect`; a separate one-shot migration/operator container is still needed. |
 | DB-3/DB-4 | **open (owner decision)** | The new purge function adds one more call the runtime role can make for any workspace id it knows (it checks the user owns that workspace). Same residual risk as DB-3/DB-4. |
 | Review fixes (backend) | **done** | Body cap on every `/api` write regardless of Content-Type or method; account deletion serialised with workspace writes (PostgreSQL migration `c9f4a7d2e6b1`, now the PostgreSQL head) and writes to a deleted workspace refused (`session_invalid`); feedback purged and exported with the account; `list-feedback` escapes control characters; JPEG motion-photo trailers truncated at the primary EOI; `BEANLOG_PUBLIC_BASE_URL` normalised to the browser `Origin` form; export needs same-origin, 2 at once, zip capped at 200 MB. |
+
+## Progress ledger (checkpoint 3, 2026-12-17 21:20 WIB, integration)
+Branch `feat/beta-readiness` (BeanLog, local, unpushed, **not merged to main**). Brew Bench: `feature/phase-7f-reliability` in `~/brew-bench-worktrees/phase-7f` (unmerged). Atlas: untouched (`a746107`).
+Integrated here: backend (checkpoint 2 + review fixes), frontend (`feat/beta-frontend`, `-2`), deploy package (`feat/beta-deploy`, `-2`, `-3`), acceptance scripts (`c5552a5`).
+
+| Gate | Result (run this day) |
+|---|---|
+| SQLite backend suite (integrator re-run on merged head) | 1461 passed, 256 skipped (PostgreSQL-only), 0 failed |
+| PostgreSQL 16 tier (backend agent, Colima `atlas-test`) | 1448 passed, 269 skipped, 0 failed. PG 15/18 not run |
+| Frontend | lint clean, `tsc -b` clean, 46 unit tests pass (integrator re-run) |
+| Browser acceptance (real backend, production mode, https host mapping) | 23/23: CSP clean, invite, register, coffee+bag+photo, recovery, export JSON/ZIP, feedback, delete |
+| Multi-user HTTP acceptance (3 concurrent users, 78 cross-account routes, sync, recovery, rate limits) | SQLite 112/112, PostgreSQL 16 112/112 |
+| Linux rehearsal (Ubuntu VM on Colima `atlas-test`) | 158 checks, 0 failing after fixing one test bug: install, Caddy HTTPS, spoofing, secrets, verify-full, backup/restore drill, forward migration, failed-deploy rollback, locking, retention, operator CLIs |
+| Independent reviews | backend (1 P1 + 7 P2, all fixed); deploy + iOS (0 P0, 5 P1: 4 deploy fixed and rehearsed; iOS duplicate-brew P1 handed to the iOS agent, see its report) |
+
+Open, by severity
+- P0 for the external launch (owner-only): server, domain/DNS, backup target, age key, real ACME/reboot/port-scan acceptance; Apple membership and App Store Connect record; public HTTPS beta hostname set as `BEANLOG_BETA_SERVER`; privacy-notice URL and owner placeholders.
+- P1: DB-3/DB-4 accepted as residual risk for a 3-5 person cohort (owner may overrule); DB-5 completed only for `/proc` (separate migration container remains the real fix); Python requirements not hash-pinned; background sync and local notifications not implemented; Package.resolved decision (H-5).
+- P2: PG 15/18 untested; amd64 images unexercised; account-purge function callable by the runtime role for workspaces it can name.
+Next executable task: merge the iOS branch after its confirmation run and re-check this table; owner actions are in `docs/testflight-beta.md` (Brew Bench) and `docs/beta/operator-runbook.md`.
