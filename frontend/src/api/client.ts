@@ -63,7 +63,8 @@ interface ErrorBody {
 
 function parseError(status: number, body: unknown): ApiError {
   const b = (typeof body === 'object' && body !== null ? body : {}) as ErrorBody
-  const detail = typeof b.detail === 'string' ? b.detail : defaultMessage(status)
+  // 5xx text is for the operator's log, not for people: always show the plain message.
+  const detail = typeof b.detail === 'string' && status < 500 ? b.detail : defaultMessage(status)
   const code = typeof b.code === 'string' ? b.code : `http_${status}`
   const errors = Array.isArray(b.errors) ? (b.errors as FieldError[]) : []
   // A 5xx without our JSON error body came from a proxy, not from BeanLog: the request may
