@@ -1,9 +1,11 @@
 # BeanLog — Claude Code project guide
 
+@AGENTS.md
+
 BeanLog is a single-user personal coffee journal / "Coffee OS" for specialty coffee enthusiasts. Modular monolith: FastAPI backend + React SPA, later deployed via Atlas v0.2.1.
 
 ## Stack
-- Backend: Python 3.10, FastAPI, SQLAlchemy 2.x (sync), Alembic, Pydantic settings, SQLite — `backend/`
+- Backend: Python 3.12 (uv-managed venv), FastAPI, SQLAlchemy 2.x (sync), Alembic, Pydantic settings, SQLite — `backend/`
 - Frontend: React 19, TypeScript, Vite 8, plain CSS — `frontend/`
 - Platform: `Dockerfile`, `.dockerignore` (allowlist), `deploy/` (entrypoint, Atlas specs, backup/restore scripts) — see `docs/deployment.md`
 - Config: `BEANLOG_ENV`, `BEANLOG_DATA_DIR`, `BEANLOG_DATABASE_URL` (see `docs/architecture.md`)
@@ -12,7 +14,7 @@ BeanLog is a single-user personal coffee journal / "Coffee OS" for specialty cof
 ```bash
 # backend (venv at backend/.venv)
 cd backend && .venv/bin/python -m uvicorn app.main:app --reload
-cd backend && .venv/bin/pip install -r requirements-dev.txt   # dev/test deps; the image uses requirements.txt only
+cd backend && uv venv --seed --python 3.12 .venv && uv pip install --python .venv/bin/python -r requirements-dev.txt   # dev/test deps; the image uses requirements.txt only
 cd backend && .venv/bin/python -m pytest
 cd backend && .venv/bin/python -m alembic upgrade head   # see docs/development.md
 # frontend
