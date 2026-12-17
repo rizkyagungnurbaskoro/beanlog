@@ -244,6 +244,10 @@ def _stamp_and_check(session: Session, _ctx: Any, _instances: Any) -> None:
             raise WorkspaceContextError("New row names another workspace.")
         elif workspace_id is None and not system:
             raise WorkspaceContextError("New owned row without a workspace context.")
+    if workspace_id is not None and not system and any(
+        isinstance(o, WorkspaceOwned) for o in (*session.new, *session.dirty, *session.deleted)
+    ):
+        require_live_workspace(session, workspace_id)
     for obj in list(session.dirty) + list(session.deleted):
         if not isinstance(obj, WorkspaceOwned):
             continue
@@ -252,6 +256,39 @@ def _stamp_and_check(session: Session, _ctx: Any, _instances: Any) -> None:
             raise WorkspaceContextError("workspace_id is immutable.")
         if workspace_id is not None and obj.workspace_id != workspace_id:
             raise WorkspaceContextError("Row from another workspace in this session.")
+
+
+def require_live_workspace(session: Session, workspace_id: int) -> None:
+    """Once per transaction, before the first owned change is flushed: the workspace must still have its
+    owner. Account deletion removes the membership under the workspace lock (PostgreSQL: the advisory lock,
+    taken here in shared mode so this transaction queues behind a purge that is running; SQLite: the write
+    lock), so a write racing or queued behind it fails here and leaves no rows (``WorkspaceGoneError``)."""
+    if session.info.get("principal") is None:   # only request sessions (verified identity), not raw test/tool binds
+        return
+    transaction = session.get_transaction()
+    if session.info.get("_workspace_alive_tx") is transaction:
+        return
+    from sqlalchemy import text
+
+    from app.core.errors import WorkspaceGoneError
+    from app.db.session import WORKSPACE_LOCK_NS, is_postgresql
+    from app.identity.models import WorkspaceMembership
+
+    if is_postgresql(session):
+        session.execute(text("SELECT pg_advisory_xact_lock_shared(:ns, :key)"),
+                        {"ns": WORKSPACE_LOCK_NS, "key": workspace_id % (1 << 31)})
+    alive = session.execute(
+        select_membership(WorkspaceMembership, workspace_id)
+    ).first()
+    if alive is None:
+        raise WorkspaceGoneError()
+    session.info["_workspace_alive_tx"] = transaction
+
+
+def select_membership(model: Any, workspace_id: int) -> Any:
+    from sqlalchemy import select
+
+    return select(model.id).where(model.workspace_id == workspace_id).limit(1)
 
 
 def _history(obj: Any, attr: str) -> bool:

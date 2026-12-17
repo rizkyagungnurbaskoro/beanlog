@@ -161,6 +161,16 @@ def commit(session: Session) -> None:
         session.commit()
 
 
+class WorkspaceGoneError(AppError):
+    """The account (and its workspace) was deleted while this request was in flight."""
+
+    status_code = 401
+
+    def __init__(self) -> None:
+        super().__init__("Your session has ended. Sign in again.", code="session_invalid",
+                         headers={"WWW-Authenticate": "Bearer"})
+
+
 def _app_error_response(_request: Request, exc: AppError) -> JSONResponse:
     body: dict[str, Any] = {"detail": exc.detail, "code": exc.code}
     if exc.errors is not None:

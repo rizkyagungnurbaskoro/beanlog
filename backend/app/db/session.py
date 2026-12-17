@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import NullPool, Pool
 
 from app.core.config import ConfigError, get_settings
-from app.db.ownership import SYSTEM_KEY, WORKSPACE_KEY, bound_workspace, check_statement
+from app.db.ownership import SYSTEM_KEY, WORKSPACE_KEY, bound_workspace, check_statement, require_live_workspace
 from app.core.errors import DatabaseBusyError, LedgerTransactionError, is_lock_error
 
 logger = logging.getLogger(__name__)
@@ -288,6 +288,9 @@ def write_transaction(db: Session) -> Iterator[None]:
             conn.execute(text("SELECT pg_advisory_xact_lock(:ns, :key)"), {"ns": ns, "key": key})
         else:
             conn.exec_driver_sql("BEGIN IMMEDIATE")
+        bound = bound_workspace(db)
+        if bound is not None and not db.info.get(SYSTEM_KEY):
+            require_live_workspace(db, bound)   # an account deleted while this request waited for the lock
     except BaseException as exc:
         db.rollback()
         if is_lock_error(exc):

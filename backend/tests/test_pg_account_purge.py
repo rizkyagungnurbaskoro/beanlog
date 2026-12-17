@@ -23,7 +23,7 @@ def test_purge_list_covers_every_workspace_owned_table():
     import importlib.util
     from pathlib import Path
 
-    path = next((Path(__file__).resolve().parents[1] / "alembic_postgresql" / "versions").glob("b3e8a5c1d7f9_*.py"))
+    path = next((Path(__file__).resolve().parents[1] / "alembic_postgresql" / "versions").glob("c9f4a7d2e6b1_*.py"))
     spec = importlib.util.spec_from_file_location("purge_revision", path)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
