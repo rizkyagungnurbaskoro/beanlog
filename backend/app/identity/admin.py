@@ -3,7 +3,8 @@
     python -m app.identity.admin status
     python -m app.identity.admin claim-legacy   --email you@example.com [--name "You"]
     python -m app.identity.admin create-account --email you@example.com [--name "You"]
-    python -m app.identity.admin create-invite  [--days 7] [--note "for Sam"]
+    python -m app.identity.admin create-invite  (--email E | --any-email) [--days 7] [--note "for Sam"]
+    python -m app.identity.admin issue-recovery --email E [--minutes 60]
     python -m app.identity.admin list-invites | revoke-invite --id N | unlock-account --email E
     python -m app.identity.admin export-account --email E --out DIR | delete-account --email E --confirm-email E [--dry-run]
     python -m app.identity.admin reset-password --email you@example.com
@@ -78,6 +79,12 @@ def main(argv: Optional[list[str]] = None) -> int:
     inv = sub.add_parser("create-invite")
     inv.add_argument("--days", type=int, default=7)
     inv.add_argument("--note")
+    who = inv.add_mutually_exclusive_group(required=True)
+    who.add_argument("--email", help="the only e-mail address that may use the invite")
+    who.add_argument("--any-email", action="store_true", help="unbound invite (any address)")
+    rec = sub.add_parser("issue-recovery")
+    rec.add_argument("--email", required=True)
+    rec.add_argument("--minutes", type=int, default=60)
     sub.add_parser("list-invites")
     sub.add_parser("list-feedback")
     rev = sub.add_parser("revoke-invite")
@@ -112,14 +119,19 @@ def main(argv: Optional[list[str]] = None) -> int:
         elif args.command == "create-invite":
             if not 1 <= args.days <= 30:
                 raise SystemExit("--days must be between 1 and 30.")
-            code = service.create_invite(db, args.note, timedelta(days=args.days))
-            print(f"Invite code (shown once, valid {args.days} days, single use): {code}")
+            code = service.create_invite(db, args.note, timedelta(days=args.days), email=args.email)
+            print(f"Invite code (shown once, valid {args.days} days, single use{', bound to ' + args.email if args.email else ''}): {code}")
+        elif args.command == "issue-recovery":
+            if not 1 <= args.minutes <= 240:
+                raise SystemExit("--minutes must be between 1 and 240.")
+            token = service.issue_recovery(db, args.email, timedelta(minutes=args.minutes))
+            print(f"Recovery token (shown once, valid {args.minutes} minutes, single use): {token}")
         elif args.command == "disable-account":
             service.disable_account(db, args.email)
             print("Account disabled; its sessions were ended. Its workspace data is kept.")
         elif args.command == "list-invites":
             for inv in service.list_invites(db):
-                print(f"{inv['id']:>4}  {inv['state']:<8} expires {inv['expires_at']:%Y-%m-%d %H:%M}Z  {inv['note'] or ''}")
+                print(f"{inv['id']:>4}  {inv['state']:<8} expires {inv['expires_at']:%Y-%m-%d %H:%M}Z  {inv['email'] or '(any e-mail)'}  {inv['note'] or ''}")
         elif args.command == "list-feedback":
             from app.feedback.router import feedback_dir, read_entries
             for e in read_entries():

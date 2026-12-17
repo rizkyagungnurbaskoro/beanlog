@@ -397,7 +397,7 @@ def test_allowed_hosts(migrated_db, monkeypatch):
 def test_every_product_route_requires_authentication(migrated_db):
     paths = app.openapi()["paths"]
     open_routes = {"/api/v1", "/api/v1/auth/login", "/api/v1/auth/refresh", "/api/v1/auth/logout",
-                   "/api/v1/auth/register", "/api/v1/auth/config"}
+                   "/api/v1/auth/register", "/api/v1/auth/config", "/api/v1/auth/recovery/redeem"}
     checked = 0
     with TestClient(app, headers=CSRF) as c:
         for path, ops in paths.items():

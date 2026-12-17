@@ -77,13 +77,14 @@ SENSORY_TABLES = {"visit", "cupping_session", "tasting", "visit_photo"}
 IDENTITY = "9b2f6d1c7e45"
 SYNC = "c4f1a2b9d3e7"
 RATING_5 = "d6a3f8c1e592"
+RECOVERY = "e7b2c9d4a186"
 SYNC_TABLES = {
     "sync_workspace_state", "sync_change", "sync_device", "sync_operation", "import_batch",
     "import_source_record", "brew_observation", "brew_template_run", "recipe_favorite",
 }
 IDENTITY_TABLES = {
     "user_account", "workspace", "workspace_membership", "auth_session",
-    "auth_refresh_token", "auth_throttle", "registration_invite", "auth_event",
+    "auth_refresh_token", "auth_throttle", "registration_invite", "auth_event", "recovery_token",
 }
 BREWING_TABLES = {
     "equipment", "recipe", "recipe_version", "recipe_step", "coffee_preferred_recipe",
@@ -165,7 +166,8 @@ def test_head_is_library_revision_on_top_of_baseline(cfg):
     script = ScriptDirectory.from_config(cfg)
     assert len(script.get_heads()) == 1
     assert script.get_revision(LIBRARY).down_revision == BASELINE
-    assert head(cfg) == RATING_5
+    assert head(cfg) == RECOVERY
+    assert script.get_revision(RECOVERY).down_revision == RATING_5
     assert script.get_revision(RATING_5).down_revision == SYNC
     assert script.get_revision(INVENTORY).down_revision == LIBRARY
     assert script.get_revision(PHOTOS).down_revision == INVENTORY

@@ -30,6 +30,7 @@ from app.identity.models import (
     AuthRefreshToken,
     AuthSession,
     AuthThrottle,
+    RecoveryToken,
     RegistrationInvite,
     UserAccount,
     Workspace,
@@ -42,6 +43,9 @@ THROTTLE_WINDOW = timedelta(minutes=15)
 LOGIN_ACCOUNT_LIMIT = 5
 LOGIN_CLIENT_LIMIT = 30
 REGISTER_CLIENT_LIMIT = 10
+RECOVERY_CLIENT_LIMIT = 10
+RECOVERY_TTL = timedelta(hours=1)
+MAX_RECOVERY_TTL = timedelta(hours=4)
 REFRESH_GRACE = timedelta(seconds=30)
 INVITE_TTL = timedelta(days=7)
 MAX_EMAIL = 254
@@ -219,6 +223,59 @@ def reset_password(db: Session, email: str, password: str) -> None:
         _audit(db, "password_reset_by_operator", user.id)
 
 
+def issue_recovery(db: Session, email: str, ttl: timedelta = RECOVERY_TTL) -> str:
+    """Operator: issue a single-use recovery token for one account (shown once by the CLI).
+
+    Older unused tokens of the account stop working. No e-mail is sent: the operator verifies
+    the person out of band and hands the token over."""
+    if not timedelta(minutes=1) <= ttl <= MAX_RECOVERY_TTL:
+        raise _field_error("ttl", "ttl_invalid", "A recovery token lives between 1 minute and 4 hours.")
+    with write_transaction(db):
+        _, normalised = normalise_email(email)
+        user = db.scalar(select(UserAccount).where(UserAccount.email_normalized == normalised))
+        if user is None:
+            raise ConflictError("account_not_found", "No such account.")
+        if user.disabled_at is not None:
+            raise ConflictError("account_disabled", "The account is disabled.")
+        now = clock.utcnow()
+        for old in db.scalars(select(RecoveryToken).where(RecoveryToken.user_id == user.id, RecoveryToken.used_at.is_(None))):
+            old.expires_at = min(old.expires_at, now)
+        token = tokens.new_token(tokens.RECOVERY_PREFIX)
+        db.add(RecoveryToken(user_id=user.id, token_hash=tokens.digest(token), created_at=now, expires_at=now + ttl))
+        _audit(db, "recovery_issued_by_operator", user.id)
+    return token
+
+
+def redeem_recovery(db: Session, *, token: str, new_password: str, client_addr: str) -> None:
+    """Public: spend a recovery token and set the password. Generic ``403 recovery_invalid`` for
+    every unusable token; throttled per client address. The token survives a weak password."""
+    now = clock.utcnow()
+    failed: Optional[AppError] = None
+    with write_transaction(db):
+        retry = _retry_after(db, "recovery_client", client_addr, now)
+        if retry is not None:
+            raise TooManyAttempts(retry)
+        row = None
+        if tokens.well_formed(token, tokens.RECOVERY_PREFIX):
+            row = db.scalar(select(RecoveryToken).where(RecoveryToken.token_hash == tokens.digest(token)))
+        user = db.get(UserAccount, row.user_id) if row is not None else None
+        if row is None or user is None or row.used_at is not None or row.expires_at <= now or user.disabled_at is not None:
+            _fail(db, "recovery_client", client_addr, RECOVERY_CLIENT_LIMIT, now)
+            failed = Forbidden("recovery_invalid", "This recovery token is not valid.")
+        else:
+            problem = passwords.policy_problem(new_password, user.email_normalized)
+            if problem is not None:
+                failed = _field_error("new_password", problem, "Choose a longer, less common password (at least 12 characters).")
+            else:
+                row.used_at = now
+                user.password_hash, user.password_changed_at = passwords.hash_password(new_password), now
+                _revoke_all(db, user.id, "password_changed", now)
+                _clear(db, "login_account", user.email_normalized)
+                _audit(db, "password_recovered", user.id)
+    if failed is not None:
+        raise failed
+
+
 def disable_account(db: Session, email: str) -> None:
     """Operator: block sign-in and end every session; the workspace data is kept."""
     with write_transaction(db):
@@ -235,12 +292,18 @@ def disable_account(db: Session, email: str) -> None:
 # --- invites ------------------------------------------------------------------
 
 
-def create_invite(db: Session, note: Optional[str] = None, ttl: timedelta = INVITE_TTL) -> str:
-    """Return a single-use invite code; only its digest is stored."""
+def create_invite(
+    db: Session, note: Optional[str] = None, ttl: timedelta = INVITE_TTL, email: Optional[str] = None
+) -> str:
+    """Return a single-use invite code; only its digest is stored. With ``email`` the invite can
+    only be accepted by that address (``None``: any address, the pre-Phase-8A behaviour)."""
     code = tokens.new_token(tokens.INVITE_PREFIX)
     now = clock.utcnow()
+    bound = normalise_email(email)[1] if email is not None else None
     with write_transaction(db):
-        db.add(RegistrationInvite(code_hash=tokens.digest(code), note=note, created_at=now, expires_at=now + ttl))
+        db.add(RegistrationInvite(
+            code_hash=tokens.digest(code), note=note, created_at=now, expires_at=now + ttl, email_normalized=bound,
+        ))
         _audit(db, "invite_created")
     return code
 
@@ -251,7 +314,10 @@ def list_invites(db: Session) -> list[dict]:
     out = []
     for inv in db.scalars(select(RegistrationInvite).order_by(RegistrationInvite.id)).all():
         state = "used" if inv.used_at else ("revoked" if (inv.note or "").startswith(REVOKED) else ("expired" if inv.expires_at <= now else "open"))
-        out.append({"id": inv.id, "state": state, "note": inv.note, "created_at": inv.created_at, "expires_at": inv.expires_at})
+        out.append({
+            "id": inv.id, "state": state, "note": inv.note, "created_at": inv.created_at,
+            "expires_at": inv.expires_at, "email": inv.email_normalized,
+        })
     return out
 
 
@@ -295,7 +361,13 @@ def register(db: Session, *, email: str, password: str, invite_code: str, displa
         invite = None
         if tokens.well_formed(invite_code, tokens.INVITE_PREFIX):
             invite = db.scalar(select(RegistrationInvite).where(RegistrationInvite.code_hash == tokens.digest(invite_code)))
-        if invite is None or invite.used_at is not None or invite.expires_at <= now:
+        bound_elsewhere = False
+        if invite is not None and invite.email_normalized is not None:
+            try:
+                bound_elsewhere = normalise_email(email)[1] != invite.email_normalized
+            except DomainValidationError:
+                bound_elsewhere = True
+        if invite is None or invite.used_at is not None or invite.expires_at <= now or bound_elsewhere:
             _fail(db, "register_client", client_addr, REGISTER_CLIENT_LIMIT, now)
             failed = Forbidden("invite_invalid", "This invite code is not valid.")
         else:
@@ -609,14 +681,15 @@ def revoke_device(db: Session, principal: Principal, session_public_id: str) -> 
         _audit(db, "session_revoked", principal.user_id, session.id)
 
 
-def change_password(db: Session, principal: Principal, current: str, new: str) -> None:
-    """Requires the current password; ends every other session of the account."""
+def verify_current_password(db: Session, principal: Principal, password: str, field: str) -> None:
+    """Re-authentication for sensitive actions: shares the sign-in budget (charged before the
+    verify, so a stolen 15-minute access token is not an unlimited password oracle).
+    ``429`` while throttled; ``422 password_incorrect`` on field ``field`` when wrong.
+    Leaves the session without an open transaction."""
     now = clock.utcnow()
     user = db.get(UserAccount, principal.user_id)
     account_key = user.email_normalized if user is not None else "invalid"
     db.rollback()  # end the read before taking the write lock
-    # Same budget as sign-in, charged before verifying: a stolen 15-minute access token
-    # must not become an unlimited password oracle.
     with write_transaction(db):
         retry = _retry_after(db, "login_account", account_key, now)
         if retry is None:
@@ -624,10 +697,31 @@ def change_password(db: Session, principal: Principal, current: str, new: str) -
     if retry is not None:
         raise TooManyAttempts(retry)
     user = db.get(UserAccount, principal.user_id)
-    ok = user is not None and passwords.verify_password(user.password_hash, current)
+    ok = user is not None and user.disabled_at is None and passwords.verify_password(user.password_hash, password)
     db.rollback()
     if not ok:
-        raise _field_error("current_password", "password_incorrect", "The current password is incorrect.")
+        raise _field_error(field, "password_incorrect", "The password is incorrect.")
+
+
+def charge_budget(db: Session, scope: str, key: str, limit: int) -> None:
+    """Count one use of a per-key budget (fixed 15-minute window); ``429`` once ``limit`` uses
+    were made. For expensive authenticated reads such as the data export."""
+    now = clock.utcnow()
+    with write_transaction(db):
+        retry = _retry_after(db, scope, key, now)
+        if retry is None:
+            _fail(db, scope, key, limit + 1, now)  # locks on the use AFTER the limit-th
+            row = db.get(AuthThrottle, (scope, _throttle_key(key)))
+            if row is not None and row.failures > limit:
+                retry = int((row.locked_until - now).total_seconds()) + 1 if row.locked_until else 1
+    if retry is not None:
+        raise TooManyAttempts(retry)
+
+
+def change_password(db: Session, principal: Principal, current: str, new: str) -> None:
+    """Requires the current password; ends every other session of the account."""
+    now = clock.utcnow()
+    verify_current_password(db, principal, current, "current_password")
     with write_transaction(db):
         user = db.get(UserAccount, principal.user_id)
         assert user is not None

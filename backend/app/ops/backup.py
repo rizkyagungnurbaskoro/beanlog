@@ -202,6 +202,9 @@ def _revoke_restored_sessions(db_path: Path) -> int:
                 "WHERE revoked_at IS NULL",
                 (now,),
             )
+            # A recovery token spent after the backup was taken must not come back to life.
+            if con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='recovery_token'").fetchone():
+                con.execute("UPDATE recovery_token SET expires_at = ? WHERE used_at IS NULL AND expires_at > ?", (now, now))
         return cur.rowcount
     finally:
         con.close()

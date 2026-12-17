@@ -11,7 +11,11 @@ triggers (by design: the application can never delete them); the purge drops exa
 every one is back before it commits, so any failure rolls back the whole thing. The ``workspace``
 row itself cannot be deleted; it stays as an anonymous tombstone with no data. Backups taken
 before the deletion still hold the data until they rotate (see docs/privacy-and-terms.md).
-PostgreSQL deletion is not implemented yet and refuses.
+PostgreSQL deletion goes through the reviewed ``beanlog_purge_account`` function (migration
+``b3e8a5c1d7f9``): the same triggers are passed by the function alone, never switched off.
+
+The same building blocks serve the signed-in user's own account API (``app.account``):
+``collect_export`` reads one workspace by explicit id, ``purge_account`` deletes it.
 """
 
 from __future__ import annotations
@@ -27,6 +31,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 from sqlalchemy import delete, select, text, update
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
 from app.core import clock
@@ -34,9 +39,10 @@ from app.core.errors import AppError
 from app.db.base import Base
 from app.db.ownership import mark_system
 from app.db.session import write_transaction
-from app.identity import service
+from app.identity import service, tokens
 from app.identity.models import (
-    AuthEvent, AuthRefreshToken, AuthSession, RegistrationInvite, UserAccount, Workspace, WorkspaceMembership,
+    AuthEvent, AuthRefreshToken, AuthSession, AuthThrottle, RecoveryToken, RegistrationInvite, UserAccount, Workspace,
+    WorkspaceMembership,
 )
 from app.photos import storage
 
@@ -50,7 +56,7 @@ from app.sync import models as _y  # noqa: F401
 
 IDENTITY_TABLES = frozenset({
     "user_account", "workspace", "workspace_membership", "auth_session", "auth_refresh_token",
-    "auth_throttle", "registration_invite", "auth_event",
+    "auth_throttle", "registration_invite", "auth_event", "recovery_token",
 })
 NOT_EXPORTED = frozenset({"idempotency_key"})   # internal bookkeeping, no user content
 PHOTO_TABLES = ("coffee_photo", "visit_photo")
@@ -93,6 +99,46 @@ class ExportResult:
     photos: int = 0
 
 
+PHOTO_ROUTES = {"coffee_photo": "/api/v1/photos/{id}/file", "visit_photo": "/api/v1/visit-photos/{id}/file"}
+
+
+def collect_export(db: Session, workspace_id: int) -> tuple[dict[str, list[dict]], list[dict]]:
+    """Every exportable row of ONE workspace (selected by explicit workspace id) and the photo
+    manifest. Never reads an identity table, so no password hash, token or other account can appear."""
+    tables: dict[str, list[dict]] = {}
+    photos: list[dict] = []
+    for table in _owned_tables():
+        if table.name in NOT_EXPORTED or table.name.startswith("sync_"):
+            continue
+        rows = db.execute(select(table).where(table.c.workspace_id == workspace_id)).mappings().all()
+        if not rows:
+            continue
+        tables[table.name] = [{k: _jsonable(v) for k, v in row.items()} for row in rows]
+        if table.name in PHOTO_TABLES:
+            photos += [
+                {"storage_key": r["storage_key"], "table": table.name, "content_type": r["content_type"],
+                 "byte_size": r["byte_size"], "sha256": r["sha256"],
+                 "file_url": PHOTO_ROUTES[table.name].format(id=r["id"])}
+                for r in rows
+            ]
+    return tables, sorted(photos, key=lambda p: p["storage_key"])
+
+
+def export_document(db: Session, *, workspace_id: int, email: str, display_name: Optional[str], created_at: Any) -> tuple[dict, dict[str, int]]:
+    """The ``beanlog-export-v1`` document and its row counts."""
+    tables, photos = collect_export(db, workspace_id)
+    workspace = db.get(Workspace, workspace_id)
+    document = {
+        "format": "beanlog-export-v1",
+        "exported_at": clock.utcnow().isoformat(),
+        "account": {"email": email, "display_name": display_name, "created_at": _jsonable(created_at)},
+        "workspace": {"name": workspace.name if workspace else None},
+        "tables": tables,
+        "photos": photos,
+    }
+    return document, {name: len(rows) for name, rows in tables.items()}
+
+
 def export_account(db: Session, email: str, out_dir: Path) -> ExportResult:
     """Write ``export.json`` and ``photos/`` to a new directory (mode 700). Read-only."""
     mark_system(db)   # operator session: reads one workspace by explicit id
@@ -101,35 +147,19 @@ def export_account(db: Session, email: str, out_dir: Path) -> ExportResult:
     if out_dir.exists():
         raise PortabilityError("The export directory already exists.", code="export_exists")
     out_dir.mkdir(parents=True, mode=0o700)
-    result = ExportResult(out_dir)
-    tables: dict[str, list[dict]] = {}
-    photo_keys: list[str] = []
-    for table in _owned_tables():
-        if table.name in NOT_EXPORTED or table.name.startswith("sync_"):
-            continue
-        rows = db.execute(select(table).where(table.c.workspace_id == workspace_id)).mappings().all()
-        if rows:
-            tables[table.name] = [{k: _jsonable(v) for k, v in row.items()} for row in rows]
-            result.rows[table.name] = len(rows)
-        if table.name in PHOTO_TABLES:
-            photo_keys += [r["storage_key"] for r in rows]
+    document, rows = export_document(
+        db, workspace_id=workspace_id, email=user.email, display_name=user.display_name, created_at=user.created_at
+    )
+    result = ExportResult(out_dir, rows=rows)
     photos_dir = out_dir / "photos"
     photos_dir.mkdir(mode=0o700)
-    for key in photo_keys:
+    for photo in document["photos"]:
+        key = photo["storage_key"]
         try:
             shutil.copyfile(storage.path_for_key(key), photos_dir / key)
             result.photos += 1
         except (OSError, ValueError):
             pass   # a missing file is reported by `python -m app.photos.maintenance`; the row is still exported
-    workspace = db.get(Workspace, workspace_id)
-    document = {
-        "format": "beanlog-export-v1",
-        "exported_at": clock.utcnow().isoformat(),
-        "account": {"email": user.email, "display_name": user.display_name, "created_at": _jsonable(user.created_at)},
-        "workspace": {"name": workspace.name if workspace else None},
-        "tables": tables,
-        "photos": sorted(photo_keys),
-    }
     path = out_dir / "export.json"
     path.write_text(json.dumps(document, indent=1, ensure_ascii=False, sort_keys=True))
     path.chmod(stat.S_IRUSR | stat.S_IWUSR)
@@ -147,31 +177,71 @@ _DELETE_TRIGGER = re.compile(r"\b(BEFORE|AFTER)\s+DELETE\b", re.I)
 
 
 def delete_account(db: Session, email: str, *, confirm_email: str, dry_run: bool = False) -> DeleteResult:
-    """Delete the account, its sessions, every row its workspace owns and the photo files."""
+    """Operator: delete the account, its sessions, every row its workspace owns and the photo files."""
     mark_system(db)   # operator session
     if service.normalise_email(confirm_email)[1] != service.normalise_email(email)[1]:
         raise PortabilityError("The confirmation e-mail does not match.", code="confirmation_mismatch")
-    if db.get_bind().dialect.name != "sqlite":
-        raise PortabilityError("Account deletion on PostgreSQL is not implemented yet.", code="purge_unsupported")
     user, workspace_id = _user_and_workspace(db, email)
-    owned = _owned_tables()
-    result = DeleteResult(dry_run=dry_run)
-    photo_keys: list[str] = []
-    for table in owned:
-        if table.name in PHOTO_TABLES:
-            photo_keys += db.scalars(select(table.c.storage_key).where(table.c.workspace_id == workspace_id)).all()
     if dry_run:
-        for table in owned:
+        result = DeleteResult(dry_run=True)
+        for table in _owned_tables():
             n = db.scalar(select(text("count(*)")).select_from(table).where(table.c.workspace_id == workspace_id)) or 0
             if n:
                 result.rows[table.name] = n
-        result.photos = len(photo_keys)
+            if table.name in PHOTO_TABLES:
+                result.photos += n
         return result
+    return purge_account(db, user.id, workspace_id, user.email_normalized)
 
-    db.rollback()   # end the read transaction: write_transaction must be the first access
+
+def purge_account(db: Session, user_id: int, workspace_id: int, email_normalized: str) -> DeleteResult:
+    """Delete one account and its workspace (both backends). ``db`` must be a fresh session whose
+    first access has not happened yet; operator or identity session, never workspace-bound."""
+    mark_system(db)
+    db.rollback()   # write_transaction must be the first access
+    result = DeleteResult()
+    if db.get_bind().dialect.name == "sqlite":
+        photo_keys = _purge_sqlite(db, user_id, workspace_id, email_normalized, result)
+    else:
+        photo_keys = _purge_postgresql(db, user_id, workspace_id, email_normalized, result)
+    for key in photo_keys:   # files go only after the commit: a rolled-back purge keeps its photos
+        try:
+            storage.path_for_key(key).unlink(missing_ok=True)
+            result.photos += 1
+        except (OSError, ValueError):
+            pass
+    return result
+
+
+def _forget_throttle(db: Session, email_normalized: str) -> None:
+    db.execute(delete(AuthThrottle).where(
+        AuthThrottle.scope == "login_account", AuthThrottle.key_hash == tokens.digest(email_normalized)))
+
+
+def _purge_postgresql(db: Session, user_id: int, workspace_id: int, email_normalized: str, result: DeleteResult) -> list[str]:
+    try:
+        with write_transaction(db):
+            _forget_throttle(db, email_normalized)
+            out = db.execute(
+                text("SELECT beanlog_purge_account(:u, :w)"), {"u": user_id, "w": workspace_id}
+            ).scalar_one()
+    except DBAPIError as exc:
+        if "account_not_found" in str(exc.orig):
+            raise PortabilityError("No such account.", code="account_not_found") from None
+        raise
+    result.rows = {k: int(v) for k, v in out["rows"].items()}
+    return list(out["photo_keys"])
+
+
+def _purge_sqlite(db: Session, user_id: int, workspace_id: int, email_normalized: str, result: DeleteResult) -> list[str]:
+    owned = _owned_tables()
+    photo_keys: list[str] = []
     names = [t.name for t in owned] + ["workspace"]
     marks = ",".join(f"'{n}'" for n in names)
     with write_transaction(db):
+        for table in owned:
+            if table.name in PHOTO_TABLES:
+                photo_keys += db.scalars(select(table.c.storage_key).where(table.c.workspace_id == workspace_id)).all()
         triggers = [(n, s) for n, s in db.execute(text(
             f"SELECT name, sql FROM sqlite_master WHERE type='trigger' AND tbl_name IN ({marks})")).all()
             if _DELETE_TRIGGER.search(s or "")]
@@ -183,24 +253,20 @@ def delete_account(db: Session, email: str, *, confirm_email: str, dry_run: bool
             if n:
                 result.rows[table.name] = n
         db.execute(update(Workspace).where(Workspace.id == workspace_id).values(name="deleted"))
-        db.execute(update(RegistrationInvite).where(RegistrationInvite.used_by_user_id == user.id).values(used_by_user_id=None))
-        sessions = select(AuthSession.id).where(AuthSession.user_id == user.id)
+        db.execute(update(RegistrationInvite).where(RegistrationInvite.used_by_user_id == user_id).values(used_by_user_id=None))
+        db.execute(delete(RecoveryToken).where(RecoveryToken.user_id == user_id))
+        sessions = select(AuthSession.id).where(AuthSession.user_id == user_id)
         db.execute(delete(AuthRefreshToken).where(AuthRefreshToken.session_id.in_(sessions)))
-        db.execute(update(AuthEvent).where(AuthEvent.user_id == user.id).values(user_id=None, session_id=None))
-        db.execute(delete(AuthSession).where(AuthSession.user_id == user.id))
-        db.execute(delete(WorkspaceMembership).where(WorkspaceMembership.user_id == user.id))
-        db.execute(delete(UserAccount).where(UserAccount.id == user.id))
+        db.execute(update(AuthEvent).where(AuthEvent.user_id == user_id).values(user_id=None, session_id=None))
+        db.execute(delete(AuthSession).where(AuthSession.user_id == user_id))
+        db.execute(delete(WorkspaceMembership).where(WorkspaceMembership.user_id == user_id))
+        db.execute(delete(UserAccount).where(UserAccount.id == user_id))
+        _forget_throttle(db, email_normalized)
         for _, sql in triggers:
             db.execute(text(sql))
         back = {n for (n,) in db.execute(text(
             f"SELECT name FROM sqlite_master WHERE type='trigger' AND tbl_name IN ({marks})")).all()}
         if not {n for n, _ in triggers} <= back:   # abort and roll everything back
             raise PortabilityError("A protective trigger was not restored; nothing was deleted.", code="trigger_restore_failed")
-        db.add(AuthEvent(event_type="account_deleted_by_operator"))
-    for key in photo_keys:
-        try:
-            storage.path_for_key(key).unlink(missing_ok=True)
-            result.photos += 1
-        except (OSError, ValueError):
-            pass
-    return result
+        db.add(AuthEvent(event_type="account_deleted"))
+    return photo_keys

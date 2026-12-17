@@ -45,9 +45,10 @@ def test_invalid_postgresql_urls_are_refused_without_fallback(monkeypatch, url, 
 
 
 def test_production_requires_explicit_sslmode(monkeypatch):
+    no_password = PG.replace(":s3cr3t-value", "")
     with pytest.raises(ConfigError, match="sslmode"):
-        validate_database_url(PG, None, env="production")
-    assert validate_database_url(PG + "?sslmode=verify-full&sslrootcert=/run/secrets/ca.pem", None, env="production")
+        validate_database_url(no_password, None, env="production")
+    assert validate_database_url(no_password + "?sslmode=verify-full&sslrootcert=/run/secrets/ca.pem", None, env="production")
 
 
 def test_password_file(monkeypatch, tmp_path):
@@ -136,3 +137,30 @@ def test_pgdev_refuses_a_non_loopback_cluster():
 
     with pytest.raises(ValueError, match="loopback"):
         Cluster.prepare("postgresql+psycopg://postgres:pw@db.internal:5432/postgres")
+
+
+def test_production_refuses_an_inline_password_but_accepts_a_password_file(tmp_path):
+    secret = tmp_path / "pw"
+    secret.write_text("s3cr3t-value\n")
+    q = "?sslmode=verify-full&sslrootcert=/run/secrets/ca.pem"
+    with pytest.raises(ConfigError, match="must not contain a password in production") as exc:
+        validate_database_url(PG + q, None, env="production")
+    assert "s3cr3t-value" not in str(exc.value)
+    url = validate_database_url(PG.replace(":s3cr3t-value", "") + q, secret, env="production")
+    assert url.password == "s3cr3t-value"
+    assert validate_database_url(PG, None)  # development and tests keep the convenient form
+
+
+@pytest.mark.parametrize("query, message", [
+    ("?sslmode=require", "verify-full"),
+    ("?sslmode=verify-ca&sslrootcert=/run/secrets/ca.pem", "verify-full"),
+    ("?sslmode=verify-full", "sslrootcert"),
+    ("?sslmode=verify-full&sslrootcert=relative/ca.pem", "absolute"),
+])
+def test_production_over_a_network_requires_verify_full_with_a_ca_file(query, message):
+    with pytest.raises(ConfigError, match=message):
+        validate_database_url("postgresql+psycopg://beanlog_app@db.internal:5432/beanlog" + query, None, env="production")
+
+
+def test_loopback_production_may_stay_on_a_weaker_mode():
+    assert validate_database_url("postgresql+psycopg://beanlog_app@127.0.0.1:5432/beanlog?sslmode=require", None, env="production")

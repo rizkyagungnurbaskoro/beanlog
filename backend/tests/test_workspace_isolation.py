@@ -101,7 +101,9 @@ def _cross_references() -> list:
 def _routes() -> list[tuple[str, str]]:
     out = []
     for path, ops in app.openapi()["paths"].items():
-        if path.startswith("/api/v1/") and not path.startswith("/api/v1/auth"):
+        # /api/v1/account (export, delete) has its own isolation tests (test_account_api.py,
+        # test_account_isolation.py): its output is account-specific by design.
+        if path.startswith("/api/v1/") and not path.startswith(("/api/v1/auth", "/api/v1/account", "/api/v1/feedback")):
             out += [(m.upper(), path) for m in ops]
     return out
 

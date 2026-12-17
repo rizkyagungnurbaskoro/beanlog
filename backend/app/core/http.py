@@ -8,6 +8,8 @@
   canonical host, so session cookies are never issued for another host (e.g. a bare
   127.0.0.1 shared with other local services). Health endpoints stay reachable for
   probes.
+* Origin (optional, ``BEANLOG_PUBLIC_BASE_URL``): a browser ``Origin`` other than the public origin is
+  refused on unsafe cookie-authenticated requests (CORS stays off: no ``Access-Control-*`` header is ever sent).
 * Caching: API JSON is ``no-store``; photo files are ``private, no-cache`` (the browser
   must revalidate, so the server re-checks the session before a cached image is used).
 """
@@ -29,6 +31,14 @@ _FETCH_SITES_OK = frozenset({"same-origin", "none"})
 
 def _refuse(status: int, code: str, detail: str) -> JSONResponse:
     return JSONResponse(status_code=status, content={"detail": detail, "code": code}, headers={"Cache-Control": "no-store"})
+
+
+def _origin_ok(origin: "str | None", public_base_url: "str | None") -> bool:
+    """A browser sends ``Origin`` on unsafe requests. When the deployment's public origin is configured,
+    a cookie-authenticated request must come from exactly that origin (native clients send no Origin)."""
+    if origin is None or public_base_url is None:
+        return True
+    return origin.lower().rstrip("/") == public_base_url
 
 
 class ApiSecurityMiddleware:
@@ -54,6 +64,8 @@ class ApiSecurityMiddleware:
                 refusal = _refuse(403, "cross_site_request", "Cross-site requests are not allowed.")
             elif not bearer and headers.get(CSRF_HEADER) != "1":
                 refusal = _refuse(403, "csrf_header_missing", "The request is missing its anti-forgery header.")
+            elif not bearer and not _origin_ok(headers.get("origin"), get_settings().public_base_url):
+                refusal = _refuse(403, "cross_origin_request", "Requests from another origin are not allowed.")
         if refusal is not None:
             await refusal(scope, receive, send)
             return

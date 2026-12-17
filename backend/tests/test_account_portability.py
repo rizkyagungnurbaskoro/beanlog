@@ -111,7 +111,7 @@ def test_delete_removes_everything_of_one_account_and_nothing_of_another(seeded)
             "every protective trigger is back"
         assert con.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
         assert con.execute("PRAGMA foreign_key_check").fetchall() == []
-        assert con.execute("SELECT count(*) FROM auth_event WHERE event_type='account_deleted_by_operator'").fetchone()[0] == 1
+        assert con.execute("SELECT count(*) FROM auth_event WHERE event_type='account_deleted'").fetchone()[0] == 1
     finally:
         con.close()
     assert not any(p.exists() for p in photo_files)

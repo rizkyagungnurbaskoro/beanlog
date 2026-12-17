@@ -158,6 +158,25 @@ class RegistrationInvite(Base):
     expires_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False)
     used_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime)
     used_by_user_id: Mapped[Optional[int]] = mapped_column(ForeignKey("user_account.id", ondelete="RESTRICT"))
+    # The normalised e-mail the invite is bound to; NULL (invites created before Phase 8A) = any.
+    email_normalized: Mapped[Optional[str]] = mapped_column(String)
+
+
+class RecoveryToken(Base):
+    """Operator-issued, expiring, single-use password recovery (only the digest is stored)."""
+
+    __tablename__ = "recovery_token"
+    __table_args__ = (
+        CheckConstraint(_HASH.format(c="token_hash"), name="token_hash_form"),
+        {"sqlite_autoincrement": True},
+    )
+
+    id: Mapped[int] = mapped_column(IdInteger, primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey("user_account.id", ondelete="RESTRICT"), nullable=False, index=True)
+    token_hash: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False, default=utcnow)
+    expires_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False)
+    used_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime)
 
 
 class AuthEvent(Base):
