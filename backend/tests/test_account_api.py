@@ -188,3 +188,59 @@ def test_export_after_deleting_records_omits_them(migrated_db):
         text = a.get(f"{A}/export").text
         assert "Marker-kkk Gone" not in text and "Marker-kkk Coffee" in text
         _ = keep
+
+
+# --- export hardening (review P2-8) ---------------------------------------------------------------------
+
+
+def test_export_refuses_cross_site_requests_but_accepts_same_origin_and_native(migrated_db):
+    with authed_client() as a:
+        for site in ("cross-site", "same-site"):
+            r = a.get(f"{A}/export", headers={"Sec-Fetch-Site": site})
+            assert r.status_code == 403 and r.json()["code"] == "cross_site_request"
+        assert a.get(f"{A}/export", headers={"Sec-Fetch-Site": "same-origin"}).status_code == 200
+        assert a.get(f"{A}/export", headers={"Sec-Fetch-Site": "none"}).status_code == 200
+
+
+def test_zip_over_the_size_cap_is_refused_clearly(migrated_db, monkeypatch):
+    monkeypatch.setattr("app.account.router.MAX_ZIP_BYTES", 100)
+    with authed_client() as a:
+        populate(a, "big")
+        r = a.get(f"{A}/export", params={"format": "zip"})
+        assert r.status_code == 413 and r.json()["code"] == "export_too_large"
+        assert a.get(f"{A}/export").status_code == 200   # the JSON form has no size cap
+
+
+def test_exports_are_limited_globally_and_the_slot_is_always_returned(migrated_db, monkeypatch):
+    import threading
+
+    from app.account import router as account_router
+
+    monkeypatch.setattr(account_router, "EXPORT_LIMIT", 1000)
+    monkeypatch.setattr(account_router, "_slots", threading.BoundedSemaphore(2))
+    with authed_client() as a:
+        assert account_router._slots.acquire(blocking=False) and account_router._slots.acquire(blocking=False)
+        r = a.get(f"{A}/export")
+        assert r.status_code == 503 and r.json()["code"] == "export_busy" and "retry-after" in r.headers
+        account_router._slots.release()
+        account_router._slots.release()
+        for fmt in ("json", "zip", "json"):
+            assert a.get(f"{A}/export", params={"format": fmt}).status_code == 200
+        monkeypatch.setattr(account_router, "MAX_ZIP_BYTES", 1)
+        assert a.get(f"{A}/export", params={"format": "zip"}).status_code == 413
+        assert account_router._slots.acquire(blocking=False) and account_router._slots.acquire(blocking=False)   # both free again
+
+
+def test_an_abandoned_zip_stream_closes_its_spool_and_frees_the_slot():
+    import tempfile
+
+    from app.account.router import _chunks
+
+    freed = []
+    spool = tempfile.TemporaryFile()
+    spool.write(b"x" * 200_000)
+    spool.seek(0)
+    stream = _chunks(spool, release=lambda: freed.append(1), size=1000)
+    next(stream)
+    stream.close()   # the client went away mid-download
+    assert spool.closed and freed == [1]
