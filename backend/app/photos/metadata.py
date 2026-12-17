@@ -47,44 +47,62 @@ def _minimal_exif(orientation: int) -> bytes:
 
 
 def strip_jpeg(data: bytes) -> bytes:
+    """Rewrite a JPEG without metadata, keeping only the primary image.
+
+    Markers are walked between the scans too (progressive files have several), so APPn/COM segments
+    that sit between or after scans are dropped like the ones in the header. Everything after the
+    primary image's EOI (a motion photo's video, a second EXIF-bearing thumbnail, an MPF trailer) is
+    truncated rather than refused. A file without an EOI, or with a malformed segment, is refused."""
+    n = len(data)
     if data[:2] != b"\xff\xd8":
         raise InvalidImage("invalid_image")
     orientation = 1
+    seen_exif = False
     kept: list[bytes] = []
-
-    def finish(tail: bytes) -> bytes:
-        head = b"\xff\xd8" + (_minimal_exif(orientation) if orientation != 1 else b"")
-        return head + b"".join(kept) + tail
-
     pos = 2
     while True:
-        if pos + 2 > len(data) or data[pos] != 0xFF:
+        if pos + 2 > n or data[pos] != 0xFF:
             raise InvalidImage("invalid_image")
-        while pos < len(data) and data[pos] == 0xFF:   # fill bytes
+        while pos < n and data[pos] == 0xFF:   # fill bytes
             pos += 1
+        if pos >= n:   # only fill bytes to the end of the file
+            raise InvalidImage("invalid_image")
         marker = data[pos]
         pos += 1
         if marker in _STANDALONE:
-            if marker == 0xD9:   # end of image before any scan (header-only file)
-                return finish(b"\xff\xd9")
             kept.append(bytes([0xFF, marker]))
+            if marker == 0xD9:   # EOI: the primary image ends here, whatever follows is dropped
+                head = b"\xff\xd8" + (_minimal_exif(orientation) if orientation != 1 else b"")
+                return head + b"".join(kept[:-1]) + b"\xff\xd9"
             continue
-        if pos + 2 > len(data):
+        if pos + 2 > n:
             raise InvalidImage("invalid_image")
         (length,) = struct.unpack(">H", data[pos:pos + 2])
         end = pos + length
-        if length < 2 or end > len(data):
+        if length < 2 or end > n:
             raise InvalidImage("invalid_image")
         segment = data[pos:end]
-        if marker == 0xE1 and segment[2:8] == b"Exif\x00\x00":
+        if marker == 0xE1 and segment[2:8] == b"Exif\x00\x00" and not seen_exif:
+            seen_exif = True   # the first EXIF block belongs to the primary image
             orientation = _orientation(segment[2:])
         if marker not in _DROP_JPEG:
             kept.append(bytes([0xFF, marker]) + segment)
-        if marker == 0xDA:   # start of scan: entropy-coded data follows to the end of the file
-            if not data.endswith(b"\xff\xd9"):
-                raise InvalidImage("invalid_image")
-            return finish(data[end:])
         pos = end
+        if marker == 0xDA:   # entropy-coded data up to the next real marker
+            start = pos
+            while True:
+                i = data.find(b"\xff", pos)
+                if i == -1 or i + 1 >= n:
+                    raise InvalidImage("invalid_image")
+                follower = data[i + 1]
+                if follower == 0x00 or 0xD0 <= follower <= 0xD7:   # stuffed byte, restart marker
+                    pos = i + 2
+                elif follower == 0xFF:   # fill
+                    pos = i + 1
+                else:
+                    break
+            kept.append(data[start:i])
+            pos = i
 
 
 def strip_png(data: bytes) -> bytes:

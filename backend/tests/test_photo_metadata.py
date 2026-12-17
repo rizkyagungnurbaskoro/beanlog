@@ -100,3 +100,55 @@ def test_a_photo_with_broken_structure_is_refused(api):
     coffee = make_coffee(api)
     r = upload(api, coffee["id"], b"\xff\xd8\xff\xe1\x00\x10abc", "image/jpeg")
     assert r.status_code in (400, 422)
+
+
+# --- trailers, fill bytes and multi-scan files (review P2-5, P2-6) ------------------------------------
+
+
+def test_trailing_fill_bytes_are_an_invalid_image_not_an_index_error():
+    for data in (b"\xff\xd8\xff", b"\xff\xd8\xff\xff\xff\xff", b"\xff\xd8\xff\xe0\x00\x10JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00\xff\xff"):
+        with pytest.raises(storage.InvalidImage):
+            metadata.strip_jpeg(data)
+
+
+def test_a_motion_photo_trailer_is_cut_at_the_primary_eoi():
+    video = b"\x00\x00\x00\x18ftypmp42" + GPS + b"\xff\xd9" * 3   # a video after the image, even with fake EOIs inside
+    out = metadata.strip_jpeg(jpeg_with_metadata(6) + video)
+    assert out.endswith(b"\xff\xd9") and GPS not in out and b"ftyp" not in out
+    assert metadata.strip_jpeg(out) == out
+
+
+def test_a_secondary_exif_thumbnail_after_the_primary_image_is_dropped():
+    secondary = b"\xff\xd8" + _exif(3) + b"\xff\xd9"   # a second JPEG with its own EXIF and GPS
+    out = metadata.strip_jpeg(jpeg_with_metadata(6) + secondary)
+    assert GPS not in out and b"ACME" not in out
+    assert metadata._orientation(out[out.index(b"Exif\x00\x00"):]) == 6   # the primary image's orientation wins
+
+
+def test_progressive_scans_keep_pixels_and_drop_metadata_between_them():
+    src = jpeg_with_metadata(None)
+    sos = b"\xff\xda" + struct.pack(">H", 8) + b"\x01\x01\x00\x00\x3f\x00"
+    com_between = b"\xff\xfe" + struct.pack(">H", 2 + len(GPS)) + GPS
+    app_between = b"\xff\xe1" + struct.pack(">H", 2 + len(GPS)) + GPS
+    second_scan = com_between + app_between + sos + b"\x9a\xbc\xff\x00\xde\xff\xd0\xf0"   # stuffing and a restart marker
+    out = metadata.strip_jpeg(src[:-2] + second_scan + b"\xff\xd9")
+    assert GPS not in out and b"\x9a\xbc\xff\x00\xde\xff\xd0\xf0" in out and out.count(b"\xff\xda") == 2
+
+
+def test_missing_eoi_is_still_refused():
+    with pytest.raises(storage.InvalidImage):
+        metadata.strip_jpeg(jpeg_with_metadata(6)[:-2])
+
+
+def test_uploading_a_motion_photo_is_accepted_and_stored_clean(api):
+    coffee = make_coffee(api)
+    r = upload(api, coffee["id"], jpeg_with_metadata(6) + b"\x00\x00\x00\x18ftypmp42" + GPS, "image/jpeg")
+    assert r.status_code == 201, r.text
+    stored = api.get(r.json()["file_url"]).content
+    assert GPS not in stored and stored.endswith(b"\xff\xd9")
+
+
+def test_a_fill_byte_tail_upload_is_a_422_not_a_500(api):
+    coffee = make_coffee(api)
+    r = upload(api, coffee["id"], jpeg_with_metadata(6)[:30] + b"\xff\xff", "image/jpeg")
+    assert r.status_code == 422
