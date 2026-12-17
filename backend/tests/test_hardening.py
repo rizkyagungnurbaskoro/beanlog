@@ -192,13 +192,13 @@ def test_scrub_removes_only_the_privileged_variables():
 def test_the_serving_process_drops_privileged_variables_at_start(prod_env, monkeypatch, caplog):
     import os
 
-    monkeypatch.setenv("BEANLOG_ADMIN_DATABASE_URL", "postgresql+psycopg://maint@127.0.0.1/db")
-    monkeypatch.setenv("BEANLOG_MIGRATION_DATABASE_PASSWORD_FILE", "/run/secrets/owner")
+    for name in hardening.PRIVILEGED_ENV:  # set through monkeypatch so the pop below is undone after the test
+        monkeypatch.setenv(name, "postgresql+psycopg://maint@127.0.0.1/db" if name.endswith("_URL") else "/run/secrets/x")
     with caplog.at_level(logging.INFO):
         with TestClient(create_app(_settings())) as c:
             assert c.get("/health").status_code == 200
-    assert "BEANLOG_ADMIN_DATABASE_URL" not in os.environ and "BEANLOG_MIGRATION_DATABASE_PASSWORD_FILE" not in os.environ
-    assert "dropped 2 privileged" in caplog.text and "maint@" not in caplog.text
+    assert not any(name in os.environ for name in hardening.PRIVILEGED_ENV)
+    assert f"dropped {len(hardening.PRIVILEGED_ENV)} privileged" in caplog.text and "maint@" not in caplog.text
 
 
 def test_runtime_env_helper_prints_unset_lines(capsys):
