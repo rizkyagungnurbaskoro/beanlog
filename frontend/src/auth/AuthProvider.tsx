@@ -1,10 +1,10 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useCallback, useEffect, useMemo, useRef, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { auth, type AuthState } from '../api/auth'
 import { ApiError } from '../api/client'
 import { ErrorState } from '../components/States'
 import { AuthContext } from './auth-context'
-import { announce, markRefreshed, onAuthNotice, startProactiveRefresh } from './session'
+import { announce, isLeaving, markRefreshed, onAuthNotice, setLeaving, startProactiveRefresh } from './session'
 import { SignInPage } from './SignInPage'
 
 const SESSION_KEY = ['auth', 'session'] as const
@@ -31,6 +31,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   })
   const account = session.data?.account.public_id ?? null
   const accountRef = useRef(account)
+  const [expired, setExpired] = useState(false)
   useEffect(() => {
     accountRef.current = account
   }, [account])
@@ -55,7 +56,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     () =>
       onAuthNotice((notice, local) => {
         if (notice.type === 'signed-out') {
-          if (accountRef.current !== null) reset(null)
+          if (accountRef.current !== null) {
+            if (!isLeaving()) setExpired(true)
+            reset(null)
+          }
         } else if (!local && notice.account !== accountRef.current) {
           // another tab signed in (possibly as someone else): the cookie is shared, so follow it
           forgetData()
@@ -68,6 +72,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => (account ? startProactiveRefresh() : undefined), [account])
 
   const signOut = useCallback(async () => {
+    setLeaving(true)
     try {
       await auth.logout()
     } finally {
@@ -76,13 +81,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [reset])
   const signOutEverywhere = useCallback(async () => {
-    await auth.logoutAll()
+    setLeaving(true)
+    try {
+      await auth.logoutAll()
+    } catch (e) {
+      setLeaving(false)
+      throw e
+    }
+    announce({ type: 'signed-out' })
+    reset(null)
+  }, [reset])
+  const endSession = useCallback(() => {
+    setLeaving(true)
     announce({ type: 'signed-out' })
     reset(null)
   }, [reset])
 
   const onSignedIn = useCallback(
     (state: AuthState) => {
+      setLeaving(false)
+      setExpired(false)
       markRefreshed()
       reset(state)
       announce({ type: 'signed-in', account: state.account.public_id })
@@ -91,8 +109,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   )
 
   const value = useMemo(
-    () => (session.data ? { state: session.data, signOut, signOutEverywhere } : null),
-    [session.data, signOut, signOutEverywhere],
+    () => (session.data ? { state: session.data, signOut, signOutEverywhere, endSession } : null),
+    [session.data, signOut, signOutEverywhere, endSession],
   )
 
   if (session.isPending) return <div className="auth-loading" aria-busy="true" aria-label="Checking your session" />
@@ -102,6 +120,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         <ErrorState error={session.error} onRetry={() => void session.refetch()} title="Could not reach BeanLog" />
       </main>
     )
-  if (!value) return <SignInPage onSignedIn={onSignedIn} />
+  if (!value) return <SignInPage onSignedIn={onSignedIn} notice={expired ? 'Your session ended, so you were signed out. Sign in again to continue.' : undefined} />
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }

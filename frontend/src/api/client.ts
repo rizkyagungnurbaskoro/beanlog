@@ -63,7 +63,8 @@ interface ErrorBody {
 
 function parseError(status: number, body: unknown): ApiError {
   const b = (typeof body === 'object' && body !== null ? body : {}) as ErrorBody
-  const detail = typeof b.detail === 'string' ? b.detail : defaultMessage(status)
+  // 5xx text is for the operator's log, not for people: always show the plain message.
+  const detail = typeof b.detail === 'string' && status < 500 ? b.detail : defaultMessage(status)
   const code = typeof b.code === 'string' ? b.code : `http_${status}`
   const errors = Array.isArray(b.errors) ? (b.errors as FieldError[]) : []
   // A 5xx without our JSON error body came from a proxy, not from BeanLog: the request may
@@ -78,7 +79,7 @@ function defaultMessage(status: number): string {
   return `Request failed (${status}).`
 }
 
-export const NETWORK_MESSAGE = 'Could not reach the BeanLog server. Check that the backend is running.'
+export const NETWORK_MESSAGE = 'Could not reach BeanLog. Check your connection and try again.'
 
 export type Query = Record<string, string | number | boolean | null | undefined>
 
@@ -110,7 +111,7 @@ function safeJson(text: string): unknown {
 }
 
 // These answer 401 for wrong credentials or a dead refresh token: never refresh-and-retry them.
-const NO_RECOVERY = ['/api/v1/auth/login', '/api/v1/auth/refresh', '/api/v1/auth/logout', '/api/v1/auth/register']
+const NO_RECOVERY = ['/api/v1/auth/login', '/api/v1/auth/refresh', '/api/v1/auth/logout', '/api/v1/auth/register', '/api/v1/auth/recovery']
 
 /** After a 401: refresh and retry when the access token merely expired; otherwise the
  *  session is over (revoked, signed out elsewhere, disabled) and the app shows sign-in. */
@@ -144,6 +145,24 @@ export async function request<T>(path: string, options: RequestOptions = {}, ret
     throw error
   }
   return parsed as T
+}
+
+/** GET a file (an export). Same session handling as `request`; the body is returned as a Blob. */
+export async function download(path: string, retried = false): Promise<{ blob: Blob; filename: string | null }> {
+  const startedIn = identityEpoch()
+  let response: Response
+  try {
+    response = await fetch(path, { headers: { ...CSRF_HEADER }, credentials: 'same-origin' })
+  } catch {
+    throw new ApiError(0, 'network_error', NETWORK_MESSAGE)
+  }
+  if (!response.ok) {
+    const error = parseError(response.status, safeJson(await response.text()))
+    if (!retried && (await recover(error.status, error.code, path, startedIn))) return download(path, true)
+    throw error
+  }
+  const match = /filename="?([^";]+)"?/.exec(response.headers.get('Content-Disposition') ?? '')
+  return { blob: await response.blob(), filename: match ? match[1] : null }
 }
 
 /** Raw-body upload through XHR so the UI can show real upload progress. */

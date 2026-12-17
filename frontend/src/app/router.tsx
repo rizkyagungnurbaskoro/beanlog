@@ -12,6 +12,7 @@ import { RoastersPage } from '../features/roasters/RoastersPage'
 import { SearchPage } from '../features/search/SearchPage'
 import { WishlistPage } from '../features/wishlist/WishlistPage'
 import { AccountPage } from '../auth/AccountPage'
+import { FeedbackPage } from '../features/feedback/FeedbackPage'
 import { AppShell } from './AppShell'
 import { NotFound, RouteError } from './RouteStates'
 
@@ -71,6 +72,7 @@ export const router = createBrowserRouter([
       { path: '/wishlist', element: <WishlistPage /> },
       { path: '/search', element: <SearchPage /> },
       { path: '/account', element: <AccountPage /> },
+      { path: '/feedback', element: <FeedbackPage /> },
       { path: '*', element: <NotFound /> },
     ],
   },

@@ -45,3 +45,14 @@ describe('error classification for safe retries', () => {
     expect((await failure()).kind).toBe('network')
   })
 })
+
+describe('messages shown to people', () => {
+  it('never shows the server detail of a 5xx', async () => {
+    reply(500, { detail: 'Traceback: sqlite3.OperationalError', code: 'app_error' })
+    expect((await failure()).message).toBe('The server could not complete the request.')
+  })
+  it('keeps the detail of a 4xx, which is written for the user', async () => {
+    reply(409, { detail: 'This bag is closed.', code: 'bag_closed' })
+    expect((await failure()).message).toBe('This bag is closed.')
+  })
+})
