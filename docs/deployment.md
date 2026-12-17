@@ -117,3 +117,26 @@ Enforced and tested: the Atlas proxy and the app's `host_port` bind `127.0.0.1` 
 
 ## Limitations
 Atlas dashboard verification still needs the operator password (manual). The production browser workflows ran against the same code served by uvicorn from the source tree, not inside the container (the disposable VM has no browser and no forwarded ports). A catch-all SPA route changes edge behaviour only for unknown paths (trailing-slash redirects and 405 vs 404 on unknown API paths).
+
+## Closed beta on a Linux server (Phase 8A, rehearsed, not yet deployed)
+The personal alpha above is unchanged: Docker Desktop, loopback only, SQLite or the Core spec, tailnet-private. The closed
+beta (3-5 friends) is a **separate** deployment on a small Singapore VPS and shares none of its state. The package is
+`deploy/beta/` (see its `README.md`); the operator guide is `docs/beta/operator-runbook.md`, incidents
+`docs/beta/incident-response.md`, sizing and evidence `docs/beta/hosting-options.md`.
+
+| Concern | Alpha (Mac) | Beta (Linux) |
+|---|---|---|
+| Ingress | none (loopback) | Caddy on the host: automatic TLS, HTTP redirect, HSTS, overwrites `X-Forwarded-*`, then Atlas proxy on `127.0.0.1:8080` |
+| Forwarded-address trust | `BEANLOG_FORWARDED_ALLOW_IPS` in the tailnet example only | always: the pinned `atlas-network` /24 (`BETA_NETWORK_SUBNET`); fixed `BEANLOG_PUBLIC_BASE_URL` and `BEANLOG_ALLOWED_HOSTS` |
+| Database | SQLite on a volume | PostgreSQL 18 container, no published port, TLS `verify-full` (private CA), three roles |
+| Secrets | none or env | root-only files, `*_PASSWORD_FILE`, mounted read-only per container; Atlas spec holds no secret value |
+| Privileged jobs | `BEANLOG_MIGRATE=1` redeploy | one-shot owner / maintenance containers (`migrate.sh`, `ops.sh`); the serving container has only the runtime role |
+| Backup | `alpha-backup.sh` (plain, same machine) | `backup.sh`: age-encrypted `pg_dump` + files, off-server copy, monthly restore drill, pre-migration gate in `deploy.sh` |
+| Rollback | image only | `rollback.sh`: code-only when the schema is unchanged, otherwise restore of the pre-deploy backup |
+| Host firewall | n/a | ufw (22/80/443) plus a `DOCKER-USER` rule blocking container access to 169.254.169.254 |
+| Monitoring | `core-status.sh` | `healthcheck.sh` every 5 minutes (systemd timer), alert after two failures |
+
+Atlas is unchanged (no patch was needed): the controller runs as a systemd unit on `127.0.0.1:9000` with a token from a
+root-only file; Atlas's `X-Forwarded-Proto: http` and appended `X-Forwarded-For` are handled by the ingress and by the pinned
+trusted subnet rather than by changing its nginx template (finding A-2). PostgreSQL deliberately is not an Atlas app (A-4, A-5).
+

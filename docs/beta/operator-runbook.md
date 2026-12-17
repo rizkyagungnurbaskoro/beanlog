@@ -1,50 +1,215 @@
-# Closed beta operator runbook
+# Closed beta operator runbook (Linux server)
 
-Commands run inside the BeanLog container (`docker exec -i beanlog-core …` on the Mac alpha; the
-same on the beta server). Never print passwords. Nothing here sends e-mail.
+Operator guide for the 3-5 person closed beta on one small Linux VPS. Everything here comes from the package in
+`deploy/beta/` and was rehearsed end to end on a disposable Ubuntu 24.04 VM (evidence and its limits:
+`docs/beta/hosting-options.md` section "Rehearsal"). **Real ACME certificates, real DNS, a real reboot and the amd64
+build were not rehearsed**; the first real install must follow "Acceptance on the real server".
+Nothing here sends e-mail. Nothing is bought or exposed until the owner approves it.
 
-## Invite a friend
-```bash
-docker exec beanlog-core python -m app.identity.admin create-invite --days 7 --note "Sam"   # code shown once
-docker exec beanlog-core python -m app.identity.admin list-invites                          # open / used / expired / revoked
-docker exec beanlog-core python -m app.identity.admin revoke-invite --id 3                  # a leaked or wrong invite
+## 1. Design in one picture
 ```
-Send the code on a different channel from the web address. The beta spec must set
-`BEANLOG_REGISTRATION=invite` (the personal alpha stays `closed`).
-
-## Help a friend who is locked out or forgot the password
-1. Verify it is them out of band (a call or a message from a known number, not the e-mail address alone).
-2. Lockout (5 wrong passwords, 15 minutes): `… admin unlock-account --email E`.
-3. Password: `read -rs PW; printf '%s\n' "$PW" | docker exec -i beanlog-core python -m app.identity.admin reset-password --email E --password-stdin; unset PW`
-   then give the temporary password over a different channel and ask them to change it (the web app's password setting; the API route is `POST /api/v1/auth/password`).
-   Every session of the account is ended.
-
-## Emergency access revocation
-- One person: `… admin disable-account --email E` (ends every session; data kept).
-- Everyone: `… admin revoke-all-sessions`, or stop the app (`atlas apps stop beanlog-core`; do not use this on the personal Mac before a shutdown).
-- Withdraw the public address: remove the ingress route (Caddy) or the DNS record.
-
-## Export or delete a person's data (they asked)
-```bash
-docker exec beanlog-core python -m app.identity.admin export-account --email E --out /data/exports/E-20261212
-# copy it out with docker cp, give it to them over a secure channel, then remove the directory
-docker exec beanlog-core python -m app.identity.admin delete-account --email E --confirm-email E --dry-run
-docker exec beanlog-core python -m app.identity.admin delete-account --email E --confirm-email E
+ internet --443/80--> Caddy (host, systemd)  TLS, redirect, HSTS, overwrites X-Forwarded-*
+                        --127.0.0.1:8080--> atlas-proxy (nginx, docker)  routes <app>.<base domain>
+                              --atlas-network 10.89.0.0/24--> beanlog (docker, uid 10001)  FastAPI + SPA, :8000
+                                                              --TLS verify-full--> beanlog-pg (docker) PostgreSQL 18
+ atlas-controller (host, systemd, 127.0.0.1:9000, token) manages the beanlog app; apps keep serving without it.
 ```
-Deletion removes rows, photo files, sessions and the account; backups keep the data until they rotate
-(up to about 3 months). PostgreSQL deletion is **not implemented yet**: the SQLite beta can do it today.
-Record the request and the date in your support notes (no personal data beyond what is needed).
+* Public address: `https://<BETA_APP>.<BETA_BASE_DOMAIN>` (Atlas routes only `<app>.<base domain>`). Example
+  `https://beanlog.beta.example.com`. Fixed in the app by `BEANLOG_PUBLIC_BASE_URL` and `BEANLOG_ALLOWED_HOSTS`.
+* PostgreSQL is a plain container on `atlas-network` with **no published port**, TLS from a private CA (`verify-full`),
+  scram-sha-256, three roles (owner for migrations, runtime for the app, maintenance for operator tools). It is not an
+  Atlas app: Atlas has no database type and no stop timeout (A-4, A-5); Docker's `unless-stopped` policy restarts it and
+  `--stop-timeout 60` lets it checkpoint.
+* Photos live on the Atlas volume `beanlog-beta-data` (`/data`), the database on `beanlog-beta-pg`. Both survive redeploys.
+* The serving container has only the runtime credential (a read-only secrets volume). Migrations and operator tools run
+  in one-shot containers that hold the owner or maintenance credential (DB-5).
 
-## Read feedback
-`docker exec beanlog-core python -m app.identity.admin list-feedback`. Screenshots are in `/data/feedback/`.
+### Proxy trust (A-1, A-2, S-5)
+1. Caddy **overwrites** `X-Forwarded-For` with the real peer address and `X-Forwarded-Proto` with `https`, and drops
+   `Forwarded`, `X-Real-IP`, `X-Forwarded-Host` and `-Port` that a client sends.
+2. Atlas's nginx then *appends* the address it saw (the Docker gateway of `atlas-network`) and always writes
+   `X-Forwarded-Proto: http` (a documented Atlas limitation; BeanLog does not use the scheme, cookies are `Secure` from
+   configuration and the public URL is fixed).
+3. BeanLog trusts forwarded headers only from `atlas-network`, whose subnet is **pinned** (`BETA_NETWORK_SUBNET`,
+   created by `pg-init.sh`/`install.sh` before `atlas init`) and passed as `BEANLOG_FORWARDED_ALLOW_IPS`. It then takes the
+   first untrusted address from the right, which is the address Caddy recorded. `deploy.sh` refuses to run if the live
+   subnet differs from the configured one.
+4. Residual: any container on `atlas-network` can set forwarding headers. Only your own containers live there. Do not
+   attach anything else to that network.
+Rehearsal proof: six failed sign-ins carrying a different spoofed header each (X-Forwarded-For, X-Real-IP, Forwarded,
+X-Forwarded-Proto, X-Forwarded-Host) all incremented one counter, the real client's, and no counter ever existed for a
+spoofed value; an echo upstream behind the same Caddyfile saw only the Caddy-written values.
 
-## Health, backup, restore
-`deploy/core-status.sh`; backups `deploy/core-backup.sh`; restore `docs/personal-alpha.md` §5;
-after any restore every user must sign in again and phones re-bootstrap.
+## 2. What the owner provides
+See `docs/beta/hosting-options.md` ("What the owner provisions"): server (Ubuntu 24.04, 2 vCPU / 2-4 GB), domain with an A
+record, provider firewall (22, 80, 443), an off-server backup target, an age key pair made on **your own machine**.
 
-## Incident checklist
-1. Stop the bleeding (disable the account, revoke sessions, stop the app, withdraw the address).
-2. Take a backup of the current state before changing anything.
-3. Read `docker logs beanlog-core` and `~/Library/Logs/beanlog-core-backup.log` (or the server's journal).
-4. Tell affected friends what happened and what you did, in plain words.
-5. Write down cause, fix and follow-up in `docs/beta-readiness.md`.
+## 3. First-time server setup
+Run as root on the new server. Replace names in `<>`.
+```bash
+# 0. SSH hygiene first (key login only, then keep this session open while you test a second one)
+#    PasswordAuthentication no; PermitRootLogin prohibit-password; apt install unattended-upgrades
+# 1. Source tree: a release tarball of this repository, never a git checkout with history, owned by root
+install -d -m 0755 /opt/beanlog && tar -xzf beanlog-<release>.tar.gz -C /opt/beanlog
+B=/opt/beanlog/deploy/beta
+# 2. Atlas binaries for this CPU (no official releases yet, A-10): build from the Atlas repository on your own machine
+#    CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o dist/atlas ./cmd/atlas   (and ./cmd/controller)
+#    copy both to /opt/atlas-bin on the server with a SHA256SUMS file you checked
+# 3. Configuration (non-secret)
+install -d -m 0750 /etc/beanlog && install -m 0640 $B/beta.env.example /etc/beanlog/beta.env
+$EDITOR /etc/beanlog/beta.env      # BETA_BASE_DOMAIN, BETA_ACME_EMAIL, BETA_TLS=acme, timezone, limits
+# 4. Backup recipient: the PUBLIC key from `age-keygen` made on your laptop (the private key never touches the server)
+echo 'age1...' > /etc/beanlog/backup.recipients
+# 5. Host stack: Docker check, Atlas controller (loopback, token), Caddy, ufw, DOCKER-USER rule, log retention
+bash $B/install.sh --atlas-bin /opt/atlas-bin
+```
+`install.sh` is idempotent: it can be re-run after fixing a problem. It prints no secret. It leaves the firewall on
+(SSH, 80, 443 only). If your resolver is on the server itself (some images), containers cannot resolve names until ufw
+allows them: see Troubleshooting.
+
+### First deployment
+```bash
+$B/build-image.sh beanlog:beta-$(date +%Y%m%d)-<gitsha>      # builds on the server (about 12 min on 2 vCPUs, cold cache)
+$B/pg-init.sh beanlog:beta-...                                # PostgreSQL, secrets, CA, roles (idempotent)
+$B/deploy.sh  beanlog:beta-... --skip-backup-first-install   # migrate, deploy, verify HTTP and HTTPS
+$B/install.sh timers                                          # nightly backup and 5-minute health check
+$B/healthcheck.sh && $B/audit.sh
+```
+Create your own account as the first invite: `$B/ops.sh invite --email you@example.com` then register in the app, or
+`$B/ops.sh create-account you@example.com` (hidden prompt).
+
+### Acceptance on the real server (do once; nothing here was possible in the rehearsal)
+1. `curl -sI https://<host>/` shows a **publicly trusted** certificate, one `strict-transport-security`, `http://` redirects.
+2. From another network: ports 22/80/443 only (`nmap`); 8080, 9000, 8012, 5432 closed.
+3. `$B/backup.sh`, copy off the server, `$B/restore.sh drill DIR --identity KEY` with the key fetched from your laptop.
+4. `reboot`; after 3 minutes `$B/healthcheck.sh` is green without any manual step (Docker, Caddy, controller, PostgreSQL, app).
+5. TestFlight/web sign-in from a phone on mobile data.
+Record the results in `docs/beta-readiness.md`.
+
+## 4. Updating, rolling back
+```bash
+$B/build-image.sh beanlog:beta-<new>
+$B/deploy.sh beanlog:beta-<new>
+```
+`deploy.sh` always: (1) takes an **encrypted backup that must succeed** (pre-migration gate, DB-2) and verifies it, (2) stops
+the app (one writer, about 10-30 s of downtime), (3) runs migrations in a one-shot owner container, a failed migration is
+transactional and the previous container is started again, (4) redeploys the secret-free Atlas spec rendered from
+`beta.env`, (5) checks `/health/ready` through Atlas **and** through HTTPS, then records the release in
+`/var/lib/beanlog/releases.log`.
+
+**Rollback** (`rollback.sh`):
+* Code only, when the last deploy did not change the schema: redeploys the previous image (seconds). Rehearsed.
+* After a schema change a code-only rollback is **refused** (the old image would stay down on a newer schema).
+  `rollback.sh --restore --identity KEY` restores the pre-deploy backup (everything written since is lost) and redeploys the
+  previous image. Rehearsed with a real migration pair (9e4b7a2d6c15 to b3e8a5c1d7f9): data came back exactly, then the new
+  image rolled forward again. Fixing forward is usually better when users have written data.
+* Atlas's own `apps rollback` restores a container, never data. Do not rely on it for schema changes.
+Keep at least the previous two image tags (`docker images beanlog`); never reuse or `latest` a tag.
+
+### Image pinning (H-6)
+Floating tags are used by the Dockerfile base images and `BETA_PG_IMAGE`. Before launch, pin `BETA_PG_IMAGE` to a digest
+(`docker pull postgres:18-alpine && docker inspect --format '{{index .RepoDigests 0}}' postgres:18-alpine`) and record the
+digests of the Dockerfile base images in the release notes. Upgrading PostgreSQL major versions is a dump/restore job
+(`docs/postgresql.md` section 10); minor updates: pull the new tag, `docker rm -f beanlog-pg`, `pg-init.sh` (the volume stays).
+
+## 5. People
+All commands run through `$B/ops.sh`, which uses a one-shot container with the maintenance role; passwords are read at
+a hidden prompt and travel on stdin.
+```bash
+$B/ops.sh invite --email sam@example.com --days 7 --note Sam   # bound to one address; code shown once; --any-email for unbound
+$B/ops.sh invites                                              # open / used / expired / revoked
+$B/ops.sh revoke-invite 3
+$B/ops.sh unlock sam@example.com                               # 5 wrong passwords lock an account for 15 minutes
+$B/ops.sh recovery sam@example.com --minutes 30                # one-time token for "forgot password"; no e-mail is sent
+$B/ops.sh reset-password sam@example.com                       # operator-set temporary password (ends every session)
+$B/ops.sh disable sam@example.com                              # emergency: ends sessions, keeps data
+$B/ops.sh revoke-all-sessions
+$B/ops.sh export sam@example.com                               # JSON + photos to /var/backups/beanlog/exports/<name> (0700)
+$B/ops.sh delete sam@example.com                               # dry run, then you retype the e-mail; irreversible
+$B/ops.sh feedback
+$B/ops.sh status
+```
+Send an invite code over a different channel than the web address. Verify a person out of band before recovery,
+unlock or reset. Deletion removes rows, photo files, sessions and the account on PostgreSQL (rehearsed, other accounts
+untouched); **backups keep the data until they rotate** (`BETA_BACKUP_KEEP` local copies, remote per its retention): say so
+in the privacy notice. After an export, hand it over securely and run `$B/ops.sh admin-rm-export <name>` plus delete the host copy.
+
+## 6. Backups, restore, drill
+* Nightly timer (`beanlog-backup.timer`, 03:30 Singapore time) runs `backup.sh`: `pg_dump -Fc` as the superuser through
+  the container's local socket (so all workspaces are included) streamed into `age`, then the photo and feedback files
+  streamed into `age`, `metadata.json` (schema revision, per-table row counts, file count and digest) and `SHA256SUMS`.
+  **No plaintext backup is ever written to disk.** The dump is taken first and the files second, so a photo uploaded in
+  between is at worst an orphan, never a row without its file. Result:
+  `/var/backups/beanlog/beanlog-<UTC>[-label]/`.
+* **Off-server copy:** set `BETA_BACKUP_RSYNC_DEST` (rsync over ssh to a machine that is not this server, with a
+  dedicated key at `BETA_BACKUP_SSH_KEY` and a pinned host key). A failed copy fails the backup and alerts. Retention on the
+  remote side is yours (suggest 14 daily, 8 weekly).
+* **Keys:** only the *public* age key is on the server. Keep the private key in a password manager **and** on paper/second
+  device. Losing it makes every backup unreadable; add a second recipient line to `backup.recipients` for a spare key.
+* `backup-verify.sh DIR` checks checksums, age headers and metadata without the private key.
+* **Restore drill (do monthly and after every schema change):**
+  `$B/restore.sh drill /var/backups/beanlog/beanlog-<UTC> --identity /dev/shm/key.txt`. Put the key on tmpfs and delete it
+  afterwards. It restores into a scratch database and volume, compares **every table's row count** with `metadata.json`,
+  compares the photo file digest, runs `pg_post_restore --check`, then removes the scratch objects. The live data is
+  untouched. Success prints `DRILL OK`; the health check warns when no drill ran for 35 days.
+* **Disaster recovery (new or wiped server):** run section 3 up to `pg-init.sh`, copy a backup directory and your key to
+  the server, `$B/restore.sh live DIR --identity KEY --yes --image beanlog:beta-...`, then `$B/deploy.sh beanlog:beta-...`.
+  `restore.sh live` moves an existing database aside as `beanlog_pre_restore_<epoch>` and existing photos to
+  `photos.pre-restore-<epoch>` (delete them when satisfied), restores, revokes every session and expires unused invites
+  (`pg_post_restore`), and leaves the app stopped for you to redeploy. Rehearsed: app, database, volumes **and secrets**
+  destroyed, then restored with identical row counts, byte-identical photos and the old passwords still working.
+  Everybody signs in again afterwards; phones re-bootstrap.
+* Recovery point = the backup interval (up to 24 h); there is no WAL archiving. Recovery time in the rehearsal: about 15 s
+  for a tiny database; budget 30 minutes on a real server including DNS and certificates.
+
+## 7. Monitoring and logs
+* `beanlog-healthcheck.timer` runs `healthcheck.sh` every 5 minutes: HTTPS readiness through Caddy, container states and
+  restart/OOM counts, PostgreSQL health, Caddy and controller services, disk use (fail at 85%), memory, backup age (36 h),
+  off-server copy age, restore drill age, certificate expiry, and `audit.sh` (only SSH, 80, 443 listen; PostgreSQL publishes
+  nothing; no container publishes on all interfaces). It alerts to the journal after **two** consecutive failures and again
+  on recovery, and runs `BETA_ALERT_CMD "<text>"` if set. No paid service is needed; a free ntfy.sh topic or a mail relay you
+  already own works as that command. External uptime monitoring from outside the server is still worth adding (a free tier
+  of any uptime monitor pointed at `/health/ready`), because a dead server cannot alert about itself.
+* Logs: app and PostgreSQL containers keep 3 x 10 MB each (Docker json-file), the Atlas proxy likewise; the journal is
+  capped at 500 MB and one month (`/etc/systemd/journald.conf.d/beanlog.conf`). Caddy access logging is off by default
+  (privacy); enable it deliberately if you need it.
+
+## 8. Security checklist (what is enforced, where)
+| Item | Mechanism |
+|---|---|
+| Only 22/80/443 reachable | ufw (default deny, SSH rate limited) + loopback-only bindings; `audit.sh` checks sockets **and** Docker-published ports (Docker bypasses ufw) |
+| Cloud metadata (169.254.169.254) unreachable from containers | `beanlog-docker-user.service` inserts a REJECT rule in `DOCKER-USER` (A-9); verified with a container probe |
+| Atlas controller private | loopback `127.0.0.1:9000`, bearer token, 401 without it; token in `/etc/atlas/controller.env` (root, 0600) |
+| Secrets are files | `/etc/beanlog/secrets` (root, 0700): app, migrate, admin, pg directories mounted read-only into only the container that needs them; read through `*_PASSWORD_FILE`; absent from `docker inspect` and the Atlas spec (checked by grepping the real values) |
+| Database | no published port; `hostssl` + scram only, plaintext rejected; `verify-full` with a private CA (host name `beanlog-pg`); roles are not superuser, runtime role cannot DDL; connection limits 20/5/5 |
+| Container hardening | non-root, read-only root filesystem for PostgreSQL and one-shot jobs, capabilities dropped, `no-new-privileges`, memory/CPU/pid limits |
+| TLS | Caddy automatic certificates, HTTP redirect, HSTS 6 months (also set by the app), nosniff, frame deny, 12 MB body limit |
+Keep the OS patched (`unattended-upgrades`) and reboot for kernel updates in a quiet hour; Docker, containerd and Caddy
+come from their own apt repositories and update with `apt upgrade`.
+
+### Rotating secrets
+* **Database role password:** `docker exec -i beanlog-pg psql -U postgres -c "ALTER ROLE beanlog_app PASSWORD '<new>'"`
+  (type it via stdin, not argv), write the same value to `/etc/beanlog/secrets/master/pg-app.pass`, run `$B/secrets.sh init`
+  (re-distributes without regenerating anything that exists) and restart the app (`$B/atlas.sh apps restart beanlog`).
+  Owner and maintenance roles work the same way (they are only used by one-shot containers: no restart needed).
+* **PostgreSQL server certificate (2 years):** `$B/secrets.sh renew-cert && docker restart beanlog-pg`. The check warns 30 days before.
+* **Atlas token:** edit `ATLAS_API_TOKEN` in `/etc/atlas/controller.env`, `systemctl restart atlas-controller`.
+* **Private CA (10 years):** delete `/etc/beanlog/secrets/ca` and `pg/server.*`, run `secrets.sh init`, restart both containers.
+
+## 9. Troubleshooting
+| Symptom | Cause and fix |
+|---|---|
+| `docker build` or containers cannot resolve names after the firewall went on | The host's resolver listens on the host itself and ufw blocks container-to-host traffic: `ufw allow from 172.16.0.0/12 to any port 53` and the same for `10.89.0.0/24` (hit during the rehearsal; typical cloud images use an external resolver and do not need it). |
+| Container down after `docker stop`/`docker kill` | By design `unless-stopped` does not restart a deliberate stop. `atlas.sh apps start beanlog`, or `docker start beanlog-pg`. A real crash (SIGKILL of the process) is restarted automatically (rehearsed). |
+| `deploy.sh`: "subnet ... != ..." | `atlas-network` was created before the config; recreate it only with the app stopped, or change `BETA_NETWORK_SUBNET` to the live value and redeploy. |
+| App refuses to start: preflight message | It names the cause: schema ahead/behind, `sslrootcert` missing, secrets unreadable, public URL without forwarded addresses. |
+| `restore.sh`: "database ... does not exist" style errors | Database names must be lowercase; the scripts use the epoch for scratch names. |
+| 429 on sign-in for everyone | `BEANLOG_FORWARDED_ALLOW_IPS` wrong or missing: the app sees one shared address. Check the spec in `/var/lib/beanlog/spec/` and `docker inspect beanlog` env. |
+| Atlas `apps delete` HTTP 409 | Stop the app first (`apps stop`). |
+
+## 10. Not verified (be honest with yourself before inviting friends)
+Real ACME issuance and renewal; DNS; a power-cycle reboot of the VPS (Docker restart policies and systemd enablement are
+configured, container crash recovery and service restarts were exercised, a whole-daemon restart was not, because the
+rehearsal daemon was shared); the amd64 binaries and a 2 GB RAM plan; behaviour under real concurrent users (M7); Atlas
+`a746107` is an unreleased local build; off-server backup over a real ssh link; an external port scan.
+Incident handling: `docs/beta/incident-response.md`.
