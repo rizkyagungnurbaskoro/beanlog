@@ -3,14 +3,16 @@
 # process (one container, one process). The build context is filtered by the
 # allowlist in .dockerignore; no database, photograph or credential can enter.
 
-FROM node:24-alpine AS frontend
+# Base images are pinned by the digest of the multi-arch index (amd64 and arm64 both resolve from it).
+# Refresh with deploy/beta/pin-images.sh, review, rebuild, rehearse, then commit (docs/beta/operator-runbook.md).
+FROM node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS frontend
 WORKDIR /build
 COPY frontend/package.json frontend/package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY frontend/ ./
 RUN npm run build
 
-FROM python:3.12-slim-bookworm AS runtime
+FROM python:3.12-slim-bookworm@sha256:44cf1793efa7c7a476bb0f2cff81443f4a072c90c1cb127e2924933daa3e8c64 AS runtime
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
