@@ -1,5 +1,5 @@
 [Unit]
-Description=BeanLog beta: DOCKER-USER rules (block container access to the cloud metadata address)
+Description=BeanLog beta: DOCKER-USER rule rejecting forwarded container traffic to the cloud metadata address
 After=docker.service
 Requires=docker.service
 PartOf=docker.service

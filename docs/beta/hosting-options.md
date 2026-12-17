@@ -75,7 +75,7 @@ Planning range for the server side: **about US$15-30 per month plus the domain**
 Host: the Colima `atlas-test` VM (Ubuntu 24.04.4, 2 vCPU, 4 GiB, arm64), the only daemon labelled `atlas.test.disposable=true`.
 Docker Desktop, the Mac Atlas controller, the personal alpha volumes, Tailscale and the backups were never touched. Names were
 local-only (`beanlog.beta.localhost`, Caddy's internal CA), so **real ACME, DNS and a publicly trusted certificate are
-unverified**. The final clean run executed `rehearsal/guest.sh all` from a freshly cleaned VM: **113 checks passed, 0 failed** on the final head
+unverified**. The final clean run executed `rehearsal/guest.sh all` from a freshly cleaned VM: **158 checks passed, 0 failed** on the head after the independent review (run 3: 157 in the full run plus the UDP-audit check re-run alone after a harness bug fix; adds failed-deploy records, rollback of a rollback, backups under concurrent writes, retention, locking, secret rotation and configuration guards)
 (about 7 minutes with warm image caches; run 2 after the backend review fixes added forward migration of a restored backup, a fresh install to head, oversized-body 413 checks through Caddy, feedback export/purge and the runtime_env scrub check). Highlights (evidence = the check names printed by that script):
 
 | Area | What was proved |
@@ -91,6 +91,9 @@ unverified**. The final clean run executed `rehearsal/guest.sh all` from a fresh
 | Disaster | backup, then app, database, volumes **and secrets** destroyed, fresh `pg-init.sh`, `restore.sh live`, `deploy.sh`: users 2/2, coffees 4/4, bags 4/4 identical, photo files byte-identical, both accounts sign in with their old passwords, every old session revoked |
 | Deploy and rollback (A-7) | redeploy of a second image kept all data; code-only rollback worked; after a **real schema change** (b3e8a5c1d7f9 to c9f4a7d2e6b1; earlier 9e4b7a2d6c15 to b3e8a5c1d7f9) the pre-migration backup gate ran, a code-only rollback was refused, `rollback.sh --restore` returned the schema and data to the backup and a later redeploy migrated forward again |
 | Operator commands | bound and unbound invites, revoke, lockout and unlock, operator recovery token redeemed once (204, reuse 403), hidden-prompt password reset, export (mode 0700 with photos), PostgreSQL account deletion (15 rows and the photo; other accounts untouched) |
+| Failed deploys and rollback chains | a gate failure and a post-migration failure are both written to `releases.log` as FAILED with the gate backup and schema before>after; rollback uses the last line; N fails, `--restore` returns to N-1 with the later write gone; rollback of a rollback goes forward again with the data from just before, then back once more |
+| Backups under writes, retention, locks | counts and dump from one snapshot: 3 drills passed while a writer inserted every 30 ms (recorded counts below the live counts each time); 59 synthetic daily backups thinned to 11, labelled ones untouched; deploy, rollback and interactive backup refused while the lock was held, the timer-style backup waited and then ran |
+| Secret rotation | `secrets.sh rotate app/maint/owner`: the old password is refused, the app and operator tools work with the new ones |
 | Resilience | SIGKILL of the app and PostgreSQL processes: both restarted by Docker and the site was ready again unattended; controller and Caddy restarts clean |
 
 Not verified (owner and first-real-server work): real certificates and renewal; DNS; a whole-VM reboot and whole-daemon restart

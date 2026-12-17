@@ -27,7 +27,7 @@ import sys
 from typing import Callable, Iterable, List, Optional, Set, Tuple
 from zoneinfo import ZoneInfo
 
-TZ = ZoneInfo("Asia/Jakarta")
+TZ = ZoneInfo(os.environ.get("BEANLOG_RETENTION_TZ", "Asia/Jakarta"))
 NAME = re.compile(r"^beanlog-(\d{8}T\d{6})Z$")
 DAILY, WEEKLY, MONTHLY = 7, 4, 3
 DUE_HOUR = 3

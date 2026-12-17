@@ -2,6 +2,8 @@
 # Generate and distribute the beta's secrets as root-only files (finding A-3, DB-1, DB-6).
 #   secrets.sh init         create anything missing (idempotent; never overwrites a secret)
 #   secrets.sh renew-cert   issue a new PostgreSQL server certificate from the existing private CA
+#   secrets.sh rotate ROLE  new random password for app | owner | maint (ALTER ROLE through stdin, never argv; then
+#                           redistribute). Restart the app afterwards when ROLE is app.
 # Layout under /etc/beanlog/secrets (root:root 0700; per-container directories are root:10001 0750):
 #   master/   *.pass    the one copy of every password (0600)
 #   ca/       ca.key, ca.crt (CA key never leaves this directory)
@@ -78,5 +80,17 @@ case "${1:-init}" in
         make_server_cert; distribute
         log "certificate replaced; restart PostgreSQL to load it: docker restart beanlog-pg"
         ;;
-    *) die "usage: secrets.sh init|renew-cert" ;;
+    rotate)
+        role="${2:?usage: secrets.sh rotate app|owner|maint}"
+        case "$role" in app|owner|maint) ;; *) die "role must be app, owner or maint";; esac
+        load_config; docker_guard; acquire_lock
+        docker exec "$PG_NAME" pg_isready -q -U postgres || die "PostgreSQL is not running"
+        new="$(openssl rand -hex 24)"
+        # the database changes first; the file only after it succeeded, so a failure never leaves a file nobody can log in with
+        printf "ALTER ROLE beanlog_%s PASSWORD '%s';\n" "$role" "$new" | pg_psql -d postgres
+        printf '%s\n' "$new" > "$SECRETS/master/pg-$role.pass.new"; mv "$SECRETS/master/pg-$role.pass.new" "$SECRETS/master/pg-$role.pass"
+        distribute
+        log "rotated beanlog_$role; $([ "$role" = app ] && echo "restart the app: atlas.sh apps restart $BETA_APP" || echo "no restart needed (used by one-shot containers only)")"
+        ;;
+    *) die "usage: secrets.sh init|renew-cert|rotate ROLE" ;;
 esac

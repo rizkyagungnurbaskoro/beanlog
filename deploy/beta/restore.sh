@@ -12,6 +12,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=lib.sh
 . "$HERE/lib.sh"
 need_root; load_config; docker_guard
+acquire_lock
 umask 077
 MODE="${1:-}"; DIR="${2:-}"; shift 2 || die "usage: restore.sh drill|live DIR --identity FILE [--yes] [--image IMAGE]"
 IDENT=""; YES=0; IMAGE="$(current_image)"
@@ -92,12 +93,27 @@ live)
         log "previous database kept as $old (drop it once the restore is accepted)"
         create_db "$PG_DB"
     fi
+    # From the moment the restored data is in place, sessions of the OLD database must never be honoured: pg_post_restore
+    # (revoke sessions and refresh tokens, expire invites, reset throttles) always runs before anything can start the
+    # app, even when a later step fails or the counts differ. A mismatch is reported loudly AFTER that and fails the command.
+    post_done=0
+    finish_post() { [ "$post_done" -eq 1 ] && return 0; post_done=1
+        oneshot admin "$IMAGE" -- -m app.ops.pg_post_restore || log "ERROR: pg_post_restore FAILED: do NOT start the app; run it by hand (ops.sh admin ... / restore.sh)"; }
+    trap 'rc=$?; [ $rc -ne 0 ] && finish_post; exit $rc' EXIT
     restore_db "$PG_DB"
     docker run --rm --network none --user 10001:10001 --read-only --cap-drop ALL --log-driver none -v "$VOL_DATA:/data" --entrypoint sh "$BETA_PG_IMAGE" \
         -c "cd /data; for d in photos feedback; do [ -e \$d ] && mv \$d \$d.pre-restore-$TS; done; true"
     restore_files "$VOL_DATA"
-    compare_counts "$PG_DB" && log "row counts equal the backup's recorded counts" || die "row counts differ after restore"
-    oneshot admin "$IMAGE" -- -m app.ops.pg_post_restore
+    mismatch=0
+    compare_counts "$PG_DB" && log "row counts equal the backup's recorded counts" || mismatch=1
+    want="$(jq -r '"\(.files.count) \(.files.sha256_of_file_hashes)"' "$META")"; got="$(files_digest "$VOL_DATA")"
+    [ "$want" = "$got" ] || { log "ERROR: restored files differ from the backup ($want vs $got)"; mismatch=1; }
+    finish_post
+    trap - EXIT
+    if [ "$mismatch" -ne 0 ]; then
+        log "ERROR: RESTORE VERIFICATION FAILED (counts or files differ). Sessions were revoked and the app is STOPPED. Do not start it; investigate or restore another backup."
+        exit 1
+    fi
     log "restore complete; every session was revoked. The app is STOPPED: run deploy.sh <image> (or atlas apps start)."
     ;;
 *) die "usage: restore.sh drill|live DIR --identity FILE" ;;

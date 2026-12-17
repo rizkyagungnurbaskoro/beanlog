@@ -67,7 +67,7 @@ case "$cmd" in
         read -rp "Type the e-mail again to DELETE the account and its photos permanently: " again
         [ "$again" = "$email" ] || die "not confirmed; nothing deleted"
         cli delete-account --email "$email" --confirm-email "$email"
-        echo "Backups keep this person's data until they rotate out (BETA_BACKUP_KEEP=$BETA_BACKUP_KEEP local copies; remote per its own retention)." ;;
+        echo "Backups keep this person's data until they rotate out (daily 7 / weekly 4 / monthly 3 locally; remote per its own retention)." ;;
     feedback) cli list-feedback ;;
     admin) [ "${1:-}" = -- ] && shift; cli "$@" ;;
     *) sed -n '2,22p' "$0"; exit 2 ;;

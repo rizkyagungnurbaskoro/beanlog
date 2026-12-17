@@ -5,6 +5,8 @@ Requires=docker.service
 
 [Service]
 Type=oneshot
+# Wait up to 20 minutes for a running deploy/restore/rollback instead of skipping the night's backup.
+Environment=BETA_LOCK_WAIT=1200
 ExecStart=/opt/beanlog/deploy/beta/backup.sh
 Nice=10
 IOSchedulingClass=idle
