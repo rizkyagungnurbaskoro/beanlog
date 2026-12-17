@@ -8,7 +8,9 @@ PostgreSQL-only. ``beanlog_purge_account`` now takes the same transaction-scoped
 application's workspace write transactions (namespace ``WORKSPACE_LOCK_NS`` 0x42EA0001, key
 ``workspace_id % 2**31``) before it checks and deletes. A write that began earlier completes first; a
 write queued behind the purge proceeds only after the membership is gone, where the application's
-flush guard (``app.db.ownership``) refuses it. Only the function body changes; grants are kept by
+flush guard (``app.db.ownership``) refuses it. Writers that take no workspace lock (library edits)
+hold the workspace row ``FOR SHARE`` in that guard; the purge's first statement, an UPDATE of that row,
+waits for them and blocks newcomers, so the guard needs no advisory lock and never delays them. Only the function body changes; grants are kept by
 ``CREATE OR REPLACE``. Downgrade is refused like the other PostgreSQL revisions.
 """
 
@@ -48,6 +50,9 @@ BEGIN
                  WHERE user_id = p_user_id AND workspace_id = p_workspace_id AND role = 'owner') THEN
     RAISE EXCEPTION 'account_not_found' USING ERRCODE = 'P0002';
   END IF;
+  -- Row lock first: waits for in-flight workspace writers (they hold the workspace row FOR SHARE, see
+  -- app.db.ownership.require_live_workspace) and makes later ones queue until this transaction ends.
+  UPDATE workspace SET name = 'deleted' WHERE id = p_workspace_id;
   PERFORM set_config('beanlog.workspace_id', p_workspace_id::text, true);
   PERFORM set_config('beanlog.purging', 'on', true);
   SELECT coalesce(array_agg(k), '{{}}') INTO keys FROM (

@@ -4,8 +4,6 @@ The request is authenticated before the purge and reaches its write after it: th
 principal is replayed (``authenticate_access`` patched), which is exactly the state of a request that
 was in flight. Both backends; the PostgreSQL variant forces the overlap with the purge's own lock."""
 
-import threading
-
 import pytest
 from fastapi.testclient import TestClient
 
@@ -83,13 +81,26 @@ def test_ledger_write_after_the_purge_is_refused_and_leaves_no_rows(stale):
     assert _rows(ws) == 0
 
 
+def _blocked_backends() -> int:
+    """Backends of this database waiting for an advisory, row or transaction lock (transaction and tuple
+    locks carry no database id in pg_locks, so they are joined to the backend)."""
+    return dbraw.read("SELECT count(*) FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid"
+                      " WHERE NOT l.granted AND l.locktype IN ('advisory', 'transactionid', 'tuple')"
+                      " AND a.datname = current_database()")[0][0]
+
+
 @pytest.mark.postgresql_only
 @pytest.mark.serial
-def test_write_queued_behind_a_running_purge_fails(stale):
-    """The purge holds the workspace lock inside an uncommitted transaction; the write queues on it."""
+@pytest.mark.parametrize("path, body", [
+    ("/api/v1/coffees", {"name": "Queued Ghost"}),                         # library write: row-lock guard only
+    ("/api/v1/coffees/1/bags", {"purchased_weight_mg": 250_000}),          # ledger write: workspace advisory lock
+])
+def test_write_queued_behind_a_running_purge_fails(stale, path, body):
+    """The purge holds its locks inside an uncommitted transaction; the write queues on them."""
+    import time
     from concurrent.futures import ThreadPoolExecutor
 
-    from tests.test_pg_concurrency import DEADLINE_S, wait_for_waiters
+    from tests.test_pg_concurrency import DEADLINE_S
 
     a, ws, principal, mp = stale
     user = dbraw.read("SELECT m.user_id FROM workspace_membership m WHERE m.workspace_id = ?", (ws,))[0][0]
@@ -98,18 +109,20 @@ def test_write_queued_behind_a_running_purge_fails(stale):
     def late_write():
         with TestClient(app, headers=CSRF, raise_server_exceptions=False) as late:
             late.cookies.set(COOKIE, "blat_" + "a" * 43)
-            return late.post("/api/v1/coffees", json={"name": "Queued Ghost"})
+            return post(late, path, body)
 
     with ThreadPoolExecutor(max_workers=1) as pool:
         with dbraw.connect(None) as con:                       # the purge, not yet committed
             con.execute("SELECT beanlog_purge_account(?, ?)", (user, ws))
             fut = pool.submit(late_write)
-            wait_for_waiters(1, WORKSPACE_LOCK_NS)             # the write is blocked on the workspace lock
+            deadline = time.monotonic() + DEADLINE_S
+            while _blocked_backends() < 1:                     # observed in pg_locks, not assumed
+                assert time.monotonic() < deadline, "the write never queued behind the purge"
+                time.sleep(0.005)
             assert not fut.done()
         r = fut.result(timeout=DEADLINE_S * 2)                 # the purge committed: the write wakes up and fails
-    assert r.status_code == 401 and r.json()["code"] == "session_invalid"
+    assert r.status_code == 401 and r.json()["code"] == "session_invalid", r.text
     assert _rows(ws) == 0
-    assert threading.active_count() >= 1
 
 
 def test_the_purge_function_uses_the_application_lock_namespace():

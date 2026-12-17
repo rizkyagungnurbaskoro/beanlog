@@ -260,23 +260,25 @@ def _stamp_and_check(session: Session, _ctx: Any, _instances: Any) -> None:
 
 def require_live_workspace(session: Session, workspace_id: int) -> None:
     """Once per transaction, before the first owned change is flushed: the workspace must still have its
-    owner. Account deletion removes the membership under the workspace lock (PostgreSQL: the advisory lock,
-    taken here in shared mode so this transaction queues behind a purge that is running; SQLite: the write
-    lock), so a write racing or queued behind it fails here and leaves no rows (``WorkspaceGoneError``)."""
+    owner. Account deletion removes the membership under the workspace lock (PostgreSQL: the workspace row, locked FOR SHARE here so this transaction queues behind a purge that is
+    running; SQLite: the write lock), so a write racing or queued behind it fails here and leaves no rows (``WorkspaceGoneError``)."""
     if session.info.get("principal") is None:   # only request sessions (verified identity), not raw test/tool binds
         return
     transaction = session.get_transaction()
     if session.info.get("_workspace_alive_tx") is transaction:
         return
-    from sqlalchemy import text
-
     from app.core.errors import WorkspaceGoneError
-    from app.db.session import WORKSPACE_LOCK_NS, is_postgresql
+    from app.db.session import is_postgresql
     from app.identity.models import WorkspaceMembership
 
     if is_postgresql(session):
-        session.execute(text("SELECT pg_advisory_xact_lock_shared(:ns, :key)"),
-                        {"ns": WORKSPACE_LOCK_NS, "key": workspace_id % (1 << 31)})
+        from sqlalchemy import select
+
+        from app.identity.models import Workspace
+
+        # FOR SHARE conflicts with the purge's first statement (UPDATE workspace) and with nothing else:
+        # concurrent writers do not wait for each other, only for a deletion in progress.
+        session.execute(select(Workspace.id).where(Workspace.id == workspace_id).with_for_update(read=True))
     alive = session.execute(
         select_membership(WorkspaceMembership, workspace_id)
     ).first()
