@@ -81,6 +81,13 @@ def missing_objects(conn: Connection) -> list[str]:
             problems.append(f"row-level security not enabled and forced on {table}")
         if (table, POLICY) not in policies:
             problems.append(f"policy {POLICY} missing on {table}")
+    purge = conn.execute(text(
+        "SELECT p.prosecdef FROM pg_proc p WHERE p.proname = 'beanlog_purge_account' AND p.pronamespace = 'public'::regnamespace"
+    )).scalar()
+    if purge is None:
+        problems.append("function beanlog_purge_account missing")
+    elif not purge:
+        problems.append("function beanlog_purge_account is not SECURITY DEFINER")
     return problems
 
 

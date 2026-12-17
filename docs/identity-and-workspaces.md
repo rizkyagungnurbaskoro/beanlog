@@ -93,6 +93,14 @@ recommendations persist nothing; they read owned tables only.
   15 minutes. `reset-password` stays as the operator-only path. Invites can be bound to an e-mail
   (`create-invite --email`); a mismatch is the same generic `invite_invalid`.
 
+- **Self-service account (Phase 8A):** `DELETE /api/v1/account {password}` re-authenticates (shares the
+  sign-in budget) and purges the account, its workspace rows, photo files, sessions and sync state;
+  `GET /api/v1/account/export[?format=zip]` returns the caller's own data (3 per 15 minutes). Contract:
+  `docs/contracts/beta-account-api.md`. SQLite: one transaction that drops and restores the delete
+  triggers. PostgreSQL: the reviewed `SECURITY DEFINER` function `beanlog_purge_account` (migration
+  `b3e8a5c1d7f9`); the delete-guard triggers stay on and recognise only that function (owner role
+  plus a transaction-local flag). The operator CLI `delete-account` uses the same code on both engines.
+
 ### Mobile contract (defined, not used yet)
 `POST /auth/login {email, password, client:"mobile", device_label}` → `{account,
 workspace, session, access_token, refresh_token, token_type:"Bearer", access_expires_at,

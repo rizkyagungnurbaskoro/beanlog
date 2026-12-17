@@ -6,6 +6,7 @@ from fastapi import Depends, FastAPI
 from fastapi.responses import JSONResponse
 from pydantic import ValidationError
 
+from app.account.router import router as account_router
 from app.brewing.router import router as brewing_router
 from app.core.config import APP_NAME, APP_VERSION, get_settings
 from app.core.frontend import install_frontend
@@ -30,6 +31,7 @@ app.add_middleware(UnstorableTextMiddleware)  # innermost: after CSRF and body l
 app.add_middleware(BodyLimitMiddleware)
 app.add_middleware(ApiSecurityMiddleware)
 app.include_router(identity_router)
+app.include_router(account_router)
 app.include_router(library_router)
 app.include_router(inventory_router)
 app.include_router(photos_router)

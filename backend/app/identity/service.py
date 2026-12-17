@@ -681,14 +681,15 @@ def revoke_device(db: Session, principal: Principal, session_public_id: str) -> 
         _audit(db, "session_revoked", principal.user_id, session.id)
 
 
-def change_password(db: Session, principal: Principal, current: str, new: str) -> None:
-    """Requires the current password; ends every other session of the account."""
+def verify_current_password(db: Session, principal: Principal, password: str, field: str) -> None:
+    """Re-authentication for sensitive actions: shares the sign-in budget (charged before the
+    verify, so a stolen 15-minute access token is not an unlimited password oracle).
+    ``429`` while throttled; ``422 password_incorrect`` on field ``field`` when wrong.
+    Leaves the session without an open transaction."""
     now = clock.utcnow()
     user = db.get(UserAccount, principal.user_id)
     account_key = user.email_normalized if user is not None else "invalid"
     db.rollback()  # end the read before taking the write lock
-    # Same budget as sign-in, charged before verifying: a stolen 15-minute access token
-    # must not become an unlimited password oracle.
     with write_transaction(db):
         retry = _retry_after(db, "login_account", account_key, now)
         if retry is None:
@@ -696,10 +697,31 @@ def change_password(db: Session, principal: Principal, current: str, new: str) -
     if retry is not None:
         raise TooManyAttempts(retry)
     user = db.get(UserAccount, principal.user_id)
-    ok = user is not None and passwords.verify_password(user.password_hash, current)
+    ok = user is not None and user.disabled_at is None and passwords.verify_password(user.password_hash, password)
     db.rollback()
     if not ok:
-        raise _field_error("current_password", "password_incorrect", "The current password is incorrect.")
+        raise _field_error(field, "password_incorrect", "The password is incorrect.")
+
+
+def charge_budget(db: Session, scope: str, key: str, limit: int) -> None:
+    """Count one use of a per-key budget (fixed 15-minute window); ``429`` once ``limit`` uses
+    were made. For expensive authenticated reads such as the data export."""
+    now = clock.utcnow()
+    with write_transaction(db):
+        retry = _retry_after(db, scope, key, now)
+        if retry is None:
+            _fail(db, scope, key, limit + 1, now)  # locks on the use AFTER the limit-th
+            row = db.get(AuthThrottle, (scope, _throttle_key(key)))
+            if row is not None and row.failures > limit:
+                retry = int((row.locked_until - now).total_seconds()) + 1 if row.locked_until else 1
+    if retry is not None:
+        raise TooManyAttempts(retry)
+
+
+def change_password(db: Session, principal: Principal, current: str, new: str) -> None:
+    """Requires the current password; ends every other session of the account."""
+    now = clock.utcnow()
+    verify_current_password(db, principal, current, "current_password")
     with write_transaction(db):
         user = db.get(UserAccount, principal.user_id)
         assert user is not None
