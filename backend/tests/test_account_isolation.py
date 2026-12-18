@@ -16,24 +16,22 @@ from tests.sync_helpers import S, drain, op, submit
 A = "/api/v1/account"
 
 
-def _by_id_paths(p) -> dict[str, str]:
-    return {
-        "coffee": f"/api/v1/coffees/{p.coffee['id']}",
-        "roaster": f"/api/v1/roasters/{p.roaster['id']}",
-        "bag": f"/api/v1/bags/{p.bag['id']}",
-        "bag events": f"/api/v1/bags/{p.bag['id']}/events",
-        "photo": f"/api/v1/photos/{p.photo['id']}",
-        "photo file": p.photo["file_url"],
-        "brew": f"/api/v1/brews/{p.brew_id}",
-        "review (rating)": f"/api/v1/brews/{p.brew_id}/review",
-        "equipment": f"/api/v1/equipment/{p.equipment['id']}",
-        "recipe": f"/api/v1/recipes/{p.recipe['id']}",
-    }
+BY_ID_PATHS = {
+    "coffee": lambda p: f"/api/v1/coffees/{p.coffee['id']}",
+    "roaster": lambda p: f"/api/v1/roasters/{p.roaster['id']}",
+    "bag": lambda p: f"/api/v1/bags/{p.bag['id']}",
+    "bag events": lambda p: f"/api/v1/bags/{p.bag['id']}/events",
+    "photo": lambda p: f"/api/v1/photos/{p.photo['id']}",
+    "photo file": lambda p: p.photo["file_url"],
+    "brew": lambda p: f"/api/v1/brews/{p.brew_id}",
+    "review (rating)": lambda p: f"/api/v1/brews/{p.brew_id}/review",
+    "equipment": lambda p: f"/api/v1/equipment/{p.equipment['id']}",
+    "recipe": lambda p: f"/api/v1/recipes/{p.recipe['id']}",
+}
 
 
 @pytest.fixture
-def pair(migrated_db, monkeypatch):
-    monkeypatch.setattr("app.account.router.EXPORT_LIMIT", 10_000)   # snapshots export a lot
+def pair(migrated_db):
     with authed_client() as a, authed_client() as b:
         pa, pb = populate(a, "aaa", seed=1), populate(b, "bbb", seed=2)
         yield a, b, pa, pb
@@ -41,21 +39,26 @@ def pair(migrated_db, monkeypatch):
 
 def _snapshot(client) -> str:
     """Everything A can see about itself, normalised."""
-    doc = client.get(f"{A}/export").json()
+    response = client.get(f"{A}/export")
+    assert response.status_code == 200
+    doc = response.json()
     doc.pop("exported_at")
     return json.dumps(doc, sort_keys=True)
 
 
-def test_b_gets_404_for_every_record_of_a_and_a_is_unchanged(pair):
-    a, b, pa, pb = pair
+@pytest.mark.parametrize("name", BY_ID_PATHS)
+def test_b_gets_404_for_every_record_of_a_and_a_is_unchanged(pair, name):
+    # Each record gets three HTTP snapshots within the real account budget.
+    a, b, pa, _ = pair
     before = _snapshot(a)
-    for name, path in _by_id_paths(pa).items():
-        statuses = {m: b.request(m.upper(), path, json={} if m != "get" else None).status_code
-                    for m in ("get", "patch", "put", "delete")}
-        assert 404 in statuses.values(), (name, statuses)          # the routes that exist answer "not found"
-        assert set(statuses.values()) <= {404, 405, 422}, (name, statuses)   # never 200/403: no existence signal
+    path = BY_ID_PATHS[name](pa)
+    statuses = {}
+    for methods in (("get", "patch"), ("put", "delete")):
+        for method in methods:
+            statuses[method] = b.request(method.upper(), path, json={} if method != "get" else None).status_code
         assert _snapshot(a) == before, name
-    assert _snapshot(a) == before
+    assert 404 in statuses.values(), (name, statuses)
+    assert set(statuses.values()) <= {404, 405, 422}, (name, statuses)  # no existence signal
 
 
 def test_lists_and_search_never_show_the_other_account(pair):

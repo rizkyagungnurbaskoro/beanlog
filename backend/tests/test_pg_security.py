@@ -152,16 +152,29 @@ def test_every_workspace_table_is_under_forced_rls_with_both_clauses(api):
         assert with_ws - set(pg_schema.WORKSPACE_TABLES) == IDENTITY_WITH_WORKSPACE
         flags = {r[0]: (r[1], r[2]) for r in con.execute(
             "SELECT relname, relrowsecurity, relforcerowsecurity FROM pg_class WHERE relkind='r'")}
-        policies = {r[0]: r[1:] for r in con.execute(
-            "SELECT tablename, cmd, permissive, qual, with_check, roles FROM pg_policies WHERE schemaname='public'")}
-        for t in pg_schema.WORKSPACE_TABLES:
-            assert flags[t] == (True, True), t
-            cmd, permissive, qual, with_check, roles = policies[t]
-            assert cmd == "ALL" and permissive == "PERMISSIVE" and roles == ["public"], t
-            assert "beanlog_current_workspace()" in qual and "beanlog_current_workspace()" in with_check, t
-        assert set(policies) == set(pg_schema.WORKSPACE_TABLES) | IDENTITY
-        for table in IDENTITY:
-            assert flags[table] == (True, True)
+        for table in set(pg_schema.WORKSPACE_TABLES) | IDENTITY:
+            assert flags[table] == (True, True), table
+        policies = {
+            (table, name): (cmd, mode, roles, qual, check)
+            for table, name, cmd, mode, roles, qual, check in con.execute(
+                "SELECT tablename, policyname, cmd, permissive, roles, qual, with_check"
+                " FROM pg_policies WHERE schemaname='public'")
+        }
+        ws = "(workspace_id = ( SELECT beanlog_current_workspace() AS beanlog_current_workspace))"
+        expected = {
+            (t, "workspace_isolation"): ("ALL", "PERMISSIVE", ["public"], ws, ws)
+            for t in pg_schema.WORKSPACE_TABLES
+        }
+        expected.update({
+            (t, "identity_internal"): ("ALL", "PERMISSIVE", ["beanlog_identity", "beanlog_owner"], "true", "true")
+            for t in IDENTITY
+        })
+        expected["workspace", "own_workspace"] = ("SELECT", "PERMISSIVE", ["beanlog_app"], ws.replace("workspace_id", "id"), None)
+        expected["auth_throttle", "own_login"] = (
+            "ALL", "PERMISSIVE", ["beanlog_app"],
+            "((scope = 'login_account'::text) AND (key_hash = bl_own_budget()))", "false",
+        )
+        assert policies == expected
     finally:
         con.close()
 
@@ -483,3 +496,21 @@ def test_preflight_check_refuses_a_runtime_role_that_can_set_role(api, pg_cluste
     finally:
         admin.execute(f"REVOKE {granted} FROM beanlog_app")
         admin.close()
+
+
+def test_bulk_insert_reserves_contiguous_revisions_and_rollback_releases_them(api):
+    statement = """
+        INSERT INTO roaster(workspace_id, public_id, name, is_favorite, created_at, updated_at)
+        SELECT 1, gen_random_uuid(), 'r' || i, false, now(), now() FROM generate_series(1, 50) i
+    """
+    with dbraw.connect(1) as con:
+        con.execute("SAVEPOINT bulk")
+        for _ in range(2):
+            con.execute(statement)
+            assert con.execute("SELECT last_rev FROM sync_workspace_state").fetchall() == [(50,)]
+            assert con.execute("""
+                SELECT rev FROM sync_change c JOIN roaster r ON c.entity_public_id=r.public_id
+                WHERE c.entity_type='roaster' AND c.deleted=0 ORDER BY r.id
+            """).fetchall() == [(i,) for i in range(1, 51)]
+            con.execute("ROLLBACK TO SAVEPOINT bulk")
+        assert con.execute("SELECT count(*) FROM sync_change").fetchone() == (0,)

@@ -49,10 +49,14 @@ IDENTITY_TABLES = (
 )
 # The importer restores FORCE on this complete set after its transaction-local COPY bypass.
 RLS_TABLES = WORKSPACE_TABLES + IDENTITY_TABLES
-IDENTITY_ENTRY_POINTS = {
-    "bl_principal", "bl_bind", "bl_bound", "bl_lock_workspace", "bl_own_budget", "bl_challenge",
-    "bl_budget", "bl_password", "bl_login", "bl_refresh", "bl_sessions", "bl_revoke", "bl_recover", "bl_register",
+IDENTITY_SIGNATURES = {
+    "bl_principal": "text", "bl_bind": "text", "bl_bound": "", "bl_lock_workspace": "", "bl_own_budget": "",
+    "bl_challenge": "text", "bl_budget": "text, text, boolean, integer", "bl_password": "text, text, text",
+    "bl_login": "text, text, text, text, text, text, uuid, text, text, integer, integer, integer",
+    "bl_refresh": "text, text, text, integer, integer", "bl_sessions": "text", "bl_revoke": "text, text, uuid",
+    "bl_recover": "text, text", "bl_register": "text, text, text, text, text, uuid, uuid",
 }
+IDENTITY_ENTRY_POINTS = set(IDENTITY_SIGNATURES)
 IDENTITY_PRIVATE = {
     "bl_now", "bl_hash", "bl_live", "bl_access", "bl_proof", "bl_matches", "bl_audit", "bl_reset", "bl_issue",
 }
@@ -122,15 +126,19 @@ def missing_objects(conn: Connection) -> list[str]:
         seen.add(name)
     for name in sorted(expected - seen):
         problems.append(f"missing identity function {name}")
-    # Pin by OID so neither an overload nor a same-named function in a
-    # different schema can ride the reviewed runtime grant.
-    for signature in conn.scalars(text("""
-        SELECT oid::regprocedure::text FROM pg_proc
-        WHERE proowner='beanlog_owner'::regrole AND prosecdef
-          AND has_function_privilege('beanlog_app', oid, 'EXECUTE')
-          AND oid IS DISTINCT FROM to_regprocedure('public.beanlog_purge_account()')::oid
+    # Pin identity signatures in addition to the ACL and overload checks above.
+    # No other executable definer is allowed, even outside public.
+    for signature, identity_entry, args in conn.execute(text("""
+        SELECT p.oid::regprocedure::text,
+               CASE WHEN n.nspname='public' AND p.proowner='beanlog_identity'::regrole THEN p.proname END,
+               oidvectortypes(p.proargtypes)
+        FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+        WHERE p.prosecdef AND n.nspname NOT IN ('pg_catalog','information_schema')
+          AND has_function_privilege('beanlog_app', p.oid, 'EXECUTE')
+          AND p.oid IS DISTINCT FROM to_regprocedure('public.beanlog_purge_account()')::oid
     """)):
-        problems.append(f"unexpected runtime owner definer {signature}")
+        if IDENTITY_SIGNATURES.get(identity_entry) != args:
+            problems.append(f"unexpected runtime definer {signature}")
     for signature, grantee in (
         ("beanlog_purge_account()", APP_ROLE),
         ("beanlog_operator_purge(bigint,bigint)", "beanlog_maint"),

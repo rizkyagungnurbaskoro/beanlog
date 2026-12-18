@@ -486,10 +486,34 @@ def login(db: Session, *, email: str, password: str, client: str, device_label: 
     except DomainValidationError:
         normalised = None
     account_key = normalised or "invalid"
+    scopes = (("login_account", account_key), ("login_client", client_addr))
+
+    def check_limits() -> None:
+        for scope, key in scopes:
+            if (retry := _retry_after(db, scope, key, now)) is not None:
+                raise TooManyAttempts(retry)
+
+    if is_postgresql(db):
+        # Avoid Argon2 when already locked. Recheck after derivation under the
+        # identity lock so queued attempts see earlier failures and return 429.
+        with write_transaction(db):
+            check_limits()
+        proof = pg.candidate(db, normalised, password)
+        rehash = passwords.hash_password(password) if proof and passwords.needs_rehash(proof) else None
+        with write_transaction(db):
+            check_limits()
+            result = pg.issue(db, email=normalised, proof=proof, rehash=rehash,
+                              client_key=_throttle_key(client_addr), client=client, label=device_label)
+            if result is None:
+                # bl_login charges the account. A success never refunds another client.
+                _fail(db, "login_client", client_addr, LOGIN_CLIENT_LIMIT, now)
+        if result is None:
+            raise invalid_credentials()
+        return result
     # Count the attempt *before* the slow verify, in its own short write transaction, so
     # a parallel burst cannot run more guesses than the limit; success refunds it.
     with write_transaction(db):
-        for scope, key in (("login_account", account_key), ("login_client", client_addr)):
+        for scope, key in scopes:
             retry = _retry_after(db, scope, key, now)
             if retry is not None:
                 break
@@ -498,15 +522,6 @@ def login(db: Session, *, email: str, password: str, client: str, device_label: 
             _fail(db, "login_client", client_addr, LOGIN_CLIENT_LIMIT, now)
     if retry is not None:
         raise TooManyAttempts(retry)
-    if is_postgresql(db):
-        proof = pg.candidate(db, normalised, password)
-        rehash = passwords.hash_password(password) if proof and passwords.needs_rehash(proof) else None
-        with write_transaction(db):
-            result = pg.issue(db, email=normalised, proof=proof, rehash=rehash,
-                              client_key=_throttle_key(client_addr), client=client, label=device_label)
-        if result is None:
-            raise invalid_credentials()
-        return result
     user = None
     if normalised is not None:
         user = db.scalar(select(UserAccount).where(UserAccount.email_normalized == normalised))
@@ -752,8 +767,7 @@ def revoke_device(db: Session, principal: Principal, session_public_id: str) -> 
 
 
 def verify_current_password(db: Session, principal: Principal, password: str, field: str) -> Optional[str]:
-    """Re-authentication for sensitive actions: shares the sign-in budget (charged before the
-    verify, so a stolen 15-minute access token is not an unlimited password oracle).
+    """Re-authentication for sensitive actions: shares the sign-in budget.
     ``429`` while throttled; ``422 password_incorrect`` on field ``field`` when wrong.
     Leaves the session without an open transaction."""
     now = clock.utcnow()
@@ -765,14 +779,19 @@ def verify_current_password(db: Session, principal: Principal, password: str, fi
         db.rollback()
     with write_transaction(db):
         retry = _retry_after(db, "login_account", account_key, now)
-        if retry is None:
+        if retry is None and not is_postgresql(db):
             _fail(db, "login_account", account_key, LOGIN_ACCOUNT_LIMIT, now)
     if retry is not None:
         raise TooManyAttempts(retry)
     if is_postgresql(db):
         proof = pg.candidate(db, account_key, password)
-        ok = db.scalar(select(func.public.bl_password(principal.access_token, proof, None)))
-        db.rollback()
+        # Commit the database-side charge before returning the validation error.
+        with write_transaction(db):
+            ok = db.scalar(select(func.public.bl_password(principal.access_token, proof, None)))
+            if ok is None:
+                retry = _retry_after(db, "login_account", account_key, now)
+        if retry is not None:
+            raise TooManyAttempts(retry)
         if not ok:
             raise _field_error(field, "password_incorrect", "The password is incorrect.")
         db.info["principal"] = principal

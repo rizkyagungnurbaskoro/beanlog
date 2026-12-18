@@ -216,6 +216,9 @@ Operator actions, including issuing recovery codes and invites, use maintenance
 credentials. SQLite continues to use its original ORM path.
 
 Each product transaction binds the principal again. A workspace ID or a
-previous transaction's settings cannot authorize reads or writes. The existing
-PostgreSQL account purge still accepts a matching user/workspace pair and needs
-separate caller authorization in BL-T2.
+previous transaction's settings cannot authorize reads or writes. An invalidated
+binding raises a session error. The runtime purge derives both IDs from the
+verified session. Operator deletion requires the maintenance login. Login and
+password verification share a database-enforced account budget. See the
+[PostgreSQL security notes](postgresql.md#account-purge) for the limits of
+database authorization and the separate HTTP password check.

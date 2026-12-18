@@ -247,6 +247,7 @@ def _run_postgresql(environ: Mapping[str, str], settings: Settings, data_dir: Pa
     states that a ``pg_dump`` was taken (the container has no pg_dump of its own).
     Then, as the runtime role, it checks the revision, the required triggers and
     row-level security, and that the runtime role cannot bypass RLS."""
+    from sqlalchemy import text
     from sqlalchemy.exc import SQLAlchemyError
 
     from app.ops import pg_schema
@@ -293,6 +294,9 @@ def _run_postgresql(environ: Mapping[str, str], settings: Settings, data_dir: Pa
                         + f"; this image expects {expected_head()}{hint}"
                     )
                 problems = pg_schema.runtime_role_problems(conn) + pg_schema.missing_objects(conn)
+                for setting in ("log_parameter_max_length", "log_parameter_max_length_on_error"):
+                    if conn.scalar(text("SELECT current_setting(:setting)"), {"setting": setting}) != "0":
+                        problems.append(f"{setting} must be 0")
         finally:
             engine.dispose()
     except SQLAlchemyError as exc:

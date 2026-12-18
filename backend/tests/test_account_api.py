@@ -220,18 +220,18 @@ def test_exports_are_limited_globally_and_the_slot_is_always_returned(migrated_d
 
     from app.account import router as account_router
 
-    monkeypatch.setattr(account_router, "EXPORT_LIMIT", 1000)
     monkeypatch.setattr(account_router, "_slots", threading.BoundedSemaphore(2))
-    with authed_client() as a:
+    # Exercise the global slots across accounts within the three-export SQL budget.
+    with authed_client() as a, authed_client() as b:
         assert account_router._slots.acquire(blocking=False) and account_router._slots.acquire(blocking=False)
         r = a.get(f"{A}/export")
         assert r.status_code == 503 and r.json()["code"] == "export_busy" and "retry-after" in r.headers
         account_router._slots.release()
         account_router._slots.release()
-        for fmt in ("json", "zip", "json"):
-            assert a.get(f"{A}/export", params={"format": fmt}).status_code == 200
+        for client, fmt in ((a, "json"), (a, "zip"), (b, "json")):
+            assert client.get(f"{A}/export", params={"format": fmt}).status_code == 200
         monkeypatch.setattr(account_router, "MAX_ZIP_BYTES", 1)
-        assert a.get(f"{A}/export", params={"format": "zip"}).status_code == 413
+        assert b.get(f"{A}/export", params={"format": "zip"}).status_code == 413
         assert account_router._slots.acquire(blocking=False) and account_router._slots.acquire(blocking=False)   # both free again
 
 

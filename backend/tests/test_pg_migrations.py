@@ -28,7 +28,7 @@ from app.ops.schema import expected_head
 pytestmark = pytest.mark.postgresql_only
 
 BACKEND = Path(__file__).resolve().parents[1]
-PG_HEAD = "e5a91c7d4b02"
+PG_HEAD = "f3c821a70d46"
 
 # SQLite CHECKs that only pin a storage class; PostgreSQL column types do the same job.
 TYPE_CHECKS = {
@@ -312,8 +312,21 @@ def test_readiness_false_when_database_unreachable(monkeypatch, pg_cluster):
 # --- production preflight ----------------------------------------------------------------
 
 
+def _set_parameter_logging(pg_cluster, scratch, setting, value):
+    from app.devtools.pgdev import admin_engine
+
+    engine = admin_engine(pg_cluster.admin_url)
+    try:
+        with engine.connect() as conn:
+            conn.exec_driver_sql(f'ALTER DATABASE "{scratch}" SET {setting} = {value}')
+    finally:
+        engine.dispose()
+
+
 @pytest.fixture
 def vol(tmp_path, monkeypatch, pg_cluster, scratch):
+    for setting in ("log_parameter_max_length", "log_parameter_max_length_on_error"):
+        _set_parameter_logging(pg_cluster, scratch, setting, 0)
     data = tmp_path / "vol"
     data.mkdir()
     mountinfo = tmp_path / "mountinfo"
@@ -426,3 +439,11 @@ def test_preflight_errors_never_contain_credentials(vol, pg_cluster, monkeypatch
         _run(vol)
     assert secret not in str(exc.value) and "beanlog_app" not in str(exc.value)
     assert secret not in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("setting", ["log_parameter_max_length", "log_parameter_max_length_on_error"])
+def test_preflight_refuses_parameter_logging(vol, pg_cluster, scratch, setting):
+    pg_cluster.migrate(scratch)
+    _set_parameter_logging(pg_cluster, scratch, setting, 128)
+    with pytest.raises(PreflightError, match=f"{setting} must be 0"):
+        _run(vol)

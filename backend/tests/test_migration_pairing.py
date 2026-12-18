@@ -11,7 +11,7 @@ from app.ops.schema import BACKEND_DIR
 # SQLite head -> the PostgreSQL revision whose schema is equivalent to it. A new SQLite
 # revision needs a PostgreSQL revision and a new entry here (and pg_import.SQLITE_HEAD).
 PAIRS = {"9b2f6d1c7e45": "7b1e0c4a9d20", "c4f1a2b9d3e7": "8c2d5e7f1a30",
-         "d6a3f8c1e592": "9e4b7a2d6c15", "e7b2c9d4a186": "e5a91c7d4b02"}
+         "d6a3f8c1e592": "9e4b7a2d6c15", "e7b2c9d4a186": "f3c821a70d46"}
 
 
 def _head(section: str) -> str:

@@ -13,6 +13,7 @@ from app.ops import account_portability as portability
 from tests import dbraw
 from tests.account_helpers import populate
 from tests.auth_helpers import authed_client
+from tests.conftest import next_pg_name, use_pg_database
 
 pytestmark = pytest.mark.postgresql_only
 
@@ -241,7 +242,7 @@ def test_preflight_refuses_even_an_overload_and_owner_cannot_inherit_a_forged_co
         con.execute("SELECT set_config('beanlog.workspace_id', ?, true)", (str(ws),))
         assert con.execute("SELECT public.beanlog_purge_account(1)").fetchone() == (None,)
     with get_engine().connect() as conn:
-        assert "unexpected runtime owner definer beanlog_purge_account(integer)" in pg_schema.missing_objects(conn)
+        assert "unexpected runtime definer beanlog_purge_account(integer)" in pg_schema.missing_objects(conn)
 
 
 @pytest.mark.serial
@@ -283,7 +284,6 @@ def test_rollback_restores_the_complete_account_and_session(api):
 
 def test_upgrade_protects_existing_accounts_and_preserves_live_sessions(pg_cluster, monkeypatch):
     from app.db.session import reset_db_state
-    from tests.conftest import next_pg_name, use_pg_database
 
     name = next_pg_name()
     pg_cluster.create_database(name)

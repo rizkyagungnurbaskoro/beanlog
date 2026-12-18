@@ -162,7 +162,7 @@ def commit(session: Session) -> None:
 
 
 class WorkspaceGoneError(AppError):
-    """The account (and its workspace) was deleted while this request was in flight."""
+    """The request lost access to its workspace while in flight."""
 
     status_code = 401
 
@@ -219,8 +219,10 @@ def _validation_response(_request: Request, exc: RequestValidationError) -> JSON
 
 
 def _database_error_response(request: Request, exc: DBAPIError) -> JSONResponse:
-    """Unhandled database errors: lock/serialisation failures and lost connections are
-    temporary (503 with Retry-After, details logged only); anything else stays a 500."""
+    """An invalidated binding ends the request with 401. Lock failures and lost
+    connections return 503 with Retry-After. Unrecognised errors stay a 500."""
+    if sqlstate(exc) == "PBL01":
+        return _app_error_response(request, WorkspaceGoneError())
     if is_lock_error(exc):
         state = sqlstate(exc)
         if state == "57014":  # a slow statement, not contention: keep it visible in the logs

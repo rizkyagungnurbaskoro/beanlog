@@ -67,7 +67,7 @@ GRANT beanlog_identity TO beanlog_owner;
 Only the migration role can assume the new role. It temporarily grants CREATE on
 `public`, creates the functions under SET ROLE and removes CREATE in the same
 transaction. Keep the runtime and maintenance logins out of both owner roles.
-Revision `d8f2a6c4b901` keeps existing password and token formats and pairs with
+Revision `f3c821a70d46` keeps existing password and token formats and pairs with
 unchanged SQLite head `e7b2c9d4a186`. Like earlier PostgreSQL revisions, downgrade
 raises an error. Restore a pre-upgrade backup to a fresh database for rollback.
 
@@ -94,12 +94,31 @@ Changing an ID, copying settings to another transaction, or rotating or revoking
 the token invalidates the binding. A malformed setting can raise a cast error.
 The first write also locks the workspace FOR SHARE and rechecks after waiting.
 
-Keep SQL parameter logging disabled on clients, servers and proxies. Use TLS
-and keep operator and migration credentials separate from the web process.
-Arbitrary SQL as runtime can still act within an authenticated transaction,
-try password guesses outside HTTP throttling, observe public salt parameters
-for known emails, or cause denial of service. The application keeps its own
-ORM criteria, SQL guard and HTTP throttling.
+Revision `f3c821a70d46` evaluates the binding once per policy clause using
+an uncorrelated subquery. An established binding that no longer verifies
+raises `PBL01` (HTTP 401 `session_invalid`) so an in-flight request cannot
+mistake a rotated token for an empty workspace. An unbound read stays empty.
+Direct entity inserts use an AFTER STATEMENT transition table to reserve
+a range of revisions under the workspace counter lock. Each inserted row
+advances the counter once. Child changes still bump the parent individually.
+All changes roll back with the transaction.
+
+`bl_login` and `bl_password` share the five-failure, 15-minute account
+budget. Each locks the throttle row before comparing, refuses a locked
+account and charges a mismatch. The API commits failures before responding.
+A challenge exposes only Argon2id v19 parameters and salt and never verifies
+a guess, so it does not spend an attempt. A verifier rehash writes an audit
+event. Only failed HTTP logins charge the client key. The database caps
+exports at three per 15 minutes.
+
+Production preflight requires both `log_parameter_max_length` and
+`log_parameter_max_length_on_error` to be zero on the runtime connection.
+Keep parameter logging disabled on clients and proxies too. Use TLS and
+keep operator and migration credentials separate from the web process.
+Transactions also cover throttle charges and audit events. A caller able to
+control SQL transactions could roll those charges back. Keep the HTTP limits,
+ORM criteria and SQL guard. SQL access still permits denial of service and
+disclosure of public salt parameters for known email addresses.
 
 ### Account purge
 
@@ -116,8 +135,9 @@ the same fixed child-first deletion order.
 The migration grants the owner EXECUTE on `bl_bound()`. The workspace helper
 accepts plain context only for owner operations with an original owner or
 maintenance login. Runtime calls through owner functions still require proof.
-Preflight rejects any additional runtime-executable owner definer, including
-overloads and functions outside the public schema.
+Preflight allows the runtime to execute only reviewed identity signatures
+and the zero-argument purge among all non-system security definers. It checks
+every owner and schema, including overloads.
 
 The purge checks proof before locking, takes the workspace advisory and row
 locks, locks the owner membership, account and session, and checks proof again
@@ -125,9 +145,13 @@ before any deletion. This rejects a session revoked, rotated or expired while
 waiting. Invalid targets and missing proof return the same database error
 (`P0002`). The [account API](contracts/beta-account-api.md) also requires
 the current password and returns `401 session_invalid` if the verified
-session disappears during deletion. A SQL caller with a live session can
-purge that session's own account directly. Password confirmation is an HTTP
-requirement.
+session disappears during deletion.
+
+**Accepted residual risk.** SQL running inside a verified transaction can
+purge that session's own account directly. The runtime never executes SQL
+provided by users. Password confirmation is enforced by HTTP. Verification
+commits separately so a failed attempt is charged even if deletion never
+starts. A transaction-local reauthentication flag would expire at that boundary.
 
 The operator CLI checks `--confirm-email` and connects directly as
 `beanlog_maint`. Only that original database login (`session_user`) can

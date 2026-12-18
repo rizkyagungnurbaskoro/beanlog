@@ -93,7 +93,10 @@ def test_preflight_refuses_unsafe_grants(migrated_db, damage, name):
         owner.execute("SET LOCAL ROLE beanlog_identity")
         owner.execute(damage)
     with get_engine().connect() as conn:
-        assert f"unsafe identity function {name}" in pg_schema.missing_objects(conn)
+        problems = pg_schema.missing_objects(conn)
+        assert f"unsafe identity function {name}" in problems
+        if name == "bl_reset":
+            assert any(p.startswith("unexpected runtime definer bl_reset(") for p in problems)
 
 
 def test_identity_sequences_are_private(migrated_db):
@@ -135,12 +138,15 @@ def test_forged_context_and_transaction_replay(api):
         assert con.execute("SELECT name FROM coffee").fetchall() == [("mine",)]
         proof, sid = con.execute("SELECT current_setting('beanlog.proof'), current_setting('beanlog.session_id')").fetchone()
         con.execute("SET LOCAL beanlog.workspace_id='2'")
-        assert con.execute("SELECT name FROM coffee").fetchall() == []
-        assert con.execute("UPDATE coffee SET name='stolen'").rowcount == 0
+        for statement in ("SELECT name FROM coffee", "UPDATE coffee SET name='stolen'"):
+            with pytest.raises(psycopg.Error, match="session_invalid"), con.transaction():
+                con.execute(statement)
         con.commit()
         con.execute("SET LOCAL beanlog.workspace_id='1'")
         con.execute("SELECT set_config('beanlog.proof',%s,true),set_config('beanlog.session_id',%s,true)", (proof, sid))
-        assert con.execute("SELECT name FROM coffee").fetchall() == []
+        with pytest.raises(psycopg.Error, match="session_invalid"):
+            con.execute("SELECT name FROM coffee")
+    assert dbraw.read("SELECT count(*) FROM coffee WHERE name='stolen'") == [(0,)]
 
 
 def test_password_proof_cannot_be_redirected_or_forged(api):
@@ -188,3 +194,113 @@ def test_upgrade_preserves_existing_verifier(pg_cluster):
                 con.execute("SELECT password_hash FROM user_account")
     finally:
         pg_cluster.drop_database(name)
+
+
+def _candidate(con, api):
+    salt = con.execute("SELECT public.bl_challenge(%s)", (api.account_email,)).fetchone()[0]
+    proof = passwords.derive_candidate(salt, PASSWORD)
+    assert proof is not None
+    return proof
+
+
+def _login(con, api, candidate, rehash=None):
+    return con.execute("""
+        SELECT public.bl_login(%s,%s,%s,repeat('a',64),'web',NULL,gen_random_uuid(),
+                               gen_random_uuid()::text,gen_random_uuid()::text,900,900,900)
+    """, (api.account_email, candidate, rehash)).fetchone()[0]
+
+
+@pytest.mark.parametrize("entry", ["login", "password"])
+def test_database_enforces_shared_lockout_even_for_correct_candidate(api, entry):
+    with runtime() as con:
+        proof = _candidate(con, api)
+
+        def password(value):
+            return con.execute("SELECT public.bl_password(%s,%s,NULL)",
+                               (api.cookies["beanlog_at"], value)).fetchone()[0]
+
+        for i in range(6):
+            if entry == "login":
+                assert _login(con, api, "wrong") is None
+            else:
+                assert password("wrong") is (False if i < 5 else None)
+        assert _login(con, api, proof) is None
+        assert password(proof) is None
+    assert dbraw.read("SELECT failures, locked_until>now() FROM auth_throttle WHERE scope='login_account'") == [(5, True)]
+    assert dbraw.read("SELECT count(*) FROM auth_session") == [(1,)]
+
+
+def test_success_audits_rehash_and_preserves_client_budget(api):
+    with runtime() as con:
+        con.execute("SELECT public.bl_budget('login_client',repeat('a',64),true)")
+        assert _login(con, api, _candidate(con, api), passwords.hash_password(PASSWORD))
+    assert dbraw.read("SELECT failures FROM auth_throttle WHERE key_hash=repeat('a',64)") == [(1,)]
+    assert dbraw.read("SELECT count(*) FROM auth_event WHERE event_type='password_rehashed' AND user_id IS NOT NULL") == [(1,)]
+
+
+@pytest.mark.parametrize("value", ["$argon2id$short", "$argon2id$v=16$m=19456,t=2,p=1$" + "a"*22 + "$" + "a"*43])
+def test_challenge_rejects_malformed_or_legacy_verifiers(api, value):
+    with psycopg.connect(dbraw._pg_dsn(get_settings().resolved_admin_database_url)) as admin:
+        admin.execute("UPDATE user_account SET password_hash=%s", (value,))
+    with runtime() as con:
+        assert con.execute("SELECT public.bl_challenge(%s)", (api.account_email,)).fetchone() == (None,)
+
+
+@pytest.mark.parametrize("requested", [-1, 2147483647, None])
+def test_database_pins_export_limit(migrated_db, requested):
+    with runtime() as con:
+        assert [con.execute("SELECT public.bl_budget('export_account',repeat('a',64),true,%s)",
+                            (requested,)).fetchone()[0] for _ in range(4)] == [None, None, None, 901]
+
+
+def test_refresh_during_read_fails_loudly(api):
+    make_coffee(api, "visible")
+    with runtime() as con:
+        con.execute("SELECT public.bl_bind(%s)", (api.cookies["beanlog_at"],))
+        assert con.execute("SELECT name FROM coffee").fetchall() == [("visible",)]
+        assert api.post("/api/v1/auth/refresh").status_code == 200
+        with pytest.raises(psycopg.Error, match="session_invalid") as err:
+            con.execute("SELECT name FROM coffee")
+        assert err.value.sqlstate == "PBL01"
+    assert api.get("/api/v1/coffees").json()["total"] == 1
+
+
+@pytest.mark.serial
+def test_password_waiting_on_account_does_not_hold_session_lock(api):
+    from concurrent.futures import ThreadPoolExecutor
+    import time
+    from tests.test_pg_concurrency import DEADLINE_S
+
+    with runtime() as con, ThreadPoolExecutor(max_workers=1) as pool:
+        args = (api.cookies["beanlog_at"], _candidate(con, api), passwords.hash_password(PASSWORD))
+        with psycopg.connect(dbraw._pg_dsn(get_settings().resolved_admin_database_url)) as admin:
+            admin.execute("SELECT id FROM user_account FOR UPDATE")
+            future = pool.submit(con.execute, "SELECT public.bl_password(%s,%s,%s)", args)
+            deadline = time.monotonic() + DEADLINE_S
+            while not admin.execute("SELECT pg_backend_pid()=ANY(pg_blocking_pids(%s))",
+                                    (con.info.backend_pid,)).fetchone()[0]:
+                assert time.monotonic() < deadline and not future.done()
+                time.sleep(0.005)
+            assert not future.done()
+            assert admin.execute("SELECT id FROM auth_session FOR UPDATE NOWAIT").fetchone()
+        assert future.result(timeout=DEADLINE_S).fetchone() == (True,)
+
+
+def test_refresh_during_export_returns_401_instead_of_a_partial_document(api, monkeypatch):
+    from app.ops import account_portability
+    from tests.auth_helpers import same_session_client
+
+    make_coffee(api, "visible")
+    collect = account_portability.collect_export
+
+    def rotate_after_data_read(db, workspace_id):
+        result = collect(db, workspace_id)
+        assert result[0]["coffee"]
+        with same_session_client() as other:
+            assert other.post("/api/v1/auth/refresh").status_code == 200
+        return result
+
+    monkeypatch.setattr(account_portability, "collect_export", rotate_after_data_read)
+    response = api.get("/api/v1/account/export")
+    assert response.status_code == 401 and response.json()["code"] == "session_invalid"
+    assert "tables" not in response.json()
