@@ -103,7 +103,9 @@ if ! command -v caddy >/dev/null; then
 fi
 if [ "$BETA_TLS" = internal ]; then tls_line='	tls internal'; else tls_line=''; fi
 if [ -n "${BETA_ACME_EMAIL:-}" ]; then email_line="	email $BETA_ACME_EMAIL"; else email_line=''; fi
-sed -e "s|__HOST__|$PUBLIC_HOST|" -e "s|^__TLS_LINE__\$|$tls_line|" -e "s|^__EMAIL_LINE__\$|$email_line|" "$HERE/caddy/Caddyfile.tmpl" > /etc/caddy/Caddyfile
+proxy_addr="${ATLAS_PROXY_ADDR:-127.0.0.1:8080}"
+sed -e "s|__HOST__|$PUBLIC_HOST|" -e "s|^__TLS_LINE__\$|$tls_line|" -e "s|^__EMAIL_LINE__\$|$email_line|" \
+    -e "s|__ATLAS_PROXY_ADDR__|$proxy_addr|" "$HERE/caddy/Caddyfile.tmpl" > /etc/caddy/Caddyfile
 caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile >/dev/null 2>&1 || { caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile; die "Caddyfile invalid"; }
 install -D -m 0644 "$HERE/caddy/caddy-limits.conf" /etc/systemd/system/caddy.service.d/beanlog.conf
 systemctl daemon-reload; systemctl enable caddy >/dev/null; systemctl restart caddy
