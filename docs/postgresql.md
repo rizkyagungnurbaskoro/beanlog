@@ -67,7 +67,7 @@ GRANT beanlog_identity TO beanlog_owner;
 Only the migration role can assume the new role. It temporarily grants CREATE on
 `public`, creates the functions under SET ROLE and removes CREATE in the same
 transaction. Keep the runtime and maintenance logins out of both owner roles.
-Revision `a91d7e4b82c6` keeps existing password and token formats and pairs with
+Revision `c48ba6e2d709` keeps existing password and token formats and pairs with
 unchanged SQLite head `e7b2c9d4a186`. Like earlier PostgreSQL revisions, downgrade
 raises an error. Restore a pre-upgrade backup to a fresh database for rollback.
 

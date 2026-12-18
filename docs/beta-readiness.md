@@ -2,15 +2,19 @@
 
 Living document. Updated after every milestone. Severity: **P0** launch blocker for external users,
 **P1** desirable for the beta, **P2** post-beta. Status: open / in progress / done (with evidence).
-Last updated 2026-12-18 for BL-T1R3.
+Last updated 2026-12-18 for BL-T6.
 
-**H1-R is closed by the independent review in `BL-T1R2-review.md` (approved at
-`b09df6d`).** PostgreSQL revision `a91d7e4b82c6` requires a committed account
-charge bound to the specific guess before login or reauthentication.
+**H1-R is closed, and DB-3/DB-4 plus account-purge authorization are done.**
+H1-R was independently reviewed in `BL-T1R2-review.md` (approved at
+`b09df6d`); purge binding is covered by `BL-T2-T5a-review.md`; see also the
+holistic `BL-T6-backend-review.md`. PostgreSQL revision `a91d7e4b82c6`
+requires a committed account charge bound to the specific guess before login
+or reauthentication.
 BL-T1R3 fixes R1 by auditing each accepted reservation in its charge
 transaction, and R3 by excluding reservation data from encrypted database
 backups. R2, per-account lockout denial of service, is accepted for the closed
 beta; the operator can clear a lock with `deploy/beta/ops.sh unlock EMAIL`.
+Checkpoint 4 below records the current security status and remaining residuals.
 See [PostgreSQL](postgresql.md#committed-password-attempts-postgresql-only).
 
 ## Gates that stay closed until the owner approves
@@ -64,8 +68,8 @@ is transaction-local and refused after the first query; exactly-once deduction h
 |---|---|---|---|
 | DB-1 | P0 | No PostgreSQL deploy path under Atlas (no secret files, no TLS certificate path, flat network, production refuses non-TLS) | Private CA + server cert, secrets as files, Postgres container with no published port, bootstrap job (M3/M4). |
 | DB-2 | P0 | No PostgreSQL backup automation; pre-migration backup is only self-attested; rollback = restore | Scheduled verified `pg_dump` + photos, pre-migration gate, restore drill (M3/M5). |
-| DB-3 | P1 (owner risk decision) | Runtime role can read and rewrite identity-table secrets (hashes, invite hashes) and insert sessions; identity tables have no RLS | `SECURITY DEFINER` auth functions + revoke table rights. Large change: owner decides whether to build it before the beta or accept the residual risk for a 3-5 person cohort. |
-| DB-4 | P1 (same decision) | RLS context can be set by any SQL running as the runtime role | Closes with DB-3 or is accepted with it. |
+| DB-3 | P1 (historical finding; done in checkpoint 4) | Runtime role could read and rewrite identity-table secrets (hashes, invite hashes) and insert sessions; identity tables had no RLS | Closed by the PostgreSQL identity-privilege revisions recorded in checkpoint 4; no longer an open owner decision. |
+| DB-4 | P1 (historical finding; done in checkpoint 4) | RLS context could be set by any SQL running as the runtime role | Closed with DB-3; see the review chain in checkpoint 4. |
 | DB-5 | P1 | Privileged credentials live in the serving container (migrate env stays; operator CLI is `docker exec`) | Separate one-shot migration/operator container; unset secrets before `exec uvicorn`. |
 | DB-6 | P1 | Inline DB password accepted in production; `sslmode=require` does not verify the server | Refuse inline passwords in production; require `verify-full` with a private CA. |
 | DB-7 | P2 | Global identity advisory lock serialises sign-in/refresh; suspected lock-order deadlock (library vs ledger); no advisory lock on `alembic upgrade`; no role connection limits; `sync_compact` has no timeouts; stale docs | Add tests/limits; documented. |
@@ -109,7 +113,7 @@ Branches (local, unmerged): BeanLog `feat/beta-readiness`; Brew Bench `feature/p
 | I-5 brew time | **done** | Editable filter time; under 15 s is proposed as "not recorded" and 0 is omitted from the operation (tests). |
 | S-1 photo metadata | **done** | `app/photos/metadata.py`: EXIF/GPS/XMP/IPTC removed for JPEG/PNG/WebP, orientation kept; malformed files refused; uploads store the stripped file. 12 new tests + existing photo suite. Photos stored before today are unchanged (none are real user data). |
 | S-3 body cap | **done** | 16 KiB on `/api/v1/auth/*`, 256 KiB on other JSON, before the body is read; 4 tests. |
-| S-2 export/delete | **partly** | Operator `export-account` and `delete-account` (SQLite, one transaction, triggers restored, dry run); 6 tests incl. isolation from another account. PostgreSQL deletion refuses: **open** (M3). |
+| S-2 export/delete | **partly at this checkpoint** | Operator `export-account` and `delete-account` (SQLite, one transaction, triggers restored, dry run); 6 tests incl. isolation from another account. PostgreSQL deletion was open then; **superseded by checkpoint 4**. |
 | S-6, S-7 | **done** | `unlock-account`, `list-invites`, `revoke-invite`. |
 | Feedback | **API done, screens open** | `POST /api/v1/feedback` (+ screenshot) with limits and tests; web and iOS screens are not built. |
 | H-3, H-4 | **done** | tailnet name and team id removed from tracked files. |
@@ -117,7 +121,7 @@ Branches (local, unmerged): BeanLog `feat/beta-readiness`; Brew Bench `feature/p
 
 ### Still open for the beta (in order)
 1. **S-4 recovery**: expiring single-use token (schema change, paired migrations) and invite bound to an e-mail; S-5 beta spec + status check.
-2. **M3 PostgreSQL**: DB-1..DB-6 (roles/secrets/TLS verify-full, separate migration container, `pg_dump` backup and drill, PG deletion). **Owner decision:** build DB-3/DB-4 (SECURITY DEFINER identity functions) before inviting anyone, or accept the residual risk for a 3-5 friend cohort and start on SQLite.
+2. **M3 PostgreSQL (checkpoint-1 plan; superseded by checkpoint 4 for DB-3/DB-4):** DB-1..DB-6 covered roles/secrets/TLS verify-full, a separate migration container, `pg_dump` backup and drill, and PG deletion. The earlier DB-3/DB-4 owner decision is no longer open; those findings are done.
 3. **M4/M5 Atlas Linux**: Caddy ingress (A-1, A-2), secret files (A-3), Postgres as an app (A-4), stop timeout (A-5); rehearsal on the disposable Colima daemon.
 4. **M2 remainder**: web and iOS feedback screens, localization/terminology audit, UX states pass, background-sync evaluation, UI tests for beta mode.
 5. **M7 multi-user acceptance and load test**; **M8** independent reviews and final regression tiers; **M6** TestFlight checklist (needs the owner's paid membership and a bundle-id decision); provider/cost comparison (needs current prices); **M10** launch package.
@@ -131,7 +135,7 @@ Branch `feat/beta-readiness`. Endpoint contract: `docs/contracts/beta-account-ap
 | S-5 proxy/headers | **done (backend)** | Preflight warns when `BEANLOG_FORWARDED_ALLOW_IPS` is unset and refuses when `BEANLOG_PUBLIC_BASE_URL` is https; docs/openapi off in production; nosniff, frame-deny, CSP, HSTS only for an https public URL; browser Origin pinned to the public URL; no CORS (tested); fixed 500 body. The entrypoint and the Atlas specs (deploy-owned) must set `BEANLOG_FORWARDED_ALLOW_IPS` and `BEANLOG_PUBLIC_BASE_URL`. |
 | DB-6 | **done** | Production refuses an inline password in `BEANLOG_*DATABASE_URL` (use `*_PASSWORD_FILE`) and, over a network, anything but `sslmode=verify-full` with an absolute `sslrootcert` (preflight also checks the file exists). Loopback keeps the weaker modes. |
 | DB-5 | **partly** | The serving process drops the migration and maintenance variables at start, and `python -m app.ops.runtime_env` prints `unset` lines for the entrypoint. This does **not** remove them from `/proc/<pid>/environ` or `docker inspect`; a separate one-shot migration/operator container is still needed. |
-| DB-3/DB-4 | **open (owner decision)** | The new purge function adds one more call the runtime role can make for any workspace id it knows (it checks the user owns that workspace). Same residual risk as DB-3/DB-4. |
+| DB-3/DB-4 and purge authorization | **done (checkpoint 4)** | The runtime purge derives the account and workspace from the verified session; it does not accept a caller-supplied workspace ID. See `BL-T2-T5a-review.md`. |
 | Review fixes (backend) | **done** | Body cap on every `/api` write regardless of Content-Type or method; account deletion serialised with workspace writes (PostgreSQL migration `c9f4a7d2e6b1`, now the PostgreSQL head) and writes to a deleted workspace refused (`session_invalid`); feedback purged and exported with the account; `list-feedback` escapes control characters; JPEG motion-photo trailers truncated at the primary EOI; `BEANLOG_PUBLIC_BASE_URL` normalised to the browser `Origin` form; export needs same-origin, 2 at once, zip capped at 200 MB. |
 
 ## Progress ledger (checkpoint 3, 2026-12-17 21:20 WIB, integration)
@@ -148,8 +152,19 @@ Integrated here: backend (checkpoint 2 + review fixes), frontend (`feat/beta-fro
 | Linux rehearsal (Ubuntu VM on Colima `atlas-test`) | 158 checks, 0 failing after fixing one test bug: install, Caddy HTTPS, spoofing, secrets, verify-full, backup/restore drill, forward migration, failed-deploy rollback, locking, retention, operator CLIs |
 | Independent reviews | backend (1 P1 + 7 P2, all fixed); deploy + iOS (0 P0, 5 P1: 4 deploy fixed and rehearsed; iOS duplicate-brew P1 handed to the iOS agent, see its report) |
 
-Open, by severity
+Open, by severity (checkpoint 3; backend status superseded by checkpoint 4)
 - P0 for the external launch (owner-only): server, domain/DNS, backup target, age key, real ACME/reboot/port-scan acceptance; Apple membership and App Store Connect record; public HTTPS beta hostname set as `BEANLOG_BETA_SERVER`; privacy-notice URL and owner placeholders.
-- P1: DB-3/DB-4 accepted as residual risk for a 3-5 person cohort (owner may overrule); DB-5 completed only for `/proc` (separate migration container remains the real fix); Python requirements not hash-pinned; background sync and local notifications not implemented; Package.resolved decision (H-5).
-- P2: PG 15/18 untested; amd64 images unexercised; account-purge function callable by the runtime role for workspaces it can name.
+- P1: DB-5 completed only for `/proc` (separate migration container remains the real fix); Python requirements not hash-pinned; background sync and local notifications not implemented; Package.resolved decision (H-5).
+- P2: PG 15/18 and amd64 images untested at this checkpoint; the account-purge function can be called from a verified SQL transaction to purge that same account (T2-L1, accepted and documented).
 Next executable task: merge the iOS branch after its confirmation run and re-check this table; owner actions are in `docs/testflight-beta.md` (Brew Bench) and `docs/beta/operator-runbook.md`.
+
+## Progress ledger (checkpoint 4, 2026-12-18, BL-T6 backend review)
+
+| ID | State | Evidence |
+|---|---|---|
+| S-2 account deletion/export | **done** | PostgreSQL account deletion uses the reviewed, session-scoped purge; the operator/export paths are covered in checkpoint 2. See `BL-T2-T5a-review.md`. |
+| DB-3 / DB-4 | **done** | PostgreSQL identity privileges, `SECURITY DEFINER` entry points and forced RLS are shipped through `d8f2a6c4b901`, `e5a91c7d4b02`, `f3c821a70d46`, `a91d7e4b82c6` and `c48ba6e2d709`. Reviewed in `BL-T1-review.md`, `BL-T2-T5a-review.md`, `BL-T1R-review.md`, `BL-T1R2-review.md`, `BL-T1R3-review.md` and `BL-T6-backend-review.md`; H1-R is closed. |
+| Account-purge authorization | **done** | The runtime purge derives both IDs from `bl_bound()` and cannot target an arbitrary workspace ID. See `BL-T2-T5a-review.md`. |
+| R2 per-account lockout DoS | **accepted for the closed beta** | The operator can clear a lock with `deploy/beta/ops.sh unlock EMAIL`. |
+
+Remaining backend residuals and gates: T2-L1 (SQL in a verified transaction can purge the caller's own account; accepted and documented); challenge salt parameters reveal whether an email is registered; DB-5 remains partial; the full PG18 tier and updated Linux rehearsal remain integration gates. The targeted PG18 review run passed 275 tests; the full PG16 tier passed 1537 tests with 270 skipped on `8f37052`.
