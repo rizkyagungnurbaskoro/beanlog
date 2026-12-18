@@ -12,6 +12,14 @@ Status: **deployed and verified** on 2026-12-09 as a private, single-user, local
 | Data | Atlas-created named volume `beanlog-alpha-data` at `/data` (`beanlog.db` + `photos/`), labels `atlas.managed=true`, `atlas.app=beanlog` |
 | Atlas build | A local build of Atlas `main` (v0.2.1 plus the 12 MiB upload limit, ADR-0013), reported as `v0.2.1-local+upload-limit`; not an official release |
 
+## Image build inputs
+The current `Dockerfile` uses Node 24 and Python 3.12 multi-architecture base images pinned by index digest.
+The frontend is installed with `npm ci` from `frontend/package-lock.json`; the runtime Python dependencies come
+from `backend/requirements.lock.txt`, installed with hash checking and wheel-only enforcement. The `linux/arm64`
+image build succeeded on the disposable Colima `atlas-test` daemon (2026-12-18) and served the bundled third-party
+notices; `linux/amd64` remains unverified until a buildx-capable daemon can build it. These locks do not pin the
+Debian packages installed by `apt-get`.
+
 ## Deployment specifications (secret-free)
 - `deploy/atlas-beanlog.json` — normal. `BEANLOG_ENV=production`, `BEANLOG_DATA_DIR=/data`, `BEANLOG_DATABASE_URL=sqlite:////data/beanlog.db`, `BEANLOG_TIMEZONE=Asia/Jakarta`, 256 MiB, 0.5 CPU, readiness `/health/ready` (60 s).
 - `deploy/atlas-beanlog-migrate.json` — identical plus `BEANLOG_MIGRATE=1`. Use it only to initialise an empty volume or to apply a reviewed schema change (below). **The flag is not one-time:** it stays in the container configuration across restarts, so always redeploy the normal spec afterwards.

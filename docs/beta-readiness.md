@@ -59,7 +59,7 @@ Atlas is a one-host, loopback-only Docker orchestrator built for a trusted singl
 | H-3 | P1 | The tailnet host name is in tracked docs (`connected-alpha.md`, `personal-alpha.md`) | Forward commit: replace by a placeholder and keep the real value in the operator's private notes. |
 | H-4 | P1 | `renew-dev-app.sh` has the Apple team id as a default | Make it an environment variable. |
 | H-5 | P1 | Brew Bench: no `Package.resolved` tracked for Server/Shared; fixture `ws7d_workspace.store` not inspected | Track the lockfile; check the store holds synthetic data only. |
-| H-6 | P2 | BeanLog: no top-level LICENSE; OFL font licence texts only in `node_modules`; requirements have no hashes; Dockerfile uses floating tags; Atlas docs screenshots unchecked | Before distribution of an image or bundle: add notices, pin digests. |
+| H-6 | P2 | BeanLog: no top-level LICENSE (owner decision); OFL font and bundled third-party notices are shipped in the image and verified over HTTP (arm64, 2026-12-18); Python hash locks are universal and hash-enforced in the image (arm64 verified, amd64 pending buildx); Dockerfile `FROM` references were already pinned by multi-architecture index digests; Atlas docs screenshots unchecked | Build/verify the amd64 image; owner decides on a project licence. |
 
 ### PostgreSQL production readiness (audit of 2026-12-12; the PostgreSQL test tier was not run by the auditor)
 Verified good: runtime role is NOBYPASSRLS/NOINHERIT/non-owner; all 30 domain tables have ENABLE+FORCE RLS; context fails closed,
@@ -154,8 +154,8 @@ Integrated here: backend (checkpoint 2 + review fixes), frontend (`feat/beta-fro
 
 Open, by severity (checkpoint 3; backend status superseded by checkpoint 4)
 - P0 for the external launch (owner-only): server, domain/DNS, backup target, age key, real ACME/reboot/port-scan acceptance; Apple membership and App Store Connect record; public HTTPS beta hostname set as `BEANLOG_BETA_SERVER`; privacy-notice URL and owner placeholders.
-- P1: DB-5 completed only for `/proc` (separate migration container remains the real fix); Python requirements not hash-pinned; background sync and local notifications not implemented; Package.resolved decision (H-5).
-- P2: PG 15/18 and amd64 images untested at this checkpoint; the account-purge function can be called from a verified SQL transaction to purge that same account (T2-L1, accepted and documented).
+- P1: DB-5 completed only for `/proc`; Python hash-lock arm64 image verified (amd64 pending); background sync and local notifications not implemented; Package.resolved is now tracked.
+- P2: PG 15/18 and amd64 images remain untested at this checkpoint; the same-account purge residual is documented.
 Next executable task: merge the iOS branch after its confirmation run and re-check this table; owner actions are in `docs/testflight-beta.md` (Brew Bench) and `docs/beta/operator-runbook.md`.
 
 ## Progress ledger (checkpoint 4, 2026-12-18, BL-T6 backend review)
