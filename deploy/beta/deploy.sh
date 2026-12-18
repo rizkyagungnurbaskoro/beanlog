@@ -13,7 +13,9 @@ set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=lib.sh
 . "$HERE/lib.sh"
-need_root; load_config; docker_guard
+need_root; load_config
+proxy_url="$(atlas_proxy_url)"
+docker_guard
 acquire_lock
 IMAGE="${1:?usage: deploy.sh IMAGE}"
 docker image inspect "$IMAGE" >/dev/null 2>&1 || die "image $IMAGE not found (build-image.sh)"
@@ -72,7 +74,6 @@ phase=deployed
 
 # 5. verify through both hops
 ok=0
-proxy_url="$(atlas_proxy_url)"
 for _ in $(seq 1 30); do
     if curl -fsS --max-time 5 -H "Host: $PUBLIC_HOST" "$proxy_url/health/ready" >/dev/null 2>&1; then ok=1; break; fi; sleep 2
 done

@@ -118,7 +118,9 @@ atlas_proxy_addr() {
 }
 
 atlas_proxy_url() {
-    printf 'http://%s' "$(atlas_proxy_addr)"
+    local a
+    a="$(atlas_proxy_addr)" || exit 1
+    printf 'http://%s' "$a"
 }
 
 current_image() { [ -s "$BETA_STATE/current" ] && cat "$BETA_STATE/current" || true; }

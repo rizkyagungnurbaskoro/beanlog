@@ -11,7 +11,9 @@ set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=lib.sh
 . "$HERE/lib.sh"
-need_root; load_config; docker_guard
+need_root; load_config
+proxy_url="$(atlas_proxy_url)"
+docker_guard
 acquire_lock
 RESTORE=0; IDENT=""
 while [ $# -gt 0 ]; do case "$1" in --restore) RESTORE=1; shift;; --identity) IDENT="$2"; shift 2;; *) die "usage: rollback.sh [--restore --identity FILE]";; esac; done
@@ -45,7 +47,6 @@ spec="$BETA_STATE/spec"; install -d -m 0750 "$spec"
 "$HERE/render-spec.sh" "$target" > "$spec/atlas-beanlog-beta.json"
 if atlasctl apps inspect "$BETA_APP" >/dev/null 2>&1; then atlasctl apps redeploy --file "$spec/atlas-beanlog-beta.json"
 else atlasctl apps deploy --file "$spec/atlas-beanlog-beta.json"; fi
-proxy_url="$(atlas_proxy_url)"
 for _ in $(seq 1 30); do curl -fsS --max-time 5 -H "Host: $PUBLIC_HOST" "$proxy_url/health/ready" >/dev/null 2>&1 && break; sleep 2; done
 curl -fsS --max-time 5 -H "Host: $PUBLIC_HOST" "$proxy_url/health/ready" >/dev/null || die "target release is not ready; see docs/beta/incident-response.md"
 printf '%s\n' "$target" > "$BETA_STATE/current"; printf '%s\n' "$running_rec" > "$BETA_STATE/previous"
