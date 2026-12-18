@@ -207,7 +207,11 @@ def test_audit_trail_has_no_secrets(web):
     db = _db()
     events = [e.event_type for e in db.scalars(select(AuthEvent).order_by(AuthEvent.id))]
     db.close()
-    assert events[:3] == ["account_created", "login_succeeded", "login_failed"]
+    if dbraw.is_pg():
+        assert events == ["account_created", "login_attempt_reserved", "login_succeeded",
+                          "login_attempt_reserved", "login_failed"]
+    else:
+        assert events == ["account_created", "login_succeeded", "login_failed"]
 
 
 # --- sessions, expiry, refresh --------------------------------------------------------

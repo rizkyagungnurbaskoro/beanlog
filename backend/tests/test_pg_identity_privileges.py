@@ -255,6 +255,8 @@ def _verify(con, api, entry, value):
 @pytest.mark.parametrize("entry", ["login", "password"])
 @pytest.mark.parametrize("rollback", [False, True])
 def test_database_enforces_shared_lockout_even_for_correct_candidate(api, entry, rollback):
+    uid, = dbraw.read("SELECT id FROM user_account")[0]
+    before, = dbraw.read("SELECT max(id) FROM auth_event")[0]
     with runtime() as con:
         proof = _candidate(con, api)
         for i in range(5):
@@ -271,6 +273,23 @@ def test_database_enforces_shared_lockout_even_for_correct_candidate(api, entry,
     assert dbraw.read("SELECT failures, locked_until>now() FROM auth_throttle WHERE scope='login_account'") == [(5, True)]
     assert dbraw.read("SELECT count(*) FROM auth_session") == [(1,)]
     assert dbraw.read("SELECT count(*) FROM auth_login_attempt") == [(5 if rollback else 0,)]
+    # The refused sixth charge emits nothing. Rolling back verification can
+    # undo the outcome event, but all five reservations must remain auditable.
+    assert dbraw.read("SELECT user_id, session_id FROM auth_event "
+                      "WHERE id > ? AND event_type='login_attempt_reserved'", (before,)) == [(uid, None)] * 5
+
+
+def test_unknown_login_reservation_audits_no_identifier(migrated_db):
+    with runtime() as con:
+        con.execute("SELECT public.bl_login_attempt(%s,%s)",
+                    ("unknown@example.test", tokens.digest("guess")))
+        con.rollback()
+        assert dbraw.read("SELECT count(*) FROM auth_event") == [(0,)]
+        con.execute("SELECT public.bl_login_attempt(%s,%s)",
+                    ("unknown@example.test", tokens.digest("guess")))
+    assert dbraw.read("SELECT event_type, user_id, session_id FROM auth_event") == [
+        ("login_attempt_reserved", None, None)
+    ]
 
 
 @pytest.mark.parametrize("entry", ["login", "password"])
