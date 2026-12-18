@@ -127,6 +127,9 @@ waits up to 20 minutes for the lock instead of skipping (`BETA_LOCK_WAIT`). Read
 Keep at least the previous two image tags (`docker images beanlog`); never reuse or `latest` a tag.
 
 ### Image pinning (H-6)
+
+The host scripts reject a `BETA_PG_IMAGE` override unless it ends in `@sha256:` and exactly 64 lowercase
+hexadecimal digits. The rehearsal also uses this Alpine-based image for SQL, file operations and HTTP probes.
 The Dockerfile pins both base images (`node:24-alpine`, `python:3.12-slim-bookworm`) and `beta.env.example` pins
 `BETA_PG_IMAGE` (`postgres:18-alpine`) by the digest of the **multi-arch index**, so amd64 and arm64 resolve to reviewed
 content and a registry re-tag cannot change what you build (digests resolved 2026-12-17 and rebuilt in the rehearsal).
