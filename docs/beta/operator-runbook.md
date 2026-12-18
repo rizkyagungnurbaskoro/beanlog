@@ -198,7 +198,9 @@ in the privacy notice. After an export, hand it over securely and run `$B/ops.sh
   the server, `$B/restore.sh live DIR --identity KEY --yes --image beanlog:beta-...`, then `$B/deploy.sh beanlog:beta-...`.
   `restore.sh live` moves an existing database aside as `beanlog_pre_restore_<epoch>` and existing photos to
   `photos.pre-restore-<epoch>` (delete them when satisfied), restores, revokes every session and expires unused invites
-  (`pg_post_restore`), and leaves the app stopped for you to redeploy. Rehearsed: app, database, volumes **and secrets**
+  (`pg_post_restore`), and leaves the app stopped for you to redeploy. If `pg_post_restore` fails, the command ends
+  with an error instead of reporting completion: do not start the app, the restored database has not been verified.
+  Rehearsed: app, database, volumes **and secrets**
   destroyed, then restored with identical row counts, byte-identical photos and the old passwords still working.
   Everybody signs in again afterwards; phones re-bootstrap.
 * Recovery point = the backup interval (up to 24 h); there is no WAL archiving. Recovery time in the rehearsal: about 15 s

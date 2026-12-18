@@ -138,8 +138,13 @@ SELECT 'role ' || rolname || ' has attributes app.ops.pg_roles does not define'
  WHERE rolname IN ('beanlog_owner', 'beanlog_app', 'beanlog_maint', 'beanlog_identity')
    AND (rolcanlogin <> (rolname <> 'beanlog_identity')
         OR rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolinherit
-        OR rolbypassrls <> (rolname = 'beanlog_maint')
-        OR (rolcanlogin AND rolpassword IS NULL))
+        OR rolbypassrls <> (rolname = 'beanlog_maint'))
+UNION ALL
+-- pg_roles shows every password as '********'; pg_authid (readable by the administrator running this) shows
+-- whether one exists. Only that is reported, never the password itself.
+SELECT 'role ' || rolname || ' has no password'
+  FROM pg_authid
+ WHERE rolname IN ('beanlog_owner', 'beanlog_app', 'beanlog_maint') AND rolpassword IS NULL
 UNION ALL
 SELECT pg_get_userbyid(m.member) || ' is a member of ' || pg_get_userbyid(m.roleid) || ', a membership app.ops.pg_roles does not grant'
   FROM pg_auth_members m

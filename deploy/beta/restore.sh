@@ -123,11 +123,15 @@ live)
     fi
     # From the moment the restored data is in place, sessions of the OLD database must never be honoured: pg_post_restore
     # (revoke sessions and refresh tokens, expire invites, reset throttles) always runs before anything can start the
-    # app, even when a later step fails or the counts differ. A mismatch is reported loudly AFTER that and fails the command.
+    # A mismatch, a failed pg_post_restore included, is reported loudly AFTER that and fails the command.
     post_done=0
     finish_post() { [ "$post_done" -eq 1 ] && return 0; post_done=1
-        oneshot admin "$IMAGE" -- -m app.ops.pg_post_restore || log "ERROR: pg_post_restore FAILED: do NOT start the app; run it by hand (ops.sh admin ... / restore.sh)"; }
-    trap 'rc=$?; [ $rc -ne 0 ] && finish_post; exit $rc' EXIT
+        # pg_post_restore is also the only check that the bl_* functions are owned by beanlog_identity. Its failure
+        # is reported and returned to the caller; the EXIT trap keeps the exit status of the error that caused it.
+        oneshot admin "$IMAGE" -- -m app.ops.pg_post_restore && return 0
+        log "ERROR: pg_post_restore FAILED: the restored database is not verified (revision, objects, identity function ownership, ledgers). Do NOT start the app; run it by hand (ops.sh admin ... / restore.sh)"
+        return 1; }
+    trap 'rc=$?; [ $rc -ne 0 ] && { finish_post || true; }; exit $rc' EXIT
     restore_db "$PG_DB"
     docker run --rm --network none --user 10001:10001 --read-only --cap-drop ALL --log-driver none -v "$VOL_DATA:/data" --entrypoint sh "$BETA_PG_IMAGE" \
         -c "cd /data; for d in photos feedback; do [ -e \$d ] && mv \$d \$d.pre-restore-$TS; done; true"
@@ -138,10 +142,10 @@ live)
     compare_counts "$PG_DB" && log "row counts equal the backup's recorded counts" || mismatch=1
     want="$(jq -r '"\(.files.count) \(.files.sha256_of_file_hashes)"' "$META")"; got="$(files_digest "$VOL_DATA")"
     [ "$want" = "$got" ] || { log "ERROR: restored files differ from the backup ($want vs $got)"; mismatch=1; }
-    finish_post
+    finish_post || mismatch=1
     trap - EXIT
     if [ "$mismatch" -ne 0 ]; then
-        log "ERROR: RESTORE VERIFICATION FAILED (row counts, files or object ownership differ). Sessions were revoked and the app is STOPPED. Do not start it; investigate or restore another backup."
+        log "ERROR: RESTORE VERIFICATION FAILED (row counts, files, object ownership or pg_post_restore). Sessions were revoked and the app is STOPPED. Do not start it; investigate or restore another backup."
         exit 1
     fi
     log "restore complete; every session was revoked. The app is STOPPED: run deploy.sh <image> (or atlas apps start)."
