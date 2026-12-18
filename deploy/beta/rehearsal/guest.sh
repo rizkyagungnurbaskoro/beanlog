@@ -41,8 +41,16 @@ mkinvite() {   # mkinvite NOTE [EMAIL]  -> prints the code
     echo "$out" | grep -oE '[A-Za-z0-9_-]{20,}' | tail -1
 }
 
+installed_packages() {
+    dpkg-query -W -f='${Package} ${db:Status-Status}\n' | awk '$2 == "installed" {print $1}' | sort -u
+}
+
 stage_prep() {
     say prep
+    # Keep the first baseline across retries, independent of other VM users.
+    if [ ! -f "$WORK/packages-before" ]; then
+        installed_packages > "$WORK/packages.tmp" && mv "$WORK/packages.tmp" "$WORK/packages-before" || exit 1
+    fi
     # The shared test daemon must not be restarted again (it stopped another agent's container on the first run).
     # install.sh would restart Docker only to add log rotation; pre-add the keys WITHOUT restarting so it does not.
     python3 -I -c "import json;p='/etc/docker/daemon.json';d=json.load(open(p));d['log-driver']='json-file';d['log-opts']={'max-size':'10m','max-file':'3'};json.dump(d,open(p,'w'),indent=2)"
@@ -659,7 +667,20 @@ stage_cleanup() {
     iptables -D DOCKER-USER -d 169.254.169.254/32 -j REJECT 2>/dev/null || true
     rm -f /etc/systemd/system/atlas-controller.service /etc/systemd/system/beanlog-*.service /etc/systemd/system/beanlog-*.timer
     rm -rf /etc/systemd/system/caddy.service.d /etc/systemd/journald.conf.d/beanlog.conf
-    DEBIAN_FRONTEND=noninteractive apt-get purge -y -qq caddy ufw age rsync jq libjq1 libonig5 debian-keyring debian-archive-keyring apt-transport-https >/dev/null 2>&1 || true
+    # Only undo packages this install added. dpkg refuses to remove dependencies
+    # still in use instead of scheduling additional packages for removal.
+    if [ -s "$WORK/packages-before" ]; then
+        local pkg added=()
+        for pkg in caddy ufw age rsync jq libjq1 libonig5 libpopt0 debian-keyring debian-archive-keyring apt-transport-https; do
+            if ! grep -Fxq "$pkg" "$WORK/packages-before" && [ "$(dpkg-query -W -f='${db:Status-Status}' "$pkg" 2>/dev/null)" = installed ]; then
+                added+=("$pkg")
+            fi
+        done
+        if [ "${#added[@]}" -gt 0 ]; then
+            check "removed packages added by the rehearsal" env DEBIAN_FRONTEND=noninteractive dpkg --purge "${added[@]}"
+        fi
+        echo "  packages differing from before: $(comm -3 "$WORK/packages-before" <(installed_packages) | tr '\n' ' ')"
+    fi
     rm -f /etc/apt/sources.list.d/caddy-stable.list /usr/share/keyrings/caddy-stable-archive-keyring.gpg
     rm -rf /var/lib/caddy /etc/caddy /usr/local/share/ca-certificates/Caddy* 
     getent passwd atlas >/dev/null && userdel atlas; getent group atlas >/dev/null && groupdel atlas || true
@@ -673,7 +694,6 @@ stage_cleanup() {
     if [ "${CLEAN_KEEP_IMAGES:-0}" != 1 ]; then rm -rf /opt/beanlog /opt/atlas-bin; fi
     echo "-- state after cleanup --"
     docker ps -a --format '  container: {{.Names}} {{.Status}}'; docker network ls --format '  network: {{.Name}}'; docker volume ls -q | sed 's/^/  volume: /'
-    dpkg -l | awk '/^ii/{print $2}' | sort > /tmp/pkgs-after.txt; echo "  packages differing from before: $(comm -3 /tmp/pkgs-before.txt /tmp/pkgs-after.txt | tr '\n' ' ')"
     iptables -S | md5sum | sed 's/^/  iptables md5: /'; getent passwd atlas caddy | sed 's/^/  user: /'
 }
 stage_all() {
