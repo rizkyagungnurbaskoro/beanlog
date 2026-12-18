@@ -4,6 +4,8 @@ in docs/postgresql.md (the test host has no PostgreSQL client)."""
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -16,6 +18,13 @@ from tests.auth_helpers import CSRF, login, new_account
 from tests.helpers import make_coffee
 
 pytestmark = pytest.mark.postgresql_only
+
+
+def test_backup_omits_login_attempt_data_and_records_zero_count():
+    script = (Path(__file__).resolve().parents[2] / "deploy/beta/backup.sh").read_text()
+
+    assert "--exclude-table-data=public.auth_login_attempt" in script
+    assert "then format('select %L, 0', table_name)" in script
 
 
 def test_post_restore_ends_every_sign_in_and_keeps_data(api):

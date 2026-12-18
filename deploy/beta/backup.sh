@@ -48,8 +48,12 @@ printf 'BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY;\nSELECT pg_export_snaps
 snap=""; i=0
 while [ -z "$snap" ] && [ $i -lt 100 ]; do snap="$(head -1 "$out" 2>/dev/null || true)"; i=$((i+1)); [ -n "$snap" ] || sleep 0.1; done
 [ -n "$snap" ] || { echo "no snapshot" >&2; exit 1; }
-pg_dump -U postgres -Fc --no-owner --snapshot="$snap" -d "$db"
-printf "select format('select %%L, count(*) from %%I', table_name, table_name) from information_schema.tables where table_schema='public' and table_type='BASE TABLE' order by table_name \\\\gexec\n" >&3
+pg_dump -U postgres -Fc --no-owner --exclude-table-data=public.auth_login_attempt --snapshot="$snap" -d "$db"
+# Counts describe the archive: reservation rows are omitted, so record zero for that table.
+printf '%s\n' \
+    "select case when table_name='auth_login_attempt' then format('select %L, 0', table_name)" \
+    "else format('select %L, count(*) from %I', table_name, table_name) end" \
+    "from information_schema.tables where table_schema='public' and table_type='BASE TABLE' order by table_name \\gexec" >&3
 printf 'COMMIT;\n\\q\n' >&3
 exec 3>&-
 wait "$sp"
