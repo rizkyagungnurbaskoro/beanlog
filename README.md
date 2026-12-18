@@ -11,7 +11,8 @@ FastAPI · SQLAlchemy 2 · Alembic · SQLite · React 19 · TypeScript · Vite
 ```bash
 # Backend
 cd backend
-python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
+uv venv --seed --python 3.12 .venv
+uv pip install --python .venv/bin/python --require-hashes -r requirements-dev.lock.txt
 .venv/bin/python -m uvicorn app.main:app --reload   # http://127.0.0.1:8000/health
 
 # Frontend
