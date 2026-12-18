@@ -47,8 +47,11 @@ def delete_account(data: DeleteAccountRequest, principal: CurrentPrincipal, db: 
     from app.identity.router import _clear_cookies
 
     service.verify_current_password(db, principal, data.password, "password")
-    user = db.get(UserAccount, principal.user_id)
-    email = user.email_normalized if user is not None else ""
+    if principal.access_token:
+        email = service.normalise_email(principal.email)[1]
+    else:
+        user = db.get(UserAccount, principal.user_id)
+        email = user.email_normalized if user is not None else ""
     db.rollback()
     portability.purge_account(db, principal.user_id, principal.workspace_id, email, principal.user_public_id)
     response = Response(status_code=204)
@@ -83,7 +86,7 @@ def export_account(
     try:
         document, _ = portability.export_document(
             db, workspace_id=principal.workspace_id, email=principal.email,
-            display_name=principal.display_name, created_at=_account_created(identity, principal.user_id),
+            display_name=principal.display_name, created_at=principal.account_created or _account_created(identity, principal.user_id),
             user_public_id=principal.user_public_id,
         )
         headers = {"Cache-Control": "no-store"}

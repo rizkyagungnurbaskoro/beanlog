@@ -234,7 +234,7 @@ def _preview_account(data_dir: Path) -> tuple[str, str]:
     the preview account claims it, exactly like an owner would with the admin CLI."""
     from sqlalchemy import select
 
-    from app.db.session import get_session_factory
+    from app.db.session import get_admin_session_factory
     from app.identity import service
     from app.identity.models import Workspace
 
@@ -243,7 +243,7 @@ def _preview_account(data_dir: Path) -> tuple[str, str]:
         fields = dict(line.split(": ", 1) for line in path.read_text().splitlines() if ": " in line)
         return fields["email"], fields["password"]
     password = secrets.token_urlsafe(18)
-    db = get_session_factory()()
+    db = get_admin_session_factory()()
     try:
         legacy = db.scalar(select(Workspace.id).where(Workspace.legacy_unclaimed.is_(True)))
         db.rollback()

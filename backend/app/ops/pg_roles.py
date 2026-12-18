@@ -4,7 +4,10 @@ Run ONCE per cluster/database by a database administrator (a superuser or the ma
 service's admin role). Applications never run this: BeanLog does not create databases
 or roles at startup, and the migration role cannot create roles.
 
-Three roles, least privilege:
+Three login roles and a function owner:
+
+* ``beanlog_identity``: NOLOGIN owner of the identity functions. Only the
+  NOINHERIT migration role may SET ROLE to it.
 
 * ``beanlog_owner``: owns the schema objects; used only for ``alembic -n postgresql
   upgrade head`` and the SQLite import. NOBYPASSRLS, and every owned table has FORCE ROW
@@ -29,6 +32,11 @@ OWNER = "beanlog_owner"
 APP = "beanlog_app"
 MAINT = "beanlog_maint"
 ROLES = (OWNER, APP, MAINT)
+IDENTITY = "beanlog_identity"
+IDENTITY_DDL = (
+    f"CREATE ROLE {IDENTITY} NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT",
+    f"GRANT {IDENTITY} TO {OWNER}",
+)
 
 _ATTRS = {
     OWNER: "LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT",
@@ -87,7 +95,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     print("-- BeanLog PostgreSQL bootstrap. Run with psql as an administrator, e.g.:")
     print("--   psql -v ON_ERROR_STOP=1 -v beanlog_owner_password=... -v beanlog_app_password=... \\")
     print("--        -v beanlog_maint_password=... -d postgres -f bootstrap.sql")
-    for sql in role_statements() + database_statements(args.database):
+    for sql in role_statements() + list(IDENTITY_DDL) + database_statements(args.database):
         print(sql + ";")
     print(f"\\connect {args.database}")
     for sql in schema_statements():

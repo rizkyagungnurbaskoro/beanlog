@@ -47,7 +47,7 @@ DISPOSABLE_MARKER = "beanlog-pgdev-disposable"
 
 @dataclass
 class Cluster:
-    """Credentials for the three BeanLog roles on one disposable cluster."""
+    """Credentials for the three BeanLog login roles on one disposable cluster."""
 
     admin_url: str
     passwords: dict[str, str]
@@ -78,13 +78,18 @@ class Cluster:
                 for granted, member in conn.execute(text(
                     "SELECT g.rolname, m.rolname FROM pg_auth_members a JOIN pg_roles g ON g.oid = a.roleid"
                     " JOIN pg_roles m ON m.oid = a.member WHERE g.rolname LIKE 'beanlog_%' AND m.rolname LIKE 'beanlog_%'")):
-                    if granted in pg_roles.ROLES and member in pg_roles.ROLES:
+                    if (granted, member) == (pg_roles.IDENTITY, pg_roles.OWNER):
+                        continue
+                    if granted in (*pg_roles.ROLES, pg_roles.IDENTITY) and member in pg_roles.ROLES:
                         conn.exec_driver_sql(f"REVOKE {granted} FROM {member}")
                 for role, statement in zip(pg_roles.ROLES, pg_roles.role_statements(passwords)):
                     if role in existing:
                         conn.exec_driver_sql(f"ALTER ROLE {role} {pg_roles._ATTRS[role]} PASSWORD {pg_roles._literal(passwords[role])}")
                     else:
                         conn.exec_driver_sql(statement)
+                if pg_roles.IDENTITY not in existing:
+                    conn.exec_driver_sql(pg_roles.IDENTITY_DDL[0])
+                conn.exec_driver_sql(pg_roles.IDENTITY_DDL[1])
         finally:
             engine.dispose()
         return cls(admin_url, passwords)
