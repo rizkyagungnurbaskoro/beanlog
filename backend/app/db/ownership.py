@@ -272,17 +272,13 @@ def require_live_workspace(session: Session, workspace_id: int) -> None:
     from app.identity.models import WorkspaceMembership
 
     if is_postgresql(session):
-        from sqlalchemy import select
+        from sqlalchemy import func, select
 
-        from app.identity.models import Workspace
-
-        # FOR SHARE conflicts with the purge's first statement (UPDATE workspace) and with nothing else:
-        # concurrent writers do not wait for each other, only for a deletion in progress.
-        session.execute(select(Workspace.id).where(Workspace.id == workspace_id).with_for_update(read=True))
-    alive = session.execute(
-        select_membership(WorkspaceMembership, workspace_id)
-    ).first()
-    if alive is None:
+        # Locks the authenticated workspace FOR SHARE and rechecks after a queued purge.
+        alive = session.scalar(select(func.public.bl_lock_workspace()))
+    else:
+        alive = session.execute(select_membership(WorkspaceMembership, workspace_id)).first()
+    if not alive:
         raise WorkspaceGoneError()
     session.info["_workspace_alive_tx"] = transaction
 

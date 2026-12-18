@@ -13,18 +13,18 @@ from __future__ import annotations
 import logging
 import re
 import unicodedata
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Optional
 
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from app.core import clock
 from app.core.config import get_settings
 from app.core.errors import AppError, ConflictError, DomainValidationError
-from app.db.session import write_transaction
-from app.identity import passwords, tokens
+from app.db.session import is_postgresql, write_transaction
+from app.identity import passwords, postgresql as pg, tokens
 from app.identity.models import (
     AuthEvent,
     AuthRefreshToken,
@@ -124,6 +124,8 @@ def _throttle_key(value: str) -> str:
 
 
 def _retry_after(db: Session, scope: str, key: str, now: datetime) -> Optional[int]:
+    if is_postgresql(db):
+        return db.scalar(select(func.public.bl_budget(scope, _throttle_key(key), False)))
     row = db.get(AuthThrottle, (scope, _throttle_key(key)))
     if row is not None and row.locked_until is not None and row.locked_until > now:
         return int((row.locked_until - now).total_seconds()) + 1
@@ -131,6 +133,9 @@ def _retry_after(db: Session, scope: str, key: str, now: datetime) -> Optional[i
 
 
 def _fail(db: Session, scope: str, key: str, limit: int, now: datetime) -> None:
+    if is_postgresql(db):
+        db.scalar(select(func.public.bl_budget(scope, _throttle_key(key), True)))
+        return
     pk = (scope, _throttle_key(key))
     row = db.get(AuthThrottle, pk)
     if row is None:
@@ -255,23 +260,36 @@ def redeem_recovery(db: Session, *, token: str, new_password: str, client_addr: 
         retry = _retry_after(db, "recovery_client", client_addr, now)
         if retry is not None:
             raise TooManyAttempts(retry)
-        row = None
-        if tokens.well_formed(token, tokens.RECOVERY_PREFIX):
-            row = db.scalar(select(RecoveryToken).where(RecoveryToken.token_hash == tokens.digest(token)))
-        user = db.get(UserAccount, row.user_id) if row is not None else None
-        if row is None or user is None or row.used_at is not None or row.expires_at <= now or user.disabled_at is not None:
+        if is_postgresql(db):
+            key = None
+            if tokens.well_formed(token, tokens.RECOVERY_PREFIX):
+                key = db.scalar(select(func.public.bl_recover(token, None)))
+            if key:
+                problem = passwords.policy_problem(new_password, key)
+                if problem:
+                    raise _field_error("new_password", problem, "Choose a longer, less common password (at least 12 characters).")
+                if db.scalar(select(func.public.bl_recover(token, passwords.hash_password(new_password)))):
+                    return
             _fail(db, "recovery_client", client_addr, RECOVERY_CLIENT_LIMIT, now)
             failed = Forbidden("recovery_invalid", "This recovery token is not valid.")
         else:
-            problem = passwords.policy_problem(new_password, user.email_normalized)
-            if problem is not None:
-                failed = _field_error("new_password", problem, "Choose a longer, less common password (at least 12 characters).")
+            row = None
+            if tokens.well_formed(token, tokens.RECOVERY_PREFIX):
+                row = db.scalar(select(RecoveryToken).where(RecoveryToken.token_hash == tokens.digest(token)))
+            user = db.get(UserAccount, row.user_id) if row is not None else None
+            if row is None or user is None or row.used_at is not None or row.expires_at <= now or user.disabled_at is not None:
+                _fail(db, "recovery_client", client_addr, RECOVERY_CLIENT_LIMIT, now)
+                failed = Forbidden("recovery_invalid", "This recovery token is not valid.")
             else:
-                row.used_at = now
-                user.password_hash, user.password_changed_at = passwords.hash_password(new_password), now
-                _revoke_all(db, user.id, "password_changed", now)
-                _clear(db, "login_account", user.email_normalized)
-                _audit(db, "password_recovered", user.id)
+                problem = passwords.policy_problem(new_password, user.email_normalized)
+                if problem is not None:
+                    failed = _field_error("new_password", problem, "Choose a longer, less common password (at least 12 characters).")
+                else:
+                    row.used_at = now
+                    user.password_hash, user.password_changed_at = passwords.hash_password(new_password), now
+                    _revoke_all(db, user.id, "password_changed", now)
+                    _clear(db, "login_account", user.email_normalized)
+                    _audit(db, "password_recovered", user.id)
     if failed is not None:
         raise failed
 
@@ -358,33 +376,44 @@ def register(db: Session, *, email: str, password: str, invite_code: str, displa
         retry = _retry_after(db, "register_client", client_addr, now)
         if retry is not None:
             raise TooManyAttempts(retry)
-        invite = None
-        if tokens.well_formed(invite_code, tokens.INVITE_PREFIX):
-            invite = db.scalar(select(RegistrationInvite).where(RegistrationInvite.code_hash == tokens.digest(invite_code)))
-        bound_elsewhere = False
-        if invite is not None and invite.email_normalized is not None:
+        if is_postgresql(db):
             try:
-                bound_elsewhere = normalise_email(email)[1] != invite.email_normalized
-            except DomainValidationError:
-                bound_elsewhere = True
-        if invite is None or invite.used_at is not None or invite.expires_at <= now or bound_elsewhere:
-            _fail(db, "register_client", client_addr, REGISTER_CLIENT_LIMIT, now)
-            failed = Forbidden("invite_invalid", "This invite code is not valid.")
-        else:
-            try:
-                user = _new_account(db, email, password, display_name)
+                registered = (pg.register(db, invite_code, email, password, display_name)
+                              if tokens.well_formed(invite_code, tokens.INVITE_PREFIX) else None)
+                if registered is not None:
+                    return registered
+                failed = Forbidden("invite_invalid", "This invite code is not valid.")
             except ConflictError as exc:
-                # an existing email: counts against the client like a bad invite, so an
-                # invite holder cannot probe many addresses (the invite stays unused)
-                _fail(db, "register_client", client_addr, REGISTER_CLIENT_LIMIT, now)
                 failed = exc
-        if failed is None and invite is not None:
-            workspace = Workspace(name="Personal workspace", kind="personal", legacy_unclaimed=False, created_at=now)
-            db.add(workspace)
-            db.flush()
-            _own(db, user, workspace)
-            invite.used_at, invite.used_by_user_id = now, user.id
-            _audit(db, "account_registered", user.id)
+            _fail(db, "register_client", client_addr, REGISTER_CLIENT_LIMIT, now)
+        else:
+            invite = None
+            if tokens.well_formed(invite_code, tokens.INVITE_PREFIX):
+                invite = db.scalar(select(RegistrationInvite).where(RegistrationInvite.code_hash == tokens.digest(invite_code)))
+            bound_elsewhere = False
+            if invite is not None and invite.email_normalized is not None:
+                try:
+                    bound_elsewhere = normalise_email(email)[1] != invite.email_normalized
+                except DomainValidationError:
+                    bound_elsewhere = True
+            if invite is None or invite.used_at is not None or invite.expires_at <= now or bound_elsewhere:
+                _fail(db, "register_client", client_addr, REGISTER_CLIENT_LIMIT, now)
+                failed = Forbidden("invite_invalid", "This invite code is not valid.")
+            else:
+                try:
+                    user = _new_account(db, email, password, display_name)
+                except ConflictError as exc:
+                    # an existing email: counts against the client like a bad invite, so an
+                    # invite holder cannot probe many addresses (the invite stays unused)
+                    _fail(db, "register_client", client_addr, REGISTER_CLIENT_LIMIT, now)
+                    failed = exc
+            if failed is None and invite is not None:
+                workspace = Workspace(name="Personal workspace", kind="personal", legacy_unclaimed=False, created_at=now)
+                db.add(workspace)
+                db.flush()
+                _own(db, user, workspace)
+                invite.used_at, invite.used_by_user_id = now, user.id
+                _audit(db, "account_registered", user.id)
     if failed is not None:
         raise failed
     return user
@@ -405,6 +434,12 @@ class Principal:
     session_id: int
     session_public_id: str
     client: str
+    access_token: str = field(default="", repr=False, compare=False)
+    account_created: Optional[datetime] = None
+    device_label: Optional[str] = None
+    created_at: Optional[datetime] = None
+    last_seen_at: Optional[datetime] = None
+    expires_at: Optional[datetime] = None
 
 
 @dataclass(frozen=True)
@@ -463,6 +498,15 @@ def login(db: Session, *, email: str, password: str, client: str, device_label: 
             _fail(db, "login_client", client_addr, LOGIN_CLIENT_LIMIT, now)
     if retry is not None:
         raise TooManyAttempts(retry)
+    if is_postgresql(db):
+        proof = pg.candidate(db, normalised, password)
+        rehash = passwords.hash_password(password) if proof and passwords.needs_rehash(proof) else None
+        with write_transaction(db):
+            result = pg.issue(db, email=normalised, proof=proof, rehash=rehash,
+                              client_key=_throttle_key(client_addr), client=client, label=device_label)
+        if result is None:
+            raise invalid_credentials()
+        return result
     user = None
     if normalised is not None:
         user = db.scalar(select(UserAccount).where(UserAccount.email_normalized == normalised))
@@ -526,6 +570,12 @@ def refresh(db: Session, refresh_token: str) -> IssuedTokens:
     """
     if not tokens.well_formed(refresh_token, tokens.REFRESH_PREFIX):
         raise session_invalid()
+    if is_postgresql(db):
+        with write_transaction(db):
+            result = pg.issue(db, refresh=refresh_token)
+        if result is None:
+            raise session_invalid()
+        return result
     now = clock.utcnow()
     revoked = False
     issued: Optional[IssuedTokens] = None
@@ -572,6 +622,8 @@ def authenticate_access(db: Session, access_token: str) -> Principal:
     the session row is only a cached choice, never trusted alone."""
     if not tokens.well_formed(access_token, tokens.ACCESS_PREFIX):
         raise session_invalid()
+    if is_postgresql(db):
+        return pg.authenticate(db, access_token)
     now = clock.utcnow()
     digest = tokens.digest(access_token)
     row = db.execute(
@@ -622,6 +674,10 @@ def _revoke_all(db: Session, user_id: int, reason: str, now: datetime, keep: Opt
 
 
 def logout(db: Session, principal: Principal) -> None:
+    if is_postgresql(db):
+        with write_transaction(db):
+            pg.revoke(db, principal.access_token, "logout")
+        return
     with write_transaction(db):
         session = db.get(AuthSession, principal.session_id)
         if session is not None:
@@ -634,6 +690,10 @@ def logout_with_refresh(db: Session, refresh_token: str) -> None:
     identifies the device session. Unknown tokens are ignored (idempotent)."""
     if not tokens.well_formed(refresh_token, tokens.REFRESH_PREFIX):
         return
+    if is_postgresql(db):
+        with write_transaction(db):
+            pg.revoke(db, refresh_token, "refresh_logout")
+        return
     with write_transaction(db):
         row = db.scalar(select(AuthRefreshToken).where(AuthRefreshToken.token_hash == tokens.digest(refresh_token)))
         session = db.get(AuthSession, row.session_id) if row is not None else None
@@ -643,12 +703,18 @@ def logout_with_refresh(db: Session, refresh_token: str) -> None:
 
 
 def logout_all(db: Session, principal: Principal) -> None:
+    if is_postgresql(db):
+        with write_transaction(db):
+            pg.revoke(db, principal.access_token, "logout_all")
+        return
     with write_transaction(db):
         _revoke_all(db, principal.user_id, "logout_all", clock.utcnow())
         _audit(db, "logout_all", principal.user_id, principal.session_id)
 
 
 def list_sessions(db: Session, principal: Principal) -> list[AuthSession]:
+    if is_postgresql(db):
+        return pg.sessions(db, principal.access_token)
     now = clock.utcnow()
     return list(
         db.scalars(
@@ -670,6 +736,10 @@ def revoke_device(db: Session, principal: Principal, session_public_id: str) -> 
     except ValueError:
         raise NotFoundError("Session") from None
     with write_transaction(db):
+        if is_postgresql(db):
+            if not pg.revoke(db, principal.access_token, "device_revoked", public_id):
+                raise NotFoundError("Session")
+            return
         session = db.scalar(
             select(AuthSession).where(
                 AuthSession.public_id == public_id, AuthSession.user_id == principal.user_id
@@ -681,21 +751,32 @@ def revoke_device(db: Session, principal: Principal, session_public_id: str) -> 
         _audit(db, "session_revoked", principal.user_id, session.id)
 
 
-def verify_current_password(db: Session, principal: Principal, password: str, field: str) -> None:
+def verify_current_password(db: Session, principal: Principal, password: str, field: str) -> Optional[str]:
     """Re-authentication for sensitive actions: shares the sign-in budget (charged before the
     verify, so a stolen 15-minute access token is not an unlimited password oracle).
     ``429`` while throttled; ``422 password_incorrect`` on field ``field`` when wrong.
     Leaves the session without an open transaction."""
     now = clock.utcnow()
-    user = db.get(UserAccount, principal.user_id)
-    account_key = user.email_normalized if user is not None else "invalid"
-    db.rollback()  # end the read before taking the write lock
+    if is_postgresql(db):
+        account_key = normalise_email(principal.email)[1]
+    else:
+        user = db.get(UserAccount, principal.user_id)
+        account_key = user.email_normalized if user is not None else "invalid"
+        db.rollback()
     with write_transaction(db):
         retry = _retry_after(db, "login_account", account_key, now)
         if retry is None:
             _fail(db, "login_account", account_key, LOGIN_ACCOUNT_LIMIT, now)
     if retry is not None:
         raise TooManyAttempts(retry)
+    if is_postgresql(db):
+        proof = pg.candidate(db, account_key, password)
+        ok = db.scalar(select(func.public.bl_password(principal.access_token, proof, None)))
+        db.rollback()
+        if not ok:
+            raise _field_error(field, "password_incorrect", "The password is incorrect.")
+        db.info["principal"] = principal
+        return proof
     user = db.get(UserAccount, principal.user_id)
     ok = user is not None and user.disabled_at is None and passwords.verify_password(user.password_hash, password)
     db.rollback()
@@ -707,6 +788,12 @@ def charge_budget(db: Session, scope: str, key: str, limit: int) -> None:
     """Count one use of a per-key budget (fixed 15-minute window); ``429`` once ``limit`` uses
     were made. For expensive authenticated reads such as the data export."""
     now = clock.utcnow()
+    if is_postgresql(db):
+        with write_transaction(db):
+            retry = db.scalar(select(func.public.bl_budget(scope, _throttle_key(key), True, limit)))
+        if retry is not None:
+            raise TooManyAttempts(retry)
+        return
     with write_transaction(db):
         retry = _retry_after(db, scope, key, now)
         if retry is None:
@@ -721,7 +808,15 @@ def charge_budget(db: Session, scope: str, key: str, limit: int) -> None:
 def change_password(db: Session, principal: Principal, current: str, new: str) -> None:
     """Requires the current password; ends every other session of the account."""
     now = clock.utcnow()
-    verify_current_password(db, principal, current, "current_password")
+    proof = verify_current_password(db, principal, current, "current_password")
+    if is_postgresql(db):
+        problem = passwords.policy_problem(new, normalise_email(principal.email)[1])
+        if problem:
+            raise _field_error("new_password", problem, "Choose a longer, less common password (at least 12 characters).")
+        with write_transaction(db):
+            if not db.scalar(select(func.public.bl_password(principal.access_token, proof, passwords.hash_password(new)))):
+                raise session_invalid()
+        return
     with write_transaction(db):
         user = db.get(UserAccount, principal.user_id)
         assert user is not None

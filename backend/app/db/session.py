@@ -140,6 +140,7 @@ def _create_postgresql_engine(
     return create_engine(
         url,
         isolation_level="READ COMMITTED",
+        hide_parameters=True,
         pool_pre_ping=True,
         connect_args={
             "connect_timeout": 5, "application_name": application_name, "options": options,
@@ -339,10 +340,20 @@ def _apply_workspace_context(session: Session, _transaction: Any, connection: An
     connection handed to another request starts with no workspace and RLS returns no
     rows (fail closed). Unbound request sessions set it to '' explicitly. Operator
     sessions (``mark_system``) use the maintenance role and set nothing."""
-    if connection.dialect.name != POSTGRESQL or session.info.get(SYSTEM_KEY):
+    if connection.dialect.name != POSTGRESQL:
+        return
+    principal = session.info.get("principal")
+    if principal is not None and principal.access_token:
+        from app.core.errors import WorkspaceGoneError
+
+        workspace = connection.scalar(text("SELECT public.bl_bind(:token)"), {"token": principal.access_token})
+        if workspace != principal.workspace_id or session.info.get(WORKSPACE_KEY, workspace) != workspace:
+            raise WorkspaceGoneError()
+        return
+    if session.info.get(SYSTEM_KEY):
         return
     workspace_id = session.info.get(WORKSPACE_KEY)
     connection.execute(
-        text("SELECT set_config(:name, :value, true)"),
+        text("SELECT set_config(:name, :value, true), set_config('beanlog.proof', '', true)"),
         {"name": WORKSPACE_SETTING, "value": "" if workspace_id is None else str(int(workspace_id))},
     )

@@ -118,7 +118,7 @@ def _clear_cookies(response: Response) -> None:
 def _state_from(db: IdentityDB, principal: Principal) -> AuthState:
     from app.identity.models import AuthSession
 
-    s = db.get(AuthSession, principal.session_id)
+    s = principal if principal.access_token else db.get(AuthSession, principal.session_id)
     return AuthState(
         account=AccountRead(public_id=principal.user_public_id, email=principal.email, display_name=principal.display_name),
         workspace=WorkspaceRead(public_id=principal.workspace_public_id, name=principal.workspace_name),

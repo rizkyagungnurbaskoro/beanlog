@@ -76,3 +76,23 @@ def needs_rehash(stored_hash: str) -> bool:
         return _hasher.check_needs_rehash(stored_hash)
     except InvalidHashError:
         return True
+
+
+def derive_candidate(challenge: Optional[str], password: str) -> Optional[str]:
+    """Recompute an Argon2id PHC string from public parameters and salt only."""
+    import base64
+    import re
+
+    from argon2.low_level import hash_secret
+
+    match = re.fullmatch(r"\$argon2id\$v=19\$m=(\d{1,6}),t=(\d{1,2}),p=(\d{1,2})\$([A-Za-z0-9+/]{22})",
+                         challenge or "")
+    if match:
+        memory, iterations, lanes = map(int, match.groups()[:3])
+        # An untrusted registration must never control unbounded verifier costs.
+        if 0 < lanes <= 4 and 8 * lanes <= memory <= 65536 and 0 < iterations <= 6:
+            salt = base64.b64decode(match[4] + "==")
+            with _slots:
+                return hash_secret(normalise(password).encode(), salt, iterations, memory, lanes, 32, Type.ID).decode()
+    verify_password(None, password)
+    return None

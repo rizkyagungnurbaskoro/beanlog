@@ -48,42 +48,64 @@ databases itself.
 
 | Role | Attributes | Privileges |
 |---|---|---|
-| `beanlog_owner` | LOGIN, NOSUPERUSER, NOBYPASSRLS, NOINHERIT | owns every object; runs migrations and the import. FORCE RLS applies to it too |
-| `beanlog_app` | LOGIN, NOSUPERUSER, NOBYPASSRLS, NOINHERIT, owns nothing | DML the code needs; the inventory ledger is INSERT/SELECT only; no DDL, no TRUNCATE, no sequence `setval` |
+| `beanlog_owner` | LOGIN, NOSUPERUSER, NOBYPASSRLS, NOINHERIT | owns the tables, runs migrations and the import. Can SET ROLE to beanlog_identity. FORCE RLS applies to it too |
+| `beanlog_app` | LOGIN, NOSUPERUSER, NOBYPASSRLS, NOINHERIT, owns nothing | Product DML and identity function execution. The inventory ledger is INSERT/SELECT only; no DDL, no TRUNCATE, no sequence `setval` |
 | `beanlog_maint` | LOGIN, NOSUPERUSER, **BYPASSRLS**, NOINHERIT | SELECT everywhere, DML only on identity tables. Never used by the web app |
+| `beanlog_identity` | NOLOGIN, NOSUPERUSER, NOBYPASSRLS, NOINHERIT | owns the identity functions, has only identity table and sequence grants, no schema CREATE after migration |
 
-No role is a member of another. Preflight refuses to start if the runtime role is a
-superuser, has BYPASSRLS, or owns any table (`pg_schema.runtime_role_problems`).
+### Upgrade and ownership
 
-**RLS** is ENABLED and FORCED on all 21 workspace-owned tables with one policy,
-`workspace_isolation`, carrying both `USING` and `WITH CHECK`:
-`workspace_id = beanlog_current_workspace()`. The function reads the transaction-local
-setting `beanlog.workspace_id`; when unset it returns NULL, so **no rows are visible
-and no writes are accepted** (fail closed). A malformed value raises an error.
+On an existing cluster the administrator runs the following **once before** migrating
+from `c9f4a7d2e6b1`. The fresh role bootstrap includes the same statements.
 
-The setting is applied by a SQLAlchemy `after_begin` listener with
-`set_config('beanlog.workspace_id', <id>, true)`: transaction-scoped, so a pooled
-connection cannot carry it into another request. The workspace comes from the
-authenticated session's membership (`bind_workspace`), never from the client. The
-application's own layer (ORM criteria, SQL guard, `WorkspaceContextError` for unbound
-sessions) stays in place; RLS is the database backstop. Both layers are tested
-independently (`tests/test_workspace_isolation.py` and `tests/test_pg_security.py`).
+```sql
+CREATE ROLE beanlog_identity NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE
+    NOREPLICATION NOBYPASSRLS NOINHERIT;
+GRANT beanlog_identity TO beanlog_owner;
+```
 
-Identity tables (`user_account`, `workspace`, `auth_session`, …) are outside RLS:
-they are reached before a workspace is known (sign-in) and are protected by the
-application layer and the role grants. Consequence: the runtime role can read every
-account's row, including password hashes (Argon2id) and session token hashes.
+Only the migration role can assume the new role. It temporarily grants CREATE on
+`public`, creates the functions under SET ROLE and removes CREATE in the same
+transaction. Keep the runtime and maintenance logins out of both owner roles.
+Revision `d8f2a6c4b901` keeps existing password and token formats and pairs with
+unchanged SQLite head `e7b2c9d4a186`. Like earlier PostgreSQL revisions, downgrade
+raises an error. Restore a pre-upgrade backup to a fresh database for rollback.
 
-**What RLS does and does not protect against.** RLS here is a backstop for mistakes in
-the application's own query building (a missing workspace criterion, a forgotten join).
-It does **not** stop arbitrary SQL running as the runtime role: `beanlog.workspace_id`
-is an ordinary custom setting that any role may change, so SQL injection or a future
-raw-SQL path could select another workspace. No API path sets it except the
-parameterised `after_begin` listener, product code may not issue raw SQL (enforced by
-`tests/test_sql_guard.py`), and the runtime role still cannot bypass or disable RLS,
-run DDL, truncate or rewrite the ledger. The owner role is not restricted in practice:
-it can turn FORCE off (the importer does, inside its transaction), so its credentials
-are used only for migrations and imports.
+### Runtime access
+
+All nine identity tables have ENABLE and FORCE RLS. The internal policy admits
+the table and function owners. Maintenance retains BYPASSRLS for the CLI and
+backup. The runtime login has two direct exceptions, both scoped by verified
+session proof. It can read the current workspace's metadata for export and can
+read the scope and key and delete its own login throttle during account deletion.
+It has no identity sequence usage, session inserts, or access to stored verifiers.
+The `public.bl_*` functions pin `search_path` to `pg_catalog, pg_temp`. PUBLIC
+has no EXECUTE, only runtime entry points have an explicit application grant.
+Internal operations such as issuing tokens or resetting a password are private.
+
+The workspace policies retain both USING and WITH CHECK against
+`beanlog_current_workspace()`. For each request transaction SQLAlchemy calls
+`public.bl_bind` with the access token as a bound parameter. The function checks
+the active session, access and absolute expiry, account status and current owner
+membership. It sets local workspace and session IDs and a SHA-256 proof over
+the transaction ID, both row IDs and the private access digest. Only the proof
+and IDs are in settings. `bl_bound` rechecks the proof and live session.
+Changing an ID, copying settings to another transaction, or rotating or revoking
+the token invalidates the binding. A malformed setting can raise a cast error.
+The first write also locks the workspace FOR SHARE and rechecks after waiting.
+
+The invoker wrapper preserves the original ID setting for `beanlog_owner` only,
+including the existing purge definer. **BL-T2 remains a release blocker.**
+The runtime can still invoke `beanlog_purge_account` with a matching victim
+user/workspace pair. Its ownership check does not authenticate the caller.
+Do not use the owner branch of the workspace helper as proof of caller identity.
+
+Keep SQL parameter logging disabled on clients, servers and proxies. Use TLS
+and keep operator and migration credentials separate from the web process.
+Arbitrary SQL as runtime can still act within an authenticated transaction,
+try password guesses outside HTTP throttling, observe public salt parameters
+for known emails, or cause denial of service. The application keeps its own
+ORM criteria, SQL guard and HTTP throttling.
 
 ## 4. Schema parity
 
@@ -186,11 +208,15 @@ pg_dump -Fc --no-owner -d "$MAINT_URL" -f beanlog-$(date +%F).dump
 # plus the photo directory (<data dir>/photos), copied while the app is stopped
 
 # restore into a NEW, empty database created as in §3 (never over the live one)
-pg_restore --no-owner --exit-on-error --single-transaction \
-  -d "$OWNER_URL_FOR_NEW_DB"   # connected as beanlog_owner beanlog-YYYY-MM-DD.dump
+# Restore ownership as a trusted administrator with all four roles pre-created.
+pg_restore --exit-on-error --single-transaction \
+  -d "$RESTORE_ADMIN_URL_FOR_NEW_DB" beanlog-YYYY-MM-DD.dump
 BEANLOG_ADMIN_DATABASE_URL=... python -m app.ops.pg_post_restore --check   # verify only
 BEANLOG_ADMIN_DATABASE_URL=... python -m app.ops.pg_post_restore           # revoke sessions
 ```
+
+Custom-format dumps retain owner metadata. Omit `--no-owner` at restore so the
+identity functions keep their dedicated owner. Verify ownership before serving.
 
 `pg_post_restore` verifies the revision, the required objects, that it runs as the
 maintenance role, that `beanlog_app` cannot bypass or disable RLS (attributes,

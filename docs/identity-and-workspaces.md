@@ -195,4 +195,27 @@ an empty archive to any account and the legacy data is untouched.
 
 ## 8. PostgreSQL
 
-See `docs/postgresql-readiness.md` (Phase 7B plan). Nothing in 7A changes the engine.
+### Identity security
+
+PostgreSQL uses the function boundary in [PostgreSQL §3](postgresql.md#3-roles-and-row-level-security).
+The runtime retrieves only the public Argon2id salt and parameters. Python
+derives a candidate under the same memory semaphore as SQLite and does dummy
+work for an unknown account. The login function compares the candidate to the
+current verifier under lock, checks account status and membership, and creates
+a session for that owner. The candidate is password-equivalent. Never log it.
+The supported BeanLog format is Argon2id v19 with a 16-byte salt and a 32-byte
+output. Recheck the derivation limits before changing password parameters.
+
+The database hashes token inputs, checks expiry on its own clock and serializes
+rotation on the session row. Reuse outside grace commits a revocation before
+the API returns 401. Session listing and device revocation derive the caller
+from a live token. Password changes require both that token and the current
+password candidate. Recovery and registration lock the exact token or invite,
+recheck validity before spending it and update the account atomically.
+Operator actions, including issuing recovery codes and invites, use maintenance
+credentials. SQLite continues to use its original ORM path.
+
+Each product transaction binds the principal again. A workspace ID or a
+previous transaction's settings cannot authorize reads or writes. The existing
+PostgreSQL account purge still accepts a matching user/workspace pair and needs
+separate caller authorization in BL-T2.
