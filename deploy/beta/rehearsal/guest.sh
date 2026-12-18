@@ -566,7 +566,8 @@ stage_validate() {
     n=beanlog-audit-probe-$$; docker run -d --name $n -p 192.168.5.1:18080:8080 --entrypoint sleep "$PG_HELPER" 60 >/dev/null
     BETA_AUDIT_ALLOW_PORTS=53 bash $B/audit.sh 2>&1 | grep FAIL | sed 's/^/  /'
     BETA_AUDIT_ALLOW_PORTS=53 bash $B/audit.sh >/dev/null 2>&1 && { echo "FAIL audit missed a publish on a specific non-loopback IP"; FAILS=$((FAILS+1)); } || echo "PASS audit flags a publish on a specific non-loopback IP"
-    docker rm -f $n >/dev/null
+    # The PostgreSQL helper declares a data volume even when it only runs sleep.
+    docker rm -fv "$n" >/dev/null
     python3 -I -c "import socket,time;s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM);s.bind(('0.0.0.0',19999));time.sleep(6)" & UP=$!
     sleep 1; out="$(BETA_AUDIT_ALLOW_PORTS=53 bash $B/audit.sh 2>&1)"; echo "$out" | grep -q 'UDP listener' && echo "PASS audit flags a UDP listener" || { echo "FAIL UDP not flagged"; FAILS=$((FAILS+1)); }
     kill $UP 2>/dev/null; wait $UP 2>/dev/null
