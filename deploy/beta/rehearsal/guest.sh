@@ -26,6 +26,13 @@ guard() {
 }
 guard
 
+# Reuse the configured PostgreSQL Alpine image for psql, wget and file helpers.
+# Load in a subshell so lib.sh's errexit does not change stage failure accounting.
+load_helper() {
+    PG_HELPER="$(. "$B/lib.sh"; load_config; printf '%s' "$BETA_PG_IMAGE")" || exit 1
+}
+case "${1:-}" in prep|cleanup|all) ;; *) load_helper ;; esac
+
 # Invite helper that works on both the old image (no --email flag) and the merged backend.
 mkinvite() {   # mkinvite NOTE [EMAIL]  -> prints the code
     local out
@@ -53,6 +60,7 @@ BETA_BACKUP_KEEP=14
 BETA_BACKUP_RSYNC_DEST=/var/backups/beanlog-offsite/
 ENV
     chmod 0640 /etc/beanlog/beta.env
+    load_helper
 }
 stage_install() {
     say install
@@ -113,12 +121,12 @@ stage_verify() {
     say "verify: PostgreSQL"
     check "PostgreSQL has no published port" bash -c "[ -z \"\$(docker port beanlog-pg)\" ]"
     PW="$(cat /etc/beanlog/secrets/master/pg-app.pass)"
-    pgc() { docker run --rm --network atlas-network -e PGPASSWORD="$PW" -v /etc/beanlog/secrets/app/ca.crt:/ca.crt:ro postgres:18-alpine psql "$1" -At -c "select current_user" ; }
+    pgc() { docker run --rm --network atlas-network -e PGPASSWORD="$PW" -v /etc/beanlog/secrets/app/ca.crt:/ca.crt:ro "$PG_HELPER" psql "$1" -At -c "select current_user" ; }
     check_out "runtime role connects with verify-full + private CA" "beanlog_app" pgc "host=beanlog-pg user=beanlog_app dbname=beanlog sslmode=verify-full sslrootcert=/ca.crt"
-    check "plaintext connection is rejected" bash -c "! docker run --rm --network atlas-network -e PGPASSWORD=$PW postgres:18-alpine psql 'host=beanlog-pg user=beanlog_app dbname=beanlog sslmode=disable' -c 'select 1'"
+    check "plaintext connection is rejected" bash -c "! docker run --rm --network atlas-network -e PGPASSWORD=$PW $PG_HELPER psql 'host=beanlog-pg user=beanlog_app dbname=beanlog sslmode=disable' -c 'select 1'"
     IP="$(docker inspect beanlog-pg --format '{{(index .NetworkSettings.Networks "atlas-network").IPAddress}}')"
-    check "verify-full refuses a host name that is not in the certificate ($IP)" bash -c "! docker run --rm --network atlas-network -e PGPASSWORD=$PW -v /etc/beanlog/secrets/app/ca.crt:/ca.crt:ro postgres:18-alpine psql 'host=$IP user=beanlog_app dbname=beanlog sslmode=verify-full sslrootcert=/ca.crt' -c 'select 1'"
-    check "wrong password rejected" bash -c "! docker run --rm --network atlas-network -e PGPASSWORD=wrong -v /etc/beanlog/secrets/app/ca.crt:/ca.crt:ro postgres:18-alpine psql 'host=beanlog-pg user=beanlog_app dbname=beanlog sslmode=verify-full sslrootcert=/ca.crt' -c 'select 1'"
+    check "verify-full refuses a host name that is not in the certificate ($IP)" bash -c "! docker run --rm --network atlas-network -e PGPASSWORD=$PW -v /etc/beanlog/secrets/app/ca.crt:/ca.crt:ro $PG_HELPER psql 'host=$IP user=beanlog_app dbname=beanlog sslmode=verify-full sslrootcert=/ca.crt' -c 'select 1'"
+    check "wrong password rejected" bash -c "! docker run --rm --network atlas-network -e PGPASSWORD=wrong -v /etc/beanlog/secrets/app/ca.crt:/ca.crt:ro $PG_HELPER psql 'host=beanlog-pg user=beanlog_app dbname=beanlog sslmode=verify-full sslrootcert=/ca.crt' -c 'select 1'"
     check "runtime role cannot create tables" bash -c "! docker exec beanlog-pg psql -U postgres -d beanlog -c 'set role beanlog_app; create table x(i int)'"
     docker exec beanlog-pg psql -U postgres -d beanlog -Atc "select rolname, rolsuper, rolbypassrls, rolconnlimit from pg_roles where rolname like 'beanlog_%' order by 1" | sed 's/^/  role: /'
     check_out "password_encryption is scram-sha-256" "scram-sha-256" docker exec beanlog-pg psql -U postgres -Atc "show password_encryption"
@@ -127,8 +135,8 @@ stage_verify() {
     say "verify: firewall and metadata egress"
     ufw status | sed 's/^/  ufw: /'
     check "DOCKER-USER rejects 169.254.169.254" bash -c "iptables -S DOCKER-USER | grep -q '169.254.169.254.*REJECT'"
-    t0=$SECONDS; docker run --rm alpine wget -q -T 5 -O /dev/null http://169.254.169.254/latest/meta-data/ 2>&1 | head -1; echo "  metadata probe from a container took $((SECONDS-t0))s (immediate refusal expected)"
-    check "metadata address unreachable from a container" bash -c "! docker run --rm alpine wget -q -T 5 -O /dev/null http://169.254.169.254/"
+    t0=$SECONDS; docker run --rm "$PG_HELPER" wget -q -T 5 -O /dev/null http://169.254.169.254/latest/meta-data/ 2>&1 | head -1; echo "  metadata probe from a container took $((SECONDS-t0))s (immediate refusal expected)"
+    check "metadata address unreachable from a container" bash -c "! docker run --rm $PG_HELPER wget -q -T 5 -O /dev/null http://169.254.169.254/"
     iptables -L DOCKER-USER -v -n | sed 's/^/  iptables: /'
     check "exposure audit" env BETA_AUDIT_ALLOW_PORTS=53 bash $B/audit.sh
 }
@@ -144,7 +152,7 @@ stage_seed() {
     check "second account cannot read the first account's bag or photo" python3 -I $B/rehearsal/seed.py isolation $HOST $CA $WORK/state-a.json $WORK/state-b.json
     bash $B/ops.sh invites | head -5
     bash $B/ops.sh status
-    echo "photo files on volume: $(docker run --rm --network none -v beanlog-beta-data:/data:ro postgres:18-alpine sh -c 'find /data/photos -type f | wc -l')"
+    echo "photo files on volume: $(docker run --rm --network none -v beanlog-beta-data:/data:ro "$PG_HELPER" sh -c 'find /data/photos -type f | wc -l')"
     psqlq "select string_agg(relname||'='||n_live_tup, ' ' order by relname) from pg_stat_user_tables where n_live_tup>0" | tee $WORK/counts-before.txt
 }
 
@@ -187,7 +195,7 @@ PY
     check "X-Real-IP, Forwarded, X-Forwarded-Host, X-Forwarded-Port from the client were dropped" bash -c "echo '$got' | jq -e '(.\"x-real-ip\"==null) and (.forwarded==null) and (.\"x-forwarded-host\"==null) and (.\"x-forwarded-port\"==null)'"
     kill $CP $EP 2>/dev/null; wait $CP $EP 2>/dev/null
     echo "-- what the Atlas proxy forwards to the app (from atlas-network) --"
-    docker run --rm --network atlas-network postgres:18-alpine sh -c "wget -q -T 5 -O- --header='Host: $HOST' --header='X-Forwarded-For: 1.2.3.4' http://atlas-proxy:80/health 2>&1 | head -c 100" | sed 's/^/  direct-to-proxy from inside atlas-network (trusted hop, documented residual): /' | head -2
+    docker run --rm --network atlas-network "$PG_HELPER" sh -c "wget -q -T 5 -O- --header='Host: $HOST' --header='X-Forwarded-For: 1.2.3.4' http://atlas-proxy:80/health 2>&1 | head -c 100" | sed 's/^/  direct-to-proxy from inside atlas-network (trusted hop, documented residual): /' | head -2
 }
 
 stage_backup() {
@@ -215,7 +223,7 @@ stage_disaster() {
     say "disaster: backup -> destroy EVERYTHING (app, database, volumes, secrets) -> restore on the 'new' server"
     dir="$(bash $B/backup.sh --label disaster | tail -1)"; echo "disaster backup: $dir"
     psqlq "select count(*) from user_account" > $WORK/n-users; psqlq "select count(*) from coffee" > $WORK/n-coffee; psqlq "select count(*) from coffee_bag" > $WORK/n-bags
-    docker run --rm --network none -v beanlog-beta-data:/data:ro postgres:18-alpine sh -c 'find /data/photos -type f | sort | xargs sha256sum | sha256sum' > $WORK/photos-before
+    docker run --rm --network none -v beanlog-beta-data:/data:ro "$PG_HELPER" sh -c 'find /data/photos -type f | sort | xargs sha256sum | sha256sum' > $WORK/photos-before
     echo "before: users=$(cat $WORK/n-users) coffees=$(cat $WORK/n-coffee) bags=$(cat $WORK/n-bags) photos-digest=$(cut -c1-16 $WORK/photos-before)"
     echo "-- DESTROY --"
     source <(sed 's/^/export /' /etc/atlas/controller.env)
@@ -232,7 +240,7 @@ stage_disaster() {
     bash $B/deploy.sh $IMG1 2>&1 | tail -4
     echo "after:  users=$(psqlq 'select count(*) from user_account') coffees=$(psqlq 'select count(*) from coffee') bags=$(psqlq 'select count(*) from coffee_bag')"
     [ "$(psqlq 'select count(*) from user_account')" = "$(cat $WORK/n-users)" ] && [ "$(psqlq 'select count(*) from coffee')" = "$(cat $WORK/n-coffee)" ] && [ "$(psqlq 'select count(*) from coffee_bag')" = "$(cat $WORK/n-bags)" ] && echo "PASS row counts identical after restore" || { echo "FAIL counts differ"; FAILS=$((FAILS+1)); }
-    docker run --rm --network none -v beanlog-beta-data:/data:ro postgres:18-alpine sh -c 'find /data/photos -type f | sort | xargs sha256sum | sha256sum' > $WORK/photos-after
+    docker run --rm --network none -v beanlog-beta-data:/data:ro "$PG_HELPER" sh -c 'find /data/photos -type f | sort | xargs sha256sum | sha256sum' > $WORK/photos-after
     cmp -s $WORK/photos-before $WORK/photos-after && echo "PASS photo files byte-identical (digest of all file hashes equal)" || { echo "FAIL photo digest differs"; FAILS=$((FAILS+1)); }
     for u in a b; do
         python3 -I $B/rehearsal/seed.py verify $HOST $CA $WORK/state-$u.json && echo "PASS account $u signs in with its old password; inventory and photo bytes unchanged" || { echo "FAIL verify $u"; FAILS=$((FAILS+1)); }
@@ -508,7 +516,7 @@ stage_validate() {
     t beta.example.com wrong "" && { echo "FAIL unknown TLS mode accepted"; FAILS=$((FAILS+1)); } || echo "PASS unknown BETA_TLS refused"
     unset BETA_ETC; rm -rf /tmp/beta-etc-test
     echo "-- audit.sh sees a non-loopback publish and a UDP listener --"
-    n=beanlog-audit-probe-$$; docker run -d --name $n -p 192.168.5.1:18080:8080 --entrypoint sleep postgres:18-alpine 60 >/dev/null
+    n=beanlog-audit-probe-$$; docker run -d --name $n -p 192.168.5.1:18080:8080 --entrypoint sleep "$PG_HELPER" 60 >/dev/null
     BETA_AUDIT_ALLOW_PORTS=53 bash $B/audit.sh 2>&1 | grep FAIL | sed 's/^/  /'
     BETA_AUDIT_ALLOW_PORTS=53 bash $B/audit.sh >/dev/null 2>&1 && { echo "FAIL audit missed a publish on a specific non-loopback IP"; FAILS=$((FAILS+1)); } || echo "PASS audit flags a publish on a specific non-loopback IP"
     docker rm -f $n >/dev/null
@@ -523,7 +531,7 @@ stage_rotate() {
     old="$(cat /etc/beanlog/secrets/master/pg-app.pass)"
     bash $B/secrets.sh rotate app 2>&1 | tail -1 | sed 's/^/  /'
     [ "$(cat /etc/beanlog/secrets/master/pg-app.pass)" != "$old" ] && echo "PASS master file changed" || { echo "FAIL password unchanged"; FAILS=$((FAILS+1)); }
-    check "the old app password is refused by PostgreSQL" bash -c "! docker run --rm --network atlas-network -e PGPASSWORD=$old -v /etc/beanlog/secrets/app/ca.crt:/ca.crt:ro postgres:18-alpine psql 'host=beanlog-pg user=beanlog_app dbname=beanlog sslmode=verify-full sslrootcert=/ca.crt' -c 'select 1'"
+    check "the old app password is refused by PostgreSQL" bash -c "! docker run --rm --network atlas-network -e PGPASSWORD=$old -v /etc/beanlog/secrets/app/ca.crt:/ca.crt:ro $PG_HELPER psql 'host=beanlog-pg user=beanlog_app dbname=beanlog sslmode=verify-full sslrootcert=/ca.crt' -c 'select 1'"
     ( set -a; . /etc/atlas/controller.env; set +a; export ATLAS_HOME=/var/lib/atlas; /usr/local/bin/atlas apps restart beanlog >/dev/null 2>&1 )
     for _ in $(seq 1 30); do HTTPS -fsS https://$HOST/health/ready >/dev/null 2>&1 && break; sleep 2; done
     check "app is ready with the rotated password (secrets volume re-read on restart)" HTTPS -f https://$HOST/health/ready
@@ -586,7 +594,7 @@ PY
     echo "-- disk --"
     docker system df --format '  {{.Type}}: {{.Size}} (reclaimable {{.Reclaimable}})'
     df -h / | sed 's/^/  /'
-    docker volume ls -q | grep '^beanlog' | while read -r v; do echo "  volume $v: $(docker run --rm --network none -v $v:/v:ro postgres:18-alpine du -sk /v 2>/dev/null | cut -f1) KiB"; done
+    docker volume ls -q | grep '^beanlog' | while read -r v; do echo "  volume $v: $(docker run --rm --network none -v $v:/v:ro "$PG_HELPER" du -sk /v 2>/dev/null | cut -f1) KiB"; done
 }
 
 stage_cleanup() {
@@ -598,7 +606,7 @@ stage_cleanup() {
     docker network rm atlas-network >/dev/null 2>&1 || true
     docker volume rm beanlog-beta-data beanlog-beta-pg beanlog-beta-secrets >/dev/null 2>&1 || true
     docker volume ls -q --filter label=beanlog.drill=1 | xargs -r docker volume rm >/dev/null 2>&1 || true
-    if [ "${CLEAN_KEEP_IMAGES:-0}" != 1 ]; then docker rmi beanlog:rehearsal-1 beanlog:rehearsal-2 beanlog:rehearsal-3 alpine:latest >/dev/null 2>&1 || true; fi
+    if [ "${CLEAN_KEEP_IMAGES:-0}" != 1 ]; then docker rmi beanlog:rehearsal-1 beanlog:rehearsal-2 beanlog:rehearsal-3 >/dev/null 2>&1 || true; fi
     ufw --force disable >/dev/null 2>&1 || true; ufw --force reset >/dev/null 2>&1 || true
     iptables -D DOCKER-USER -d 169.254.169.254/32 -j REJECT 2>/dev/null || true
     rm -f /etc/systemd/system/atlas-controller.service /etc/systemd/system/beanlog-*.service /etc/systemd/system/beanlog-*.timer
