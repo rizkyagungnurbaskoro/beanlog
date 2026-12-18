@@ -72,8 +72,9 @@ phase=deployed
 
 # 5. verify through both hops
 ok=0
+proxy_url="$(atlas_proxy_url)"
 for _ in $(seq 1 30); do
-    if curl -fsS --max-time 5 -H "Host: $PUBLIC_HOST" http://127.0.0.1:8080/health/ready >/dev/null 2>&1; then ok=1; break; fi; sleep 2
+    if curl -fsS --max-time 5 -H "Host: $PUBLIC_HOST" "$proxy_url/health/ready" >/dev/null 2>&1; then ok=1; break; fi; sleep 2
 done
 [ "$ok" -eq 1 ] || die "NOT READY through the Atlas proxy (schema ${before:-empty} -> $after)"
 if [ "$BETA_TLS" = internal ]; then CA=(--cacert "$(caddy_root_ca)"); else CA=(); fi

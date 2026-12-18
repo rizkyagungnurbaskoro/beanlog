@@ -45,8 +45,9 @@ spec="$BETA_STATE/spec"; install -d -m 0750 "$spec"
 "$HERE/render-spec.sh" "$target" > "$spec/atlas-beanlog-beta.json"
 if atlasctl apps inspect "$BETA_APP" >/dev/null 2>&1; then atlasctl apps redeploy --file "$spec/atlas-beanlog-beta.json"
 else atlasctl apps deploy --file "$spec/atlas-beanlog-beta.json"; fi
-for _ in $(seq 1 30); do curl -fsS --max-time 5 -H "Host: $PUBLIC_HOST" http://127.0.0.1:8080/health/ready >/dev/null 2>&1 && break; sleep 2; done
-curl -fsS --max-time 5 -H "Host: $PUBLIC_HOST" http://127.0.0.1:8080/health/ready >/dev/null || die "target release is not ready; see docs/beta/incident-response.md"
+proxy_url="$(atlas_proxy_url)"
+for _ in $(seq 1 30); do curl -fsS --max-time 5 -H "Host: $PUBLIC_HOST" "$proxy_url/health/ready" >/dev/null 2>&1 && break; sleep 2; done
+curl -fsS --max-time 5 -H "Host: $PUBLIC_HOST" "$proxy_url/health/ready" >/dev/null || die "target release is not ready; see docs/beta/incident-response.md"
 printf '%s\n' "$target" > "$BETA_STATE/current"; printf '%s\n' "$running_rec" > "$BETA_STATE/previous"
 # prev = the image just left; backup = the state just before THIS rollback; schema = what this rollback did
 printf '%s\t%s\tresult=ROLLBACK\tprev=%s\tbackup=%s\tschema=%s>%s\n' "$(date -u +%FT%TZ)" "$target" "$running_rec" "$newbackup" "${before_now:-unknown}" "${after_now:-unknown}" >> "$LOG"

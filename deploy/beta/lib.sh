@@ -85,6 +85,18 @@ atlasctl() {
       exec /usr/local/bin/atlas "$@" )
 }
 
+# Atlas may bind its loopback proxy to a rehearsal-specific port. The controller
+# environment is root-only; read only this non-secret setting and keep the
+# production default aligned with Atlas when it is absent.
+atlas_proxy_url() {
+    local addr="${ATLAS_PROXY_ADDR:-}"
+    if [ -z "$addr" ] && [ -r "$ATLAS_ENV" ]; then
+        addr="$(sed -n 's/^ATLAS_PROXY_ADDR=//p' "$ATLAS_ENV" | tail -1)"
+    fi
+    addr="${addr:-127.0.0.1:8080}"
+    printf 'http://%s' "$addr"
+}
+
 current_image() { [ -s "$BETA_STATE/current" ] && cat "$BETA_STATE/current" || true; }
 
 pg_psql() { docker exec -i "$PG_NAME" psql -U postgres -v ON_ERROR_STOP=1 -X -q "$@"; }
