@@ -86,8 +86,23 @@ stage_build() {
 }
 stage_stack() {
     say "stack: postgres + first deploy"
-    bash $B/pg-init.sh $IMG1 || { echo "FAIL pg-init"; exit 1; }
+    # Boot the previous release with its own three-role initialization.
+    bash /opt/beanlog-prev/deploy/beta/pg-init.sh "$IMG1" || { echo "FAIL previous pg-init"; exit 1; }
+    check_out "old cluster predates the identity role" 0 psqlq "SELECT count(*) FROM pg_roles WHERE rolname='beanlog_identity'"
     bash $B/deploy.sh $IMG1 --skip-backup-first-install || { echo "FAIL deploy"; exit 1; }
+    # Retain the old volume and schema. Replace only the rehearsal PG container
+    # to apply the new logging flags before the first forward migration.
+    local old
+    old="$(psqlq 'SELECT version_num FROM alembic_version')" || exit 1
+    bash "$B/atlas.sh" apps stop beanlog >/dev/null || exit 1
+    docker stop beanlog-pg >/dev/null && docker rm beanlog-pg >/dev/null || exit 1
+    bash "$B/pg-init.sh" "$IMG3" || { echo "FAIL upgrade pg-init"; exit 1; }
+    check_out "pg-init preserved the old schema" "$old" psqlq "SELECT version_num FROM alembic_version"
+    check_out "old cluster gained the NOLOGIN identity role and membership" t psqlq \
+        "SELECT NOT rolcanlogin AND pg_has_role('beanlog_owner',oid,'MEMBER') FROM pg_roles WHERE rolname='beanlog_identity'"
+    bash "$B/atlas.sh" apps start beanlog >/dev/null || exit 1
+    for _ in $(seq 1 30); do HTTPS -fsS https://$HOST/health/ready >/dev/null 2>&1 && break; sleep 2; done
+    check "old application still ready after pg-init" HTTPS -f https://$HOST/health/ready
     bash $B/install.sh timers
 }
 
@@ -129,6 +144,9 @@ stage_verify() {
     check "wrong password rejected" bash -c "! docker run --rm --network atlas-network -e PGPASSWORD=wrong -v /etc/beanlog/secrets/app/ca.crt:/ca.crt:ro $PG_HELPER psql 'host=beanlog-pg user=beanlog_app dbname=beanlog sslmode=verify-full sslrootcert=/ca.crt' -c 'select 1'"
     check "runtime role cannot create tables" bash -c "! docker exec beanlog-pg psql -U postgres -d beanlog -c 'set role beanlog_app; create table x(i int)'"
     docker exec beanlog-pg psql -U postgres -d beanlog -Atc "select rolname, rolsuper, rolbypassrls, rolconnlimit from pg_roles where rolname like 'beanlog_%' order by 1" | sed 's/^/  role: /'
+    for setting in log_parameter_max_length log_parameter_max_length_on_error; do
+        check_out "$setting disables parameter logging" 0 psqlq "SHOW $setting"
+    done
     check_out "password_encryption is scram-sha-256" "scram-sha-256" docker exec beanlog-pg psql -U postgres -Atc "show password_encryption"
     check_out "PostgreSQL stop timeout 60 s" "60" docker inspect beanlog-pg --format '{{.Config.StopTimeout}}'
     docker inspect beanlog-pg --format 'pg: memory={{.HostConfig.Memory}} nanocpus={{.HostConfig.NanoCpus}} restart={{.HostConfig.RestartPolicy.Name}} readonly={{.HostConfig.ReadonlyRootfs}} log={{.HostConfig.LogConfig.Config}}'
@@ -380,6 +398,29 @@ stage_scrub() {
 
 stage_forward() {
     say "forward: migrate a RESTORED old-schema backup forward, then a fresh install straight to head"
+    # Take a clean backup at HEAD, and a separate negative fixture with a
+    # postgres-owned domain. The next step intentionally restores old data.
+    local clean foreign out rc
+    clean="$(bash "$B/backup.sh" --label identity-clean | tail -1)" || exit 1
+    check "identity-preserving restore drill at head" bash "$B/restore.sh" drill "$clean" --identity /root/rehearsal-age-key.txt
+    psqlq "CREATE DOMAIN public.rehearsal_foreign_owner AS integer" >/dev/null || exit 1
+    foreign="$(bash "$B/backup.sh" --label foreign-owner | tail -1)" || exit 1
+    psqlq "DROP DOMAIN public.rehearsal_foreign_owner" >/dev/null || exit 1
+    out="$(bash "$B/restore.sh" drill "$foreign" --identity /root/rehearsal-age-key.txt 2>&1)"; rc=$?
+    if [ "$rc" -ne 0 ] && [[ "$out" == *"rehearsal_foreign_owner is owned by postgres"* && "$out" != *"DRILL OK"* ]]; then
+        echo "PASS restore drill refused a foreign owner"
+    else
+        echo "FAIL foreign ownership check (rc=$rc)"; FAILS=$((FAILS+1))
+    fi
+    # The previous release cannot validate the new revision. A failed
+    # pg_post_restore must leave the app stopped and report no success.
+    out="$(bash "$B/restore.sh" live "$clean" --identity /root/rehearsal-age-key.txt --yes --image "$IMG1" 2>&1)"; rc=$?
+    if [ "$rc" -ne 0 ] && [[ "$out" == *"pg_post_restore FAILED"* && "$out" != *"restore complete"* ]]; then
+        echo "PASS failed pg_post_restore returned nonzero without reporting restore complete"
+    else
+        echo "FAIL failed post-restore verification (rc=$rc)"; FAILS=$((FAILS+1))
+    fi
+    check_out "failed restore left the application stopped" false docker inspect beanlog --format '{{.State.Running}}'
     old="$(jq -r .schema_revision $(cat $WORK/backup-dir)/metadata.json)"; echo "old-schema backup: $(cat $WORK/backup-dir) (schema $old)"
     bash $B/restore.sh live "$(cat $WORK/backup-dir)" --identity /root/rehearsal-age-key.txt --yes --image $IMG1 2>&1 | grep -E "restore complete|row counts" | sed 's/^/  /'
     check_out "database restored at the old schema" "$old" psqlq 'select version_num from alembic_version'
@@ -514,6 +555,12 @@ stage_validate() {
     t beta.example.com acme "not an email" && { echo "FAIL bad ACME e-mail accepted"; FAILS=$((FAILS+1)); } || echo "PASS invalid BETA_ACME_EMAIL refused"
     t beta.example.com acme "ops@example.com" && echo "PASS valid ACME e-mail accepted" || { echo "FAIL good e-mail refused"; FAILS=$((FAILS+1)); }
     t beta.example.com wrong "" && { echo "FAIL unknown TLS mode accepted"; FAILS=$((FAILS+1)); } || echo "PASS unknown BETA_TLS refused"
+    printf 'BETA_BASE_DOMAIN=beta.localhost\nBETA_PG_IMAGE=postgres:18-alpine\n' > "$BETA_ETC/beta.env"
+    if ( source "$B/lib.sh"; load_config ) >/dev/null 2>&1; then
+        echo "FAIL floating PostgreSQL image accepted"; FAILS=$((FAILS+1))
+    else
+        echo "PASS floating PostgreSQL image refused"
+    fi
     unset BETA_ETC; rm -rf /tmp/beta-etc-test
     echo "-- audit.sh sees a non-loopback publish and a UDP listener --"
     n=beanlog-audit-probe-$$; docker run -d --name $n -p 192.168.5.1:18080:8080 --entrypoint sleep "$PG_HELPER" 60 >/dev/null
