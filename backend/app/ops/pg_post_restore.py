@@ -70,13 +70,15 @@ def run(admin_url: str, revoke: bool = True) -> dict:
                 report["sync_epochs_rotated"] = conn.execute(text(
                     "UPDATE sync_workspace_state SET epoch = replace(gen_random_uuid()::text, '-', '')")).rowcount
                 # An invite used after the backup was taken would be usable again: expire
-                # every unused invite; the operator issues new ones.
+                # every unused invite. Leave a minute of slack for a backwards clock step.
                 report["invites_expired"] = conn.execute(text(
-                    "UPDATE registration_invite SET expires_at = now() WHERE used_at IS NULL AND expires_at > now()"
+                    "UPDATE registration_invite SET expires_at = now() - interval '1 minute' "
+                    "WHERE used_at IS NULL AND expires_at > now() - interval '1 minute'"
                 )).rowcount
                 # Same for recovery tokens: one spent after the backup must not come back.
                 report["recovery_tokens_expired"] = conn.execute(text(
-                    "UPDATE recovery_token SET expires_at = now() WHERE used_at IS NULL AND expires_at > now()"
+                    "UPDATE recovery_token SET expires_at = now() - interval '1 minute' "
+                    "WHERE used_at IS NULL AND expires_at > now() - interval '1 minute'"
                 )).rowcount
             else:
                 report["live_sessions"] = conn.execute(

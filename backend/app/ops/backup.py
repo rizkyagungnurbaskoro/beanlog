@@ -15,7 +15,7 @@ import json
 import shutil
 import sqlite3
 import sys
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Optional
 
@@ -189,22 +189,24 @@ def rotate_sync_epochs(db_path: Path) -> int:
 def _revoke_restored_sessions(db_path: Path) -> int:
     """A backup brings back sessions and refresh tokens that were revoked or rotated
     after it was taken (ADR-10): end them all, so everyone signs in again."""
-    from datetime import datetime, timezone
-
     con = sqlite3.connect(db_path)
     try:
         if con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='auth_session'").fetchone() is None:
             return 0
-        now = datetime.now(timezone.utc).replace(tzinfo=None).isoformat(sep=" ")
+        restored_at = datetime.now(timezone.utc).replace(tzinfo=None)
+        now = restored_at.isoformat(sep=" ")
+        cutoff = (restored_at - timedelta(minutes=1)).isoformat(sep=" ")
         with con:
             cur = con.execute(
                 "UPDATE auth_session SET revoked_at = ?, revoke_reason = 'operator', access_token_hash = NULL "
                 "WHERE revoked_at IS NULL",
                 (now,),
             )
-            # A recovery token spent after the backup was taken must not come back to life.
-            if con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='recovery_token'").fetchone():
-                con.execute("UPDATE recovery_token SET expires_at = ? WHERE used_at IS NULL AND expires_at > ?", (now, now))
+            # A small backward clock step must not revive an unused credential.
+            for table in ("registration_invite", "recovery_token"):
+                if con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone():
+                    con.execute(f"UPDATE {table} SET expires_at = ? WHERE used_at IS NULL AND expires_at > ?",
+                                (cutoff, cutoff))
         return cur.rowcount
     finally:
         con.close()

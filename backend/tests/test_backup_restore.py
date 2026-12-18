@@ -77,3 +77,26 @@ def test_backup_skips_incoming_and_never_modifies_source(data, tmp_path):
     out = backup(data, tmp_path / "b")
     assert not (out / "photos" / ".incoming").exists()
     assert (data / "beanlog.db").stat().st_mtime_ns == before
+
+
+def test_restored_invites_and_recovery_tokens_have_clock_margin(data, tmp_path):
+    from contextlib import closing
+    from app.db.session import get_admin_session_factory, reset_db_state
+    from app.identity import service
+    from tests.auth_helpers import new_account
+
+    email = new_account()
+    with get_admin_session_factory()() as db:
+        service.create_invite(db)
+        service.issue_recovery(db, email)
+    reset_db_state()
+    out = backup(data, tmp_path / "backups")
+    target = tmp_path / "restore"
+    target.mkdir()
+    restore(out, target, require_mount=False)
+    for root, expected in ((data, 0), (target, 1)):
+        with closing(sqlite3.connect(root / "beanlog.db")) as con:
+            for table in ("registration_invite", "recovery_token"):
+                assert con.execute(
+                    f"SELECT expires_at <= datetime('now', '-59 seconds') FROM {table} WHERE used_at IS NULL"
+                ).fetchall() == [(expected,)]

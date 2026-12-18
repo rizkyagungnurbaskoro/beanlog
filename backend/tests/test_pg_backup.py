@@ -66,11 +66,15 @@ def test_post_restore_expires_unused_invites(api):
     db = get_admin_session_factory()()
     try:
         service.create_invite(db)
+        service.issue_recovery(db, api.account_email)
     finally:
         db.close()
     report = pg_post_restore.run(get_settings().resolved_admin_database_url)
     assert report["invites_expired"] == 1
-    assert dbraw.read("SELECT count(*) FROM registration_invite WHERE used_at IS NULL AND expires_at > now()") == [(0,)]
+    assert report["recovery_tokens_expired"] == 1
+    for table in ("registration_invite", "recovery_token"):
+        # Still expired if the database clock steps back a fraction of a second.
+        assert dbraw.read(f"SELECT expires_at <= now() - interval '59 seconds' FROM {table} WHERE used_at IS NULL") == [(True,)]
 
 
 @pytest.mark.serial  # GRANTs a role membership cluster-wide for the duration of the test
