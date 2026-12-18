@@ -1,6 +1,6 @@
 # Bundled fonts
 
-The frontend self-hosts two variable fonts through Fontsource npm packages. Both are licensed under the **SIL Open Font License 1.1**; the full license text ships inside each package (`LICENSE`) in `frontend/node_modules/`, and the font files are copied into `frontend/dist/assets/` by the build.
+The frontend self-hosts two variable fonts through Fontsource npm packages. Both are licensed under the **SIL Open Font License 1.1**; the font files are copied into `frontend/dist/assets/` by the build. The full license texts are vendored unmodified into `frontend/public/third-party/licenses/` and shipped in the built image at `/third-party/licenses/instrument-sans.OFL.txt` and `/third-party/licenses/source-serif-4.OFL.txt`. `frontend/public/third-party/NOTICES.md` lists every bundled third-party component and its license.
 
 | Font | Package (pinned) | Upstream | Copyright |
 |---|---|---|---|
