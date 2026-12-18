@@ -87,6 +87,13 @@ Create your own account as the first invite: `$B/ops.sh invite --email you@examp
 Record the results in `docs/beta-readiness.md`.
 
 ## 4. Updating, rolling back
+
+Before upgrading, BL-T1R preflight requires BL-T5a's `log_parameter_max_length=0`
+and `log_parameter_max_length_on_error=0`. Recreate an older PostgreSQL container
+with the new `pg-init.sh` flags and its existing volume, or set both with
+`ALTER SYSTEM`, reload configuration and verify both effective settings with `SHOW`.
+See “Troubleshooting” if command-line flags override the settings.
+
 ```bash
 $B/build-image.sh beanlog:beta-<new>
 $B/deploy.sh beanlog:beta-<new>

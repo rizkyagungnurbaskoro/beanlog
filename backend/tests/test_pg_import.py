@@ -204,7 +204,7 @@ _RLS_FLAGS = """
 
 def _assert_all_rls(rows) -> None:
     flags = {name: (enabled, forced) for name, enabled, forced in rows}
-    assert set(flags) == set(pg_schema.RLS_TABLES) and len(flags) == 39
+    assert set(flags) == set(pg_schema.RLS_TABLES) and len(flags) == 40
     for table in pg_schema.RLS_TABLES:
         assert flags[table] == (True, True), table
 
@@ -214,6 +214,7 @@ def test_committed_import_restores_forced_rls_on_all_tables(pg_cluster, target, 
     assert result.status == "committed"
     _use_pg(monkeypatch, pg_cluster, target, tmp_path / "data")
     _assert_all_rls(dbraw.read(_RLS_FLAGS))
+    assert dbraw.read("SELECT count(*) FROM auth_login_attempt") == [(0,)]
 
 
 def test_dry_run_writes_nothing(pg_cluster, target, source, tmp_path):

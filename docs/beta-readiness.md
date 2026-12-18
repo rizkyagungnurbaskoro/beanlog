@@ -2,7 +2,13 @@
 
 Living document. Updated after every milestone. Severity: **P0** launch blocker for external users,
 **P1** desirable for the beta, **P2** post-beta. Status: open / in progress / done (with evidence).
-Last updated: 2026-12-12 (checkpoint 1: audits recorded, first P0/P1 fixes landed).
+Last updated 2026-12-18 for BL-T1R2.
+
+**DB-3 / DB-4 remain launch blockers. H1-R is open, pending independent review.**
+PostgreSQL revision `a91d7e4b82c6` requires a committed account charge bound to
+the specific guess before login or reauthentication. The reviewer must verify
+rollback and single-statement refusal before closing H1. This status supersedes
+the earlier cohort risk decision below. See [PostgreSQL](postgresql.md#committed-password-attempts-postgresql-only).
 
 ## Gates that stay closed until the owner approves
 Purchasing a server, domain, e-mail service or Apple membership; accessing external accounts;

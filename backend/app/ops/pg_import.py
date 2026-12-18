@@ -243,7 +243,7 @@ def _missing_objects(cur, pg_schema) -> list[str]:
     names = {r[0]: r[1] for r in cur.execute(
         "SELECT t.tgname, t.tgenabled FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid"
         " JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname='public' AND NOT t.tgisinternal").fetchall()}
-    problems = [f"trigger {t}" for t in sorted(pg_schema.REQUIRED_TRIGGERS) if names.get(t, "D") == "D"]
+    problems = [f"trigger {t}" for t in sorted(pg_schema.ALL_REQUIRED_TRIGGERS) if names.get(t, "D") == "D"]
     forced = {r[0]: (r[1], r[2]) for r in cur.execute(
         "SELECT relname, relrowsecurity, relforcerowsecurity FROM pg_class "
         "WHERE relkind='r' AND relnamespace='public'::regnamespace").fetchall()}
@@ -342,6 +342,8 @@ def run(source: Path, target_url: str, photos_from: Optional[Path], photos_to: O
             now = _now()
             expected: dict[str, tuple[int, str]] = {}
             for t in order:
+                if t == "auth_login_attempt":  # PostgreSQL-only, no reservations travel
+                    continue
                 if t in NOT_COPIED:
                     m.tables[t] = {"source_rows": src.execute(f"SELECT count(*) FROM {t}").fetchone()[0], "copied": 0}
                     continue
@@ -432,7 +434,7 @@ def _verify(cur, src: sqlite3.Connection, order: list[str], expected: dict, m: M
         got = _digest(cur.execute(f"SELECT {', '.join(names)} FROM {t} ORDER BY {', '.join(pk)}"))
         if got != (n, digest):
             raise VerificationFailed(f"{t}: copy differs from the source ({got[0]} rows vs {n})")
-    for t in NOT_COPIED:
+    for t in (*NOT_COPIED, "auth_login_attempt"):
         if cur.execute(f"SELECT count(*) FROM {t}").fetchone()[0]:
             raise VerificationFailed(f"{t} must be empty after the import")
     src_ledger = dict(src.execute("SELECT bag_id, sum(delta_mg) FROM inventory_event GROUP BY bag_id").fetchall())

@@ -65,6 +65,7 @@ def run(admin_url: str, revoke: bool = True) -> dict:
                     "UPDATE auth_session SET access_token_hash = NULL, previous_access_token_hash = NULL"
                     " WHERE access_token_hash IS NOT NULL OR previous_access_token_hash IS NOT NULL"))
                 report["refresh_tokens_deleted"] = conn.execute(text("DELETE FROM auth_refresh_token")).rowcount
+                report["attempts_deleted"] = conn.execute(text("DELETE FROM auth_login_attempt")).rowcount
                 report["throttles_reset"] = conn.execute(text("DELETE FROM auth_throttle")).rowcount
                 # Sync cursors issued after the backup must expire: a new epoch per workspace (7C).
                 report["sync_epochs_rotated"] = conn.execute(text(

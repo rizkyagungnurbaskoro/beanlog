@@ -6,7 +6,7 @@ import psycopg
 import pytest
 
 from app.core.config import get_settings
-from app.identity import passwords
+from app.identity import passwords, tokens
 from tests import dbraw
 from tests.auth_helpers import PASSWORD, authed_client
 from tests.helpers import make_coffee
@@ -14,6 +14,7 @@ from tests.helpers import make_coffee
 pytestmark = pytest.mark.postgresql_only
 
 SECRETS = [
+    ("auth_login_attempt", "digest"),
     ("user_account", "password_hash"),
     ("auth_session", "access_token_hash"),
     ("auth_session", "previous_access_token_hash"),
@@ -73,7 +74,7 @@ def test_function_boundary(migrated_db):
         assert {r[0] for r in rows if r[-1]} == {
             'bl_bind', 'bl_bound', 'bl_principal', 'bl_password', 'bl_login', 'bl_refresh',
             'bl_sessions', 'bl_revoke', 'bl_register', 'bl_recover', 'bl_challenge',
-            'bl_lock_workspace', 'bl_budget', 'bl_own_budget',
+            'bl_lock_workspace', 'bl_budget', 'bl_login_attempt',
         }
         for name, owner, definer, config, public, maint, _ in rows:
             assert owner == "beanlog_identity" and definer and not public and not maint, name
@@ -99,10 +100,35 @@ def test_preflight_refuses_unsafe_grants(migrated_db, damage, name):
             assert any(p.startswith("unexpected runtime definer bl_reset(") for p in problems)
 
 
+@pytest.mark.parametrize("signature", ["scratch.extra()", "public.bl_login(text)"])
+def test_preflight_refuses_other_schemas_and_identity_overloads(migrated_db, pg_cluster, signature):
+    from sqlalchemy.engine import make_url
+    from app.db.session import get_engine
+    from app.ops import pg_schema
+
+    database = make_url(get_settings().resolved_database_url).database
+    url = make_url(pg_cluster.admin_url).set(database=database).render_as_string(hide_password=False)
+    with psycopg.connect(dbraw._pg_dsn(url)) as admin:
+        if signature.startswith("scratch"):
+            admin.execute("CREATE SCHEMA scratch")
+            admin.execute("GRANT USAGE ON SCHEMA scratch TO beanlog_app")
+        else:
+            admin.execute("GRANT CREATE ON SCHEMA public TO beanlog_identity")
+            admin.execute("SET LOCAL ROLE beanlog_identity")
+        admin.execute(f"""CREATE FUNCTION {signature} RETURNS integer LANGUAGE sql SECURITY DEFINER
+                          SET search_path=pg_catalog,pg_temp AS 'SELECT 1'""")
+        admin.execute(f"REVOKE EXECUTE ON FUNCTION {signature} FROM PUBLIC")
+        admin.execute(f"GRANT EXECUTE ON FUNCTION {signature} TO beanlog_app")
+        admin.execute("RESET ROLE")
+        admin.execute("REVOKE CREATE ON SCHEMA public FROM beanlog_identity")
+    with get_engine().connect() as conn:
+        assert f"unexpected runtime definer {signature.removeprefix('public.')}" in pg_schema.missing_objects(conn)
+
+
 def test_identity_sequences_are_private(migrated_db):
     with runtime() as con:
         for table in ("workspace", "workspace_membership", "user_account", "auth_session",
-                      "auth_refresh_token", "recovery_token", "registration_invite", "auth_event"):
+                      "auth_refresh_token", "recovery_token", "registration_invite", "auth_event", "auth_login_attempt"):
             assert con.execute("""
                 SELECT has_sequence_privilege(current_user, pg_get_serial_sequence(%s, 'id'), 'USAGE')
             """, (table,)).fetchone() == (False,), table
@@ -154,8 +180,10 @@ def test_password_proof_cannot_be_redirected_or_forged(api):
         challenge = con.execute("SELECT public.bl_challenge(%s)", (api.account_email,)).fetchone()[0]
         assert challenge.count("$") == 4  # no encoded digest
         candidate = passwords.derive_candidate(challenge, PASSWORD)
+        _reserve(con, other, candidate)
         assert con.execute("SELECT public.bl_password(%s,%s,%s)",
                            (other.cookies["beanlog_at"], candidate, candidate)).fetchone() == (False,)
+        _reserve(con, other, candidate)
         assert con.execute("""
             SELECT public.bl_login(%s,%s,NULL,'client','web',NULL,gen_random_uuid(),'fake','child',900,900,900)
         """, (other.account_email, candidate)).fetchone() == (None,)
@@ -210,30 +238,149 @@ def _login(con, api, candidate, rehash=None):
     """, (api.account_email, candidate, rehash)).fetchone()[0]
 
 
+def _reserve(con, api, value):
+    retry = con.execute("SELECT public.bl_login_attempt(%s,%s)",
+                        (api.account_email, tokens.digest(value))).fetchone()[0]
+    con.commit()
+    return retry
+
+
+def _verify(con, api, entry, value):
+    if entry == "login":
+        return _login(con, api, value)
+    return con.execute("SELECT public.bl_password(%s,%s,NULL)",
+                       (api.cookies["beanlog_at"], value)).fetchone()[0]
+
+
 @pytest.mark.parametrize("entry", ["login", "password"])
-def test_database_enforces_shared_lockout_even_for_correct_candidate(api, entry):
+@pytest.mark.parametrize("rollback", [False, True])
+def test_database_enforces_shared_lockout_even_for_correct_candidate(api, entry, rollback):
     with runtime() as con:
         proof = _candidate(con, api)
-
-        def password(value):
-            return con.execute("SELECT public.bl_password(%s,%s,NULL)",
-                               (api.cookies["beanlog_at"], value)).fetchone()[0]
-
-        for i in range(6):
-            if entry == "login":
-                assert _login(con, api, "wrong") is None
+        for i in range(5):
+            value = f"wrong-{i}"
+            assert _reserve(con, api, value) is None
+            assert _verify(con, api, entry, value) is (False if entry == "password" else None)
+            if rollback:
+                con.rollback()
             else:
-                assert password("wrong") is (False if i < 5 else None)
+                con.commit()
+        assert _reserve(con, api, proof) > 0
         assert _login(con, api, proof) is None
-        assert password(proof) is None
+        assert _verify(con, api, "password", proof) is None
     assert dbraw.read("SELECT failures, locked_until>now() FROM auth_throttle WHERE scope='login_account'") == [(5, True)]
     assert dbraw.read("SELECT count(*) FROM auth_session") == [(1,)]
+    assert dbraw.read("SELECT count(*) FROM auth_login_attempt") == [(5 if rollback else 0,)]
+
+
+@pytest.mark.parametrize("entry", ["login", "password"])
+def test_single_statement_without_commit_has_no_credential_result(api, entry):
+    with runtime() as con:
+        proof = _candidate(con, api)
+        con.commit()
+        con.autocommit = True
+        # Both single statements finish normally with the same empty result.
+        assert _verify(con, api, entry, "wrong") is None
+        assert _verify(con, api, entry, proof) is None
+    assert dbraw.read("SELECT count(*) FROM auth_session") == [(1,)]
+
+
+@pytest.mark.parametrize("entry", ["login", "password"])
+def test_attempt_must_commit_before_verification(api, entry):
+    with runtime() as con:
+        proof = _candidate(con, api)
+        con.execute("SELECT public.bl_login_attempt(%s,%s)", (api.account_email, tokens.digest(proof)))
+        assert _verify(con, api, entry, proof) is None
+        con.rollback()
+        assert _verify(con, api, entry, proof) is None
+        assert _reserve(con, api, proof) is None
+        assert _verify(con, api, entry, proof)
+        con.commit()
+        assert _verify(con, api, entry, proof) is None
+    assert dbraw.read("SELECT count(*) FROM auth_login_attempt") == [(0,)]
+
+
+@pytest.mark.parametrize("entry", ["login", "password"])
+def test_attempt_matches_account_digest_and_expiry(api, entry):
+    with authed_client() as other, runtime() as con:
+        proof = _candidate(con, api)
+        assert _reserve(con, other, proof) is None
+        assert _verify(con, api, entry, proof) is None
+        assert _reserve(con, api, "different") is None
+        assert _verify(con, api, entry, proof) is None
+        assert _reserve(con, api, proof) is None
+        with psycopg.connect(dbraw._pg_dsn(get_settings().resolved_migration_database_url)) as owner:
+            assert owner.execute("""UPDATE auth_login_attempt SET expires_at=now()-interval '1 second'
+                                    WHERE expires_at BETWEEN now() + interval '50 seconds'
+                                                         AND now() + interval '61 seconds'""").rowcount == 3
+        assert _verify(con, api, entry, proof) is None
+    assert dbraw.read("SELECT count(*) FROM auth_session") == [(2,)]
+
+
+@pytest.mark.parametrize("entry", ["login", "password"])
+def test_fifth_attempt_can_succeed_and_reauth_refunds_only_itself(api, entry):
+    with runtime() as con:
+        proof = _candidate(con, api)
+        for i in range(4):
+            assert _reserve(con, api, f"wrong-{i}") is None
+            assert _login(con, api, f"wrong-{i}") is None
+        assert _reserve(con, api, proof) is None
+        assert _verify(con, api, entry, proof)
+    remaining = dbraw.read("SELECT failures, locked_until FROM auth_throttle WHERE scope='login_account'")
+    assert remaining == ([(4, None)] if entry == "password" else [])
+
+
+def test_concurrent_logins_cannot_share_one_reservation(api):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+    from tests.test_pg_concurrency import DEADLINE_S
+
+    with runtime() as con:
+        proof = _candidate(con, api)
+        assert _reserve(con, api, proof) is None
+    ready = Barrier(2, timeout=DEADLINE_S)
+
+    def verify(_):
+        with runtime() as conn:
+            ready.wait()
+            return _login(conn, api, proof) is not None
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        assert sorted(pool.map(verify, range(2))) == [False, True]
+    assert dbraw.read("SELECT count(*) FROM auth_session") == [(2,)]
+
+
+def test_attempt_cleanup_is_bounded_and_skips_live_rows(api):
+    with psycopg.connect(dbraw._pg_dsn(get_settings().resolved_migration_database_url)) as owner:
+        owner.execute("""INSERT INTO auth_login_attempt(key_hash,digest,xid,expires_at)
+                         SELECT 'old','old',pg_current_xact_id(),now()-interval '1 minute'
+                         FROM generate_series(1,65)""")
+    with runtime() as con:
+        proof = _candidate(con, api)
+        _reserve(con, api, proof)
+        assert dbraw.read("SELECT count(*) FROM auth_login_attempt WHERE expires_at < now()") == [(1,)]
+        _reserve(con, api, "other")
+        assert dbraw.read("SELECT count(*) FROM auth_login_attempt WHERE expires_at < now()") == [(0,)]
+        assert _login(con, api, proof)
+
+
+def test_bound_runtime_cannot_erase_reauthentication_charges(api):
+    with runtime() as con:
+        _reserve(con, api, "wrong")
+        con.execute("SELECT public.bl_bind(%s)", (api.cookies["beanlog_at"],))
+        with pytest.raises(psycopg.errors.InsufficientPrivilege), con.transaction():
+            con.execute("DELETE FROM auth_throttle")
+        con.execute("SELECT public.beanlog_purge_account()")
+    assert dbraw.read("SELECT count(*) FROM auth_throttle WHERE scope='login_account'") == [(0,)]
+    assert dbraw.read("SELECT count(*) FROM auth_login_attempt") == [(0,)]
 
 
 def test_success_audits_rehash_and_preserves_client_budget(api):
     with runtime() as con:
         con.execute("SELECT public.bl_budget('login_client',repeat('a',64),true)")
-        assert _login(con, api, _candidate(con, api), passwords.hash_password(PASSWORD))
+        proof = _candidate(con, api)
+        _reserve(con, api, proof)
+        assert _login(con, api, proof, passwords.hash_password(PASSWORD))
     assert dbraw.read("SELECT failures FROM auth_throttle WHERE key_hash=repeat('a',64)") == [(1,)]
     assert dbraw.read("SELECT count(*) FROM auth_event WHERE event_type='password_rehashed' AND user_id IS NOT NULL") == [(1,)]
 
@@ -266,16 +413,23 @@ def test_refresh_during_read_fails_loudly(api):
 
 
 @pytest.mark.serial
-def test_password_waiting_on_account_does_not_hold_session_lock(api):
+@pytest.mark.parametrize("operation", ["password", "purge"])
+def test_password_waiting_on_account_does_not_hold_session_lock(api, operation):
     from concurrent.futures import ThreadPoolExecutor
     import time
     from tests.test_pg_concurrency import DEADLINE_S
 
     with runtime() as con, ThreadPoolExecutor(max_workers=1) as pool:
-        args = (api.cookies["beanlog_at"], _candidate(con, api), passwords.hash_password(PASSWORD))
+        if operation == "password":
+            args = (api.cookies["beanlog_at"], _candidate(con, api), passwords.hash_password(PASSWORD))
+            _reserve(con, api, args[1])
+            sql = "SELECT public.bl_password(%s,%s,%s)"
+        else:
+            con.execute("SELECT public.bl_bind(%s)", (api.cookies["beanlog_at"],))
+            sql, args = "SELECT public.beanlog_purge_account()", ()
         with psycopg.connect(dbraw._pg_dsn(get_settings().resolved_admin_database_url)) as admin:
             admin.execute("SELECT id FROM user_account FOR UPDATE")
-            future = pool.submit(con.execute, "SELECT public.bl_password(%s,%s,%s)", args)
+            future = pool.submit(con.execute, sql, args)
             deadline = time.monotonic() + DEADLINE_S
             while not admin.execute("SELECT pg_backend_pid()=ANY(pg_blocking_pids(%s))",
                                     (con.info.backend_pid,)).fetchone()[0]:
@@ -283,7 +437,11 @@ def test_password_waiting_on_account_does_not_hold_session_lock(api):
                 time.sleep(0.005)
             assert not future.done()
             assert admin.execute("SELECT id FROM auth_session FOR UPDATE NOWAIT").fetchone()
-        assert future.result(timeout=DEADLINE_S).fetchone() == (True,)
+        result = future.result(timeout=DEADLINE_S).fetchone()[0]
+        if operation == "password":
+            assert result is True
+        else:
+            assert "rows" in result and con.execute("SELECT public.bl_bound()").fetchone() == (None,)
 
 
 def test_refresh_during_export_returns_401_instead_of_a_partial_document(api, monkeypatch):

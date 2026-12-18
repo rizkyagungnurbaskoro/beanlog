@@ -478,6 +478,14 @@ def _issue(db: Session, session: AuthSession, now: datetime, previous: Optional[
     return IssuedTokens(session, access, refresh, access_exp, refresh_exp)
 
 
+def _commit_login_attempt(db: Session, email: str | None, proof: str | None) -> None:
+    """Reserve this PostgreSQL guess before any verifier can compare it."""
+    with write_transaction(db):
+        retry = db.scalar(select(func.public.bl_login_attempt(email, tokens.digest(proof or ""))))
+    if retry is not None:
+        raise TooManyAttempts(retry)
+
+
 def login(db: Session, *, email: str, password: str, client: str, device_label: Optional[str], client_addr: str) -> IssuedTokens:
     """Generic 401 for every credential failure; 429 while throttled."""
     now = clock.utcnow()
@@ -494,18 +502,21 @@ def login(db: Session, *, email: str, password: str, client: str, device_label: 
                 raise TooManyAttempts(retry)
 
     if is_postgresql(db):
-        # Avoid Argon2 when already locked. Recheck after derivation under the
-        # identity lock so queued attempts see earlier failures and return 429.
+        # Avoid Argon2 when locked. The reservation rechecks the shared account
+        # budget atomically. Recheck the HTTP source under the verification lock.
         with write_transaction(db):
             check_limits()
         proof = pg.candidate(db, normalised, password)
         rehash = passwords.hash_password(password) if proof and passwords.needs_rehash(proof) else None
+        _commit_login_attempt(db, normalised, proof)
         with write_transaction(db):
-            check_limits()
+            retry = _retry_after(db, "login_client", client_addr, now)
+            if retry is not None:
+                raise TooManyAttempts(retry)
             result = pg.issue(db, email=normalised, proof=proof, rehash=rehash,
                               client_key=_throttle_key(client_addr), client=client, label=device_label)
             if result is None:
-                # bl_login charges the account. A success never refunds another client.
+                # Only failed HTTP logins charge the source.
                 _fail(db, "login_client", client_addr, LOGIN_CLIENT_LIMIT, now)
         if result is None:
             raise invalid_credentials()
@@ -766,7 +777,8 @@ def revoke_device(db: Session, principal: Principal, session_public_id: str) -> 
         _audit(db, "session_revoked", principal.user_id, session.id)
 
 
-def verify_current_password(db: Session, principal: Principal, password: str, field: str) -> Optional[str]:
+def verify_current_password(db: Session, principal: Principal, password: str, field: str,
+                            *, replacement: str | None = None) -> None:
     """Re-authentication for sensitive actions: shares the sign-in budget.
     ``429`` while throttled; ``422 password_incorrect`` on field ``field`` when wrong.
     Leaves the session without an open transaction."""
@@ -785,17 +797,19 @@ def verify_current_password(db: Session, principal: Principal, password: str, fi
         raise TooManyAttempts(retry)
     if is_postgresql(db):
         proof = pg.candidate(db, account_key, password)
-        # Commit the database-side charge before returning the validation error.
+        # Change the password in the verification call so a single-use proof
+        # never needs to be replayed. Preserve current-password error precedence.
+        problem = passwords.policy_problem(replacement, account_key) if replacement is not None else None
+        new_hash = passwords.hash_password(replacement) if replacement is not None and not problem else None
+        _commit_login_attempt(db, account_key, proof)
         with write_transaction(db):
-            ok = db.scalar(select(func.public.bl_password(principal.access_token, proof, None)))
-            if ok is None:
-                retry = _retry_after(db, "login_account", account_key, now)
-        if retry is not None:
-            raise TooManyAttempts(retry)
+            ok = db.scalar(select(func.public.bl_password(principal.access_token, proof, new_hash)))
         if not ok:
             raise _field_error(field, "password_incorrect", "The password is incorrect.")
+        if problem:
+            raise _field_error("new_password", problem, "Choose a longer, less common password (at least 12 characters).")
         db.info["principal"] = principal
-        return proof
+        return
     user = db.get(UserAccount, principal.user_id)
     ok = user is not None and user.disabled_at is None and passwords.verify_password(user.password_hash, password)
     db.rollback()
@@ -827,15 +841,10 @@ def charge_budget(db: Session, scope: str, key: str, limit: int) -> None:
 def change_password(db: Session, principal: Principal, current: str, new: str) -> None:
     """Requires the current password; ends every other session of the account."""
     now = clock.utcnow()
-    proof = verify_current_password(db, principal, current, "current_password")
     if is_postgresql(db):
-        problem = passwords.policy_problem(new, normalise_email(principal.email)[1])
-        if problem:
-            raise _field_error("new_password", problem, "Choose a longer, less common password (at least 12 characters).")
-        with write_transaction(db):
-            if not db.scalar(select(func.public.bl_password(principal.access_token, proof, passwords.hash_password(new)))):
-                raise session_invalid()
+        verify_current_password(db, principal, current, "current_password", replacement=new)
         return
+    verify_current_password(db, principal, current, "current_password")
     with write_transaction(db):
         user = db.get(UserAccount, principal.user_id)
         assert user is not None

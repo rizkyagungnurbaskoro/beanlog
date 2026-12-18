@@ -41,16 +41,17 @@ SQLITE_TRIGGERS: tuple[str, ...] = (
     *sensory.REQUIRED_TRIGGERS, *identity.REQUIRED_TRIGGERS, *sync.REQUIRED_TRIGGERS,
 )
 REQUIRED_TRIGGERS: frozenset[str] = frozenset(t for t in SQLITE_TRIGGERS if t not in SUPERSEDED)
+ALL_REQUIRED_TRIGGERS = REQUIRED_TRIGGERS | {"trg_account_forget_login"}
 WORKSPACE_TABLES: tuple[str, ...] = (*identity.OWNED_TABLES, "idempotency_key", *sync.NEW_TABLES)
 POLICY = "workspace_isolation"
 IDENTITY_TABLES = (
     "user_account", "workspace", "workspace_membership", "auth_session", "auth_refresh_token",
-    "registration_invite", "recovery_token", "auth_throttle", "auth_event",
+    "registration_invite", "recovery_token", "auth_throttle", "auth_event", "auth_login_attempt",
 )
 # The importer restores FORCE on this complete set after its transaction-local COPY bypass.
 RLS_TABLES = WORKSPACE_TABLES + IDENTITY_TABLES
 IDENTITY_SIGNATURES = {
-    "bl_principal": "text", "bl_bind": "text", "bl_bound": "", "bl_lock_workspace": "", "bl_own_budget": "",
+    "bl_principal": "text", "bl_bind": "text", "bl_bound": "", "bl_lock_workspace": "", "bl_login_attempt": "text, text",
     "bl_challenge": "text", "bl_budget": "text, text, boolean, integer", "bl_password": "text, text, text",
     "bl_login": "text, text, text, text, text, text, uuid, text, text, integer, integer, integer",
     "bl_refresh": "text, text, text, integer, integer", "bl_sessions": "text", "bl_revoke": "text, text, uuid",
@@ -58,7 +59,8 @@ IDENTITY_SIGNATURES = {
 }
 IDENTITY_ENTRY_POINTS = set(IDENTITY_SIGNATURES)
 IDENTITY_PRIVATE = {
-    "bl_now", "bl_hash", "bl_live", "bl_access", "bl_proof", "bl_matches", "bl_audit", "bl_reset", "bl_issue",
+    "bl_now", "bl_hash", "bl_live", "bl_access", "bl_proof", "bl_matches", "bl_consume_attempt",
+    "bl_audit", "bl_reset", "bl_issue",
 }
 
 
@@ -78,7 +80,7 @@ def missing_objects(conn: Connection) -> list[str]:
             "JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND NOT t.tgisinternal"
         ))
     }
-    for name in sorted(REQUIRED_TRIGGERS):
+    for name in sorted(ALL_REQUIRED_TRIGGERS):
         if name not in triggers:
             problems.append(f"trigger {name} missing")
         elif triggers[name] == "D":

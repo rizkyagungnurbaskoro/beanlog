@@ -283,15 +283,28 @@ def test_rollback_restores_the_complete_account_and_session(api):
 
 
 def test_upgrade_protects_existing_accounts_and_preserves_live_sessions(pg_cluster, monkeypatch):
-    from app.db.session import reset_db_state
+    from fastapi.testclient import TestClient
+
+    from app.db.session import get_session_factory, reset_db_state
+    from app.identity import postgresql
+    from app.main import app
+    from tests.auth_helpers import CSRF, PASSWORD, access_by_workspace, new_account
 
     name = next_pg_name()
     pg_cluster.create_database(name)
     try:
         pg_cluster.migrate(name, "d8f2a6c4b901")
         use_pg_database(monkeypatch, pg_cluster, name)
-        with authed_client() as client:
-            uid, ws = _ids(client.account_email)
+        # Sign in through the previous revision's real one-step function.
+        email = new_account()
+        _, ws = _ids(email)
+        with get_session_factory()() as db:
+            proof = postgresql.candidate(db, email, PASSWORD)
+            issued = postgresql.issue(db, email=email, proof=proof, client="web")
+            assert issued is not None
+            db.commit()
+        monkeypatch.setitem(access_by_workspace, ws, issued.access_token)
+        with TestClient(app, headers=CSRF, cookies={"beanlog_at": issued.access_token}) as client:
             populate(client, "upgrade")
             reset_db_state()
             pg_cluster.migrate(name)

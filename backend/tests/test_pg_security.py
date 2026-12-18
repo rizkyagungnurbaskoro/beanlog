@@ -26,7 +26,7 @@ pytestmark = pytest.mark.postgresql_only
 RLS_VIOLATION = "row-level security policy"
 DENIED = "permission denied|must be owner"
 # Identity policies are separate from the workspace-owned product tables.
-IDENTITY = {"auth_throttle", "workspace", "user_account", "auth_event", "recovery_token",
+IDENTITY = {"auth_login_attempt", "auth_throttle", "workspace", "user_account", "auth_event", "recovery_token",
             "registration_invite", "workspace_membership", "auth_session", "auth_refresh_token"}
 IDENTITY_WITH_WORKSPACE = {"workspace_membership", "auth_session"}
 
@@ -170,10 +170,6 @@ def test_every_workspace_table_is_under_forced_rls_with_both_clauses(api):
             for t in IDENTITY
         })
         expected["workspace", "own_workspace"] = ("SELECT", "PERMISSIVE", ["beanlog_app"], ws.replace("workspace_id", "id"), None)
-        expected["auth_throttle", "own_login"] = (
-            "ALL", "PERMISSIVE", ["beanlog_app"],
-            "((scope = 'login_account'::text) AND (key_hash = bl_own_budget()))", "false",
-        )
         assert policies == expected
     finally:
         con.close()
@@ -378,7 +374,8 @@ GRANTS = {  # table: (runtime role, maintenance role); pinned so a new table nee
     "auth_event": ("", "DELETE,INSERT,SELECT,UPDATE"),
     "auth_refresh_token": ("", "DELETE,INSERT,SELECT,UPDATE"),
     "auth_session": ("", "DELETE,INSERT,SELECT,UPDATE"),
-    "auth_throttle": ("DELETE", "DELETE,INSERT,SELECT,UPDATE"),
+    "auth_login_attempt": ("", "DELETE,SELECT"),
+    "auth_throttle": ("", "DELETE,INSERT,SELECT,UPDATE"),
     "brew_correction_grant": ("DELETE,INSERT,SELECT", "SELECT"),
     "brew_experiment": ("DELETE,INSERT,SELECT,UPDATE", "SELECT"),
     "brew_observation": ("INSERT,SELECT", "SELECT"),  # Phase 7C: UPDATE only on columns (SYNC_COLUMNS)

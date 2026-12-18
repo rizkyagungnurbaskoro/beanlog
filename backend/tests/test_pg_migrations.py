@@ -28,7 +28,7 @@ from app.ops.schema import expected_head
 pytestmark = pytest.mark.postgresql_only
 
 BACKEND = Path(__file__).resolve().parents[1]
-PG_HEAD = "f3c821a70d46"
+PG_HEAD = "a91d7e4b82c6"
 
 # SQLite CHECKs that only pin a storage class; PostgreSQL column types do the same job.
 TYPE_CHECKS = {
@@ -65,6 +65,15 @@ def _shape(url: str) -> dict:
         out = {}
         for t in insp.get_table_names():
             if t in ("alembic_version", "sqlite_sequence"):
+                continue
+            if t == "auth_login_attempt":
+                # SQLAlchemy cannot reflect xid8. Pin this PG-only table directly.
+                with eng.connect() as conn:
+                    out[t] = dict(conn.execute(text("""
+                        SELECT column_name, udt_name FROM information_schema.columns
+                        WHERE table_schema='public' AND table_name='auth_login_attempt'
+                          AND is_nullable='NO'
+                    """)).all())
                 continue
             idx = insp.get_indexes(t)
             out[t] = {
@@ -108,7 +117,11 @@ def shapes(tmp_path_factory, pg_cluster):
 
 def test_same_tables_and_columns(shapes):
     lite, pg = shapes
-    assert set(lite) == set(pg)
+    # Only the PostgreSQL definer protocol needs committed login reservations.
+    assert set(lite) | {"auth_login_attempt"} == set(pg)
+    assert pg["auth_login_attempt"] == {
+        "id": "int8", "key_hash": "text", "digest": "text", "xid": "xid8", "expires_at": "timestamptz",
+    }
     for t in lite:
         assert set(lite[t]["cols"]) == set(pg[t]["cols"]), t
 

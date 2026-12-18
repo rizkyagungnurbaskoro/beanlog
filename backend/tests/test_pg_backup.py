@@ -24,9 +24,14 @@ def test_post_restore_ends_every_sign_in_and_keeps_data(api):
     with TestClient(app, headers=CSRF) as other:
         login(other, email)
         assert other.get("/api/v1/coffees").status_code == 200
+        with dbraw.connect(None) as runtime:
+            runtime.execute("SELECT public.bl_login_attempt(?, repeat('a',64))", (email,))
         check = pg_post_restore.run(get_settings().resolved_admin_database_url, revoke=False)
+        assert dbraw.read("SELECT count(*) FROM auth_login_attempt") == [(1,)]
         assert check["live_sessions"] == 2 and check["rows"]["coffee"] == 1
         report = pg_post_restore.run(get_settings().resolved_admin_database_url)
+        assert report["attempts_deleted"] == 1
+        assert dbraw.read("SELECT count(*) FROM auth_login_attempt") == [(0,)]
         assert report["sessions_revoked"] == 2 and report["refresh_tokens_deleted"] >= 2
         assert report["sync_epochs_rotated"] >= 1  # every device cursor expires (Phase 7C)
         assert other.get("/api/v1/coffees").status_code == 401

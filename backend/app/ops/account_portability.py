@@ -219,7 +219,7 @@ def purge_account(
     if db.get_bind().dialect.name == "sqlite":
         photo_keys = _purge_sqlite(db, user_id, workspace_id, email_normalized, result)
     else:
-        photo_keys = _purge_postgresql(db, user_id, workspace_id, email_normalized, result)
+        photo_keys = _purge_postgresql(db, user_id, workspace_id, result)
     if user_public_id:   # the account's feedback and screenshots go with it
         from app.feedback.router import purge_user
 
@@ -243,10 +243,9 @@ def _forget_throttle(db: Session, email_normalized: str) -> None:
         AuthThrottle.scope == "login_account", AuthThrottle.key_hash == tokens.digest(email_normalized)))
 
 
-def _purge_postgresql(db: Session, user_id: int, workspace_id: int, email_normalized: str, result: DeleteResult) -> list[str]:
+def _purge_postgresql(db: Session, user_id: int, workspace_id: int, result: DeleteResult) -> list[str]:
     try:
         with write_transaction(db):
-            _forget_throttle(db, email_normalized)
             if db.info.get("principal") is not None:
                 out = db.scalar(text("SELECT public.beanlog_purge_account()"))
             else:

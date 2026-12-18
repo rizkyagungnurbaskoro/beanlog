@@ -67,18 +67,19 @@ GRANT beanlog_identity TO beanlog_owner;
 Only the migration role can assume the new role. It temporarily grants CREATE on
 `public`, creates the functions under SET ROLE and removes CREATE in the same
 transaction. Keep the runtime and maintenance logins out of both owner roles.
-Revision `f3c821a70d46` keeps existing password and token formats and pairs with
+Revision `a91d7e4b82c6` keeps existing password and token formats and pairs with
 unchanged SQLite head `e7b2c9d4a186`. Like earlier PostgreSQL revisions, downgrade
 raises an error. Restore a pre-upgrade backup to a fresh database for rollback.
 
 ### Runtime access
 
-All nine identity tables have ENABLE and FORCE RLS. The internal policy admits
+All ten identity tables have ENABLE and FORCE RLS. The internal policy admits
 the table and function owners. Maintenance retains BYPASSRLS for the CLI and
-backup. The runtime login has two direct exceptions, both scoped by verified
-session proof. It can read the current workspace's metadata for export and can
-read the scope and key and delete its own login throttle during account deletion.
-It has no identity sequence usage, session inserts, or access to stored verifiers.
+backup. The runtime can read the current workspace's metadata for export
+with verified session proof. It cannot delete throttle charges, even for
+that session. A user-account deletion trigger clears that account's attempts
+and throttle inside the purge transaction. The runtime has no identity
+sequence usage, session inserts, or access to stored verifiers.
 The `public.bl_*` functions pin `search_path` to `pg_catalog, pg_temp`. PUBLIC
 has no EXECUTE, only runtime entry points have an explicit application grant.
 Internal operations such as issuing tokens or resetting a password are private.
@@ -103,22 +104,51 @@ a range of revisions under the workspace counter lock. Each inserted row
 advances the counter once. Child changes still bump the parent individually.
 All changes roll back with the transaction.
 
-`bl_login` and `bl_password` share the five-failure, 15-minute account
-budget. Each locks the throttle row before comparing, refuses a locked
-account and charges a mismatch. The API commits failures before responding.
-A challenge exposes only Argon2id v19 parameters and salt and never verifies
-a guess, so it does not spend an attempt. A verifier rehash writes an audit
-event. Only failed HTTP logins charge the client key. The database caps
-exports at three per 15 minutes.
+### Committed password attempts (PostgreSQL only)
+
+Before `a91d7e4b82c6`, a runtime caller could undo a charge with ROLLBACK.
+Even one autocommit statement could reveal the comparison result through
+an error while aborting its own charge. The HTTP handler committing failed
+logins did not protect against this database caller.
+
+1. `bl_challenge` returns only the Argon2id v19 parameters and salt. The
+   app derives a candidate and calls `bl_login_attempt(email_key, digest)`
+   with the normalized email and the lowercase hex SHA-256 of that candidate.
+   Login, reauthentication and password change share one account budget of
+   five guesses per 15 minutes. The function charges it under a row lock
+   and stores the hashed account key, digest, transaction ID and a 60-second
+   expiry in `auth_login_attempt`. The app commits before verification.
+2. `bl_login` or `bl_password` atomically deletes one matching unexpired row
+   from a different transaction before comparing the candidate. A missing
+   reservation returns the same empty result for any candidate. The fifth
+   reservation remains usable while a sixth is refused. A successful login
+   or password change clears the account budget. Successful reauthentication
+   alone refunds one charge. Password change verifies and replaces in one call.
+
+Rolling back the first step leaves nothing to verify. A row from the current
+transaction cannot qualify, even in the same SQL statement. Rolling back the
+second step restores only the same account and guess until expiry. It cannot
+authorize a different guess. Each new guess costs a committed charge. A
+committed verification consumes the row, including on a mismatch.
+
+A correct digest is a hash of the verifier. The runtime cannot read or write
+the table directly. Each reservation call removes up to 64 expired rows.
+Expired rows cannot authorize a comparison, but may remain on disk during
+idle periods and in encrypted backups. Live restore discards pending attempts.
+The SQLite API keeps its existing in-process verification and throttling.
+It has no database reservation protocol. Only failed HTTP logins charge the
+per-client budget because the API knows the request source. A verifier rehash
+writes an audit event. The database caps exports at three per 15 minutes.
 
 Production preflight requires both `log_parameter_max_length` and
 `log_parameter_max_length_on_error` to be zero on the runtime connection.
 Keep parameter logging disabled on clients and proxies too. Use TLS and
 keep operator and migration credentials separate from the web process.
-Transactions also cover throttle charges and audit events. A caller able to
-control SQL transactions could roll those charges back. Keep the HTTP limits,
-ORM criteria and SQL guard. SQL access still permits denial of service and
-disclosure of public salt parameters for known email addresses.
+A caller can still exhaust another account's budget, abandon reservations,
+or roll back verification audit events. A crash between phases leaves a
+charge. Public salt parameters can reveal whether an email is registered.
+Keep the HTTP limits, ORM criteria and SQL guard. H1 remains open pending
+independent review.
 
 ### Account purge
 
@@ -168,7 +198,8 @@ PostgreSQL revision: `tests/test_migration_pairing.py` (offline, part of the def
 SQLite suite) pins the head pair and the importer's expected source head, and
 `tests/test_pg_migrations.py` compares the two schemas. Grants are pinned table by
 table in `tests/test_pg_security.py`, so a new table needs deliberate grants (there are
-no default privileges).
+no default privileges). The PostgreSQL-only `auth_login_attempt` table starts
+empty on SQLite import and has no SQLite counterpart.
 
 | Invariant | SQLite | PostgreSQL |
 |---|---|---|
@@ -273,7 +304,7 @@ identity functions keep their dedicated owner. Verify ownership before serving.
 `pg_post_restore` verifies the revision, the required objects, that it runs as the
 maintenance role, that `beanlog_app` cannot bypass or disable RLS (attributes,
 memberships, ownership, collation), and that no bag's ledger is negative. Then it revokes
-every session, deletes refresh tokens, resets throttles and expires every unused invite
+every session, deletes refresh tokens and pending login attempts, resets throttles and expires every unused invite
 (a restored database must not honour old credentials, nor an invite consumed after the
 backup was taken). It prints a JSON report.
 
