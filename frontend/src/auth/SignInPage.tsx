@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { useState, type FormEvent, type ReactNode } from 'react'
+import { useState, type FormEvent, type ReactNode, type TextareaHTMLAttributes } from 'react'
 import { auth, type AuthState } from '../api/auth'
 import { ApiError, errorMessage } from '../api/client'
 import { Button } from '../components/Button'
@@ -46,9 +46,15 @@ function Shell({ title, lede, children, foot }: { title: string; lede?: string; 
 }
 
 /** Invite and recovery codes are ~50 characters: a wrapping, monospace box shows all of one. */
-function CodeInput({ value, onChange }: { value: string; onChange: (next: string) => void }) {
+type CodeInputProps = Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, 'value' | 'onChange'> & {
+  value: string
+  onChange: (next: string) => void
+}
+
+function CodeInput({ value, onChange, ...fieldProps }: CodeInputProps) {
   return (
     <textarea
+      {...fieldProps}
       className="textarea auth-code"
       rows={3}
       value={value}
