@@ -94,18 +94,46 @@ Changing an ID, copying settings to another transaction, or rotating or revoking
 the token invalidates the binding. A malformed setting can raise a cast error.
 The first write also locks the workspace FOR SHARE and rechecks after waiting.
 
-The invoker wrapper preserves the original ID setting for `beanlog_owner` only,
-including the existing purge definer. **BL-T2 remains a release blocker.**
-The runtime can still invoke `beanlog_purge_account` with a matching victim
-user/workspace pair. Its ownership check does not authenticate the caller.
-Do not use the owner branch of the workspace helper as proof of caller identity.
-
 Keep SQL parameter logging disabled on clients, servers and proxies. Use TLS
 and keep operator and migration credentials separate from the web process.
 Arbitrary SQL as runtime can still act within an authenticated transaction,
 try password guesses outside HTTP throttling, observe public salt parameters
 for known emails, or cause denial of service. The application keeps its own
 ORM criteria, SQL guard and HTTP throttling.
+
+### Account purge
+
+Revision `e5a91c7d4b02` drops the two-argument purge. Only the runtime
+role receives EXECUTE on `public.beanlog_purge_account()`. It takes the
+workspace from `public.bl_bound()` and the user from that verified session.
+Only the maintenance role receives EXECUTE on the separate
+`public.beanlog_operator_purge(bigint,bigint)`. Both run as `beanlog_owner`
+so the existing delete guards can identify them. PUBLIC has no EXECUTE.
+Their search path is `pg_catalog, public, pg_temp` because existing triggers
+call helpers in the locked public schema. Both use qualified tables and
+the same fixed child-first deletion order.
+
+The migration grants the owner EXECUTE on `bl_bound()`. The workspace helper
+accepts plain context only for owner operations with an original owner or
+maintenance login. Runtime calls through owner functions still require proof.
+Preflight rejects any additional runtime-executable owner definer, including
+overloads and functions outside the public schema.
+
+The purge checks proof before locking, takes the workspace advisory and row
+locks, locks the owner membership, account and session, and checks proof again
+before any deletion. This rejects a session revoked, rotated or expired while
+waiting. Invalid targets and missing proof return the same database error
+(`P0002`). The [account API](contracts/beta-account-api.md) also requires
+the current password and returns `401 session_invalid` if the verified
+session disappears during deletion. A SQL caller with a live session can
+purge that session's own account directly. Password confirmation is an HTTP
+requirement.
+
+The operator CLI checks `--confirm-email` and connects directly as
+`beanlog_maint`. Only that original database login (`session_user`) can
+purge without a user session. The locked owner membership must still match.
+Database changes commit together. Cleanup of photo and feedback files runs
+after commit. Earlier backups retain deleted data until their normal rotation.
 
 ## 4. Schema parity
 

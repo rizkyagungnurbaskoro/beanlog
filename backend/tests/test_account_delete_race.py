@@ -103,7 +103,6 @@ def test_write_queued_behind_a_running_purge_fails(stale, path, body):
     from tests.test_pg_concurrency import DEADLINE_S
 
     a, ws, principal, mp = stale
-    user = dbraw.read("SELECT m.user_id FROM workspace_membership m WHERE m.workspace_id = ?", (ws,))[0][0]
     _replay(mp, principal)
 
     def late_write():
@@ -112,8 +111,8 @@ def test_write_queued_behind_a_running_purge_fails(stale, path, body):
             return post(late, path, body)
 
     with ThreadPoolExecutor(max_workers=1) as pool:
-        with dbraw.connect(None) as con:                       # the purge, not yet committed
-            con.execute("SELECT beanlog_purge_account(?, ?)", (user, ws))
+        with dbraw.connect(ws) as con:  # live session, purge not yet committed
+            con.execute("SELECT beanlog_purge_account()")
             fut = pool.submit(late_write)
             deadline = time.monotonic() + DEADLINE_S
             while _blocked_backends() < 1:                     # observed in pg_locks, not assumed
@@ -128,5 +127,5 @@ def test_write_queued_behind_a_running_purge_fails(stale, path, body):
 def test_the_purge_function_uses_the_application_lock_namespace():
     from pathlib import Path
 
-    text = next((Path(__file__).resolve().parents[1] / "alembic_postgresql" / "versions").glob("c9f4a7d2e6b1_*.py")).read_text()
+    text = next((Path(__file__).resolve().parents[1] / "alembic_postgresql" / "versions").glob("e5a91c7d4b02_*.py")).read_text()
     assert f"pg_advisory_xact_lock({WORKSPACE_LOCK_NS}," in text

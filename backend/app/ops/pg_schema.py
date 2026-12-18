@@ -112,6 +112,7 @@ def missing_objects(conn: Connection) -> list[str]:
             AND NOT EXISTS (
                 SELECT FROM aclexplode(coalesce(proacl, acldefault('f', proowner))) a
                 WHERE a.grantee NOT IN (proowner, 'beanlog_app'::regrole)
+                  AND NOT (proname='bl_bound' AND a.grantee='beanlog_owner'::regrole)
             ),
             has_function_privilege('beanlog_app', oid, 'EXECUTE')
         FROM pg_proc WHERE pronamespace='public'::regnamespace AND left(proname, 3) = 'bl_'
@@ -121,13 +122,28 @@ def missing_objects(conn: Connection) -> list[str]:
         seen.add(name)
     for name in sorted(expected - seen):
         problems.append(f"missing identity function {name}")
-    purge = conn.execute(text(
-        "SELECT p.prosecdef FROM pg_proc p WHERE p.proname = 'beanlog_purge_account' AND p.pronamespace = 'public'::regnamespace"
-    )).scalar()
-    if purge is None:
-        problems.append("function beanlog_purge_account missing")
-    elif not purge:
-        problems.append("function beanlog_purge_account is not SECURITY DEFINER")
+    # Pin by OID so neither an overload nor a same-named function in a
+    # different schema can ride the reviewed runtime grant.
+    for signature in conn.scalars(text("""
+        SELECT oid::regprocedure::text FROM pg_proc
+        WHERE proowner='beanlog_owner'::regrole AND prosecdef
+          AND has_function_privilege('beanlog_app', oid, 'EXECUTE')
+          AND oid IS DISTINCT FROM to_regprocedure('public.beanlog_purge_account()')::oid
+    """)):
+        problems.append(f"unexpected runtime owner definer {signature}")
+    for signature, grantee in (
+        ("beanlog_purge_account()", APP_ROLE),
+        ("beanlog_operator_purge(bigint,bigint)", "beanlog_maint"),
+    ):
+        if not conn.scalar(text("""
+            SELECT prosecdef AND proowner='beanlog_owner'::regrole
+              AND proconfig=ARRAY['search_path=pg_catalog, public, pg_temp']
+              AND has_function_privilege(:grantee, oid, 'EXECUTE')
+              AND NOT has_function_privilege('public', oid, 'EXECUTE')
+              AND has_function_privilege('beanlog_owner', to_regprocedure('public.bl_bound()'), 'EXECUTE')
+            FROM pg_proc WHERE oid=to_regprocedure(:signature)
+        """), {"signature": "public." + signature, "grantee": grantee}):
+            problems.append(f"missing or unsafe purge function {signature}")
     return problems
 
 

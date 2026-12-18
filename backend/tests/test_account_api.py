@@ -43,7 +43,8 @@ def _delete(client, password: str = PASSWORD):
 
 def test_delete_needs_authentication_and_the_csrf_header(migrated_db):
     with TestClient(app) as c:
-        assert c.request("DELETE", A, json={"password": PASSWORD}, headers=CSRF).status_code == 401
+        response = c.request("DELETE", A, json={"password": PASSWORD}, headers=CSRF)
+        assert response.status_code == 401 and response.json()["code"] == "not_authenticated"
         assert c.request("DELETE", A, json={"password": PASSWORD}).status_code in (401, 403)
 
 
@@ -54,12 +55,13 @@ def test_wrong_password_deletes_nothing_and_is_throttled(migrated_db):
         ws = _workspace_of(email)
         before = _counts(ws)
         r = _delete(a, "not the password at all")
-        assert r.status_code == 422
+        assert r.status_code == 422 and r.json()["code"] == "validation_error"
         err = r.json()["errors"][0]
         assert err["field"] == "password" and err["code"] == "password_incorrect"
         assert _counts(ws) == before and a.get("/api/v1/auth/session").status_code == 200
-        codes = [_delete(a, "still wrong password!").status_code for _ in range(5)]
-        assert 429 in codes  # shares the five-attempt sign-in budget
+        attempts = [_delete(a, "still wrong password!") for _ in range(5)]
+        assert [r.status_code for r in attempts] == [422, 422, 422, 422, 429]
+        assert attempts[-1].json()["code"] == "too_many_attempts"
         assert _counts(ws) == before
 
 
@@ -75,8 +77,10 @@ def test_delete_purges_everything_of_the_account_and_nothing_of_another(migrated
         a_key = pa.photo["file_url"]
 
         r = _delete(a)
-        assert r.status_code == 204
-        assert "beanlog_at" in r.headers.get("set-cookie", "")  # cookies are cleared
+        assert r.status_code == 204 and r.content == b""
+        cookies = r.headers.get_list("set-cookie")
+        for name in ("beanlog_at", "beanlog_rt"):
+            assert any(c.startswith(name + "=") and "Max-Age=0" in c for c in cookies)
 
         assert _counts(ws_a) == {}                       # every owned row, sync cursors and operation ids included
         assert _counts(ws_b) == before_b                 # the other account is untouched
@@ -244,3 +248,47 @@ def test_an_abandoned_zip_stream_closes_its_spool_and_frees_the_slot():
     next(stream)
     stream.close()   # the client went away mid-download
     assert spool.closed and freed == [1]
+
+
+@pytest.mark.postgresql_only
+@pytest.mark.serial
+def test_two_reauthenticated_deletions_commit_exactly_once(api, monkeypatch):
+    """Both requests verify first, then queue on the workspace and identity locks."""
+    import threading
+    from concurrent.futures import ThreadPoolExecutor
+
+    from app.db.session import IDENTITY_LOCK_NS, WORKSPACE_LOCK_NS
+    from tests.auth_helpers import same_session_client
+    from tests.test_pg_concurrency import DEADLINE_S, wait_for_waiters
+
+    populate(api, "concurrent")
+    ws = _workspace_of(api.account_email)
+    before = _counts(ws)
+    both_verified = threading.Barrier(2, timeout=DEADLINE_S)
+    purge = portability.purge_account
+
+    def synchronized_purge(*args, **kwargs):
+        both_verified.wait()
+        return purge(*args, **kwargs)
+
+    def delete():
+        with same_session_client() as client:
+            return _delete(client)
+
+    monkeypatch.setattr(portability, "purge_account", synchronized_purge)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        with dbraw.connect(ws) as writer:
+            writer.execute("SELECT pg_advisory_xact_lock(?, ?)", (WORKSPACE_LOCK_NS, ws))
+            futures = [pool.submit(delete) for _ in range(2)]
+            wait_for_waiters(1)
+            wait_for_waiters(1, IDENTITY_LOCK_NS)
+            assert _counts(ws) == before
+        responses = [f.result(timeout=DEADLINE_S) for f in futures]
+    success, rejected = sorted(responses, key=lambda r: r.status_code)
+    assert success.status_code == 204 and success.content == b""
+    assert rejected.status_code == 401 and rejected.json()["code"] == "session_invalid"
+    assert _counts(ws) == {}
+    assert dbraw.read("SELECT count(*) FROM auth_event WHERE event_type='account_deleted'") == [(1,)]
+    assert dbraw.read("SELECT count(*) FROM auth_session WHERE workspace_id=?", (ws,)) == [(0,)]
+    assert dbraw.read("SELECT count(*) FROM user_account WHERE email_normalized=?", (api.account_email,)) == [(0,)]
+    assert not photo_files()

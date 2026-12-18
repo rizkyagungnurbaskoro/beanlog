@@ -11,8 +11,8 @@ triggers (by design: the application can never delete them); the purge drops exa
 every one is back before it commits, so any failure rolls back the whole thing. The ``workspace``
 row itself cannot be deleted; it stays as an anonymous tombstone with no data. Backups taken
 before the deletion still hold the data until they rotate (see docs/privacy-and-terms.md).
-PostgreSQL deletion goes through the reviewed ``beanlog_purge_account`` function (migration
-``b3e8a5c1d7f9``): the same triggers are passed by the function alone, never switched off.
+PostgreSQL deletion goes through the reviewed runtime and operator purge functions (migration
+``e5a91c7d4b02``): the same triggers are passed by the function alone, never switched off.
 
 The same building blocks serve the signed-in user's own account API (``app.account``):
 ``collect_export`` reads one workspace by explicit id, ``purge_account`` deletes it.
@@ -247,11 +247,15 @@ def _purge_postgresql(db: Session, user_id: int, workspace_id: int, email_normal
     try:
         with write_transaction(db):
             _forget_throttle(db, email_normalized)
-            out = db.execute(
-                text("SELECT beanlog_purge_account(:u, :w)"), {"u": user_id, "w": workspace_id}
-            ).scalar_one()
+            if db.info.get("principal") is not None:
+                out = db.scalar(text("SELECT public.beanlog_purge_account()"))
+            else:
+                out = db.scalar(text("SELECT public.beanlog_operator_purge(:u, :w)"), {"u": user_id, "w": workspace_id})
     except DBAPIError as exc:
-        if "account_not_found" in str(exc.orig):
+        if getattr(exc.orig, "sqlstate", None) == "P0002":
+            # The account or its live session disappeared after reauthentication.
+            if db.info.get("principal") is not None:
+                raise service.session_invalid() from None
             raise PortabilityError("No such account.", code="account_not_found") from None
         raise
     result.rows = {k: int(v) for k, v in out["rows"].items()}
