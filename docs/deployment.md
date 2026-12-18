@@ -128,10 +128,10 @@ beta (3-5 friends) is a **separate** deployment on a small Singapore VPS and sha
 |---|---|---|
 | Ingress | none (loopback) | Caddy on the host: automatic TLS, HTTP redirect, HSTS, overwrites `X-Forwarded-*`, then Atlas proxy on `127.0.0.1:8080` |
 | Forwarded-address trust | `BEANLOG_FORWARDED_ALLOW_IPS` in the tailnet example only | always: the pinned `atlas-network` /24 (`BETA_NETWORK_SUBNET`); fixed `BEANLOG_PUBLIC_BASE_URL` and `BEANLOG_ALLOWED_HOSTS` |
-| Database | SQLite on a volume | PostgreSQL 18 container, no published port, TLS `verify-full` (private CA), three roles |
+| Database | SQLite on a volume | PostgreSQL 18 container, no published port, TLS `verify-full` (private CA), four roles (owner, identity, runtime, maintenance) created and verified by `pg-init.sh`; bind parameters are never logged |
 | Secrets | none or env | root-only files, `*_PASSWORD_FILE`, mounted read-only per container; Atlas spec holds no secret value |
 | Privileged jobs | `BEANLOG_MIGRATE=1` redeploy | one-shot owner / maintenance containers (`migrate.sh`, `ops.sh`); the serving container has only the runtime role |
-| Backup | `alpha-backup.sh` (plain, same machine) | `backup.sh`: age-encrypted `pg_dump` + files, off-server copy, monthly restore drill, pre-migration gate in `deploy.sh` |
+| Backup | `alpha-backup.sh` (plain, same machine) | `backup.sh`: age-encrypted `pg_dump` + files, off-server copy, monthly restore drill (object ownership preserved), pre-migration gate in `deploy.sh` |
 | Rollback | image only | `rollback.sh`: code-only when the schema is unchanged, otherwise restore of the pre-deploy backup |
 | Host firewall | n/a | ufw (22/80/443) plus a `DOCKER-USER` rule blocking container access to 169.254.169.254 |
 | Monitoring | `core-status.sh` | `healthcheck.sh` every 5 minutes (systemd timer), alert after two failures |

@@ -17,7 +17,7 @@ Nothing here sends e-mail. Nothing is bought or exposed until the owner approves
 * Public address: `https://<BETA_APP>.<BETA_BASE_DOMAIN>` (Atlas routes only `<app>.<base domain>`). Example
   `https://beanlog.beta.example.com`. Fixed in the app by `BEANLOG_PUBLIC_BASE_URL` and `BEANLOG_ALLOWED_HOSTS`.
 * PostgreSQL is a plain container on `atlas-network` with **no published port**, TLS from a private CA (`verify-full`),
-  scram-sha-256, three roles (owner for migrations, runtime for the app, maintenance for operator tools). It is not an
+  scram-sha-256, four roles (owner for migrations, a NOLOGIN identity role that owns the sign-in functions, runtime for the app, maintenance for operator tools). It is not an
   Atlas app: Atlas has no database type and no stop timeout (A-4, A-5); Docker's `unless-stopped` policy restarts it and
   `--stop-timeout 60` lets it checkpoint.
 * Photos live on the Atlas volume `beanlog-beta-data` (`/data`), the database on `beanlog-beta-pg`. Both survive redeploys.
@@ -70,7 +70,7 @@ allows them: see Troubleshooting.
 ### First deployment
 ```bash
 $B/build-image.sh beanlog:beta-$(date +%Y%m%d)-<gitsha>      # builds on the server (about 12 min on 2 vCPUs, cold cache)
-$B/pg-init.sh beanlog:beta-...                                # PostgreSQL, secrets, CA, roles (idempotent)
+$B/pg-init.sh beanlog:beta-...                                # PostgreSQL, secrets, CA, the four roles and the database (safe to repeat)
 $B/deploy.sh  beanlog:beta-... --skip-backup-first-install   # migrate, deploy, verify HTTP and HTTPS
 $B/install.sh timers                                          # nightly backup and 5-minute health check
 $B/healthcheck.sh && $B/audit.sh
@@ -91,6 +91,12 @@ Record the results in `docs/beta-readiness.md`.
 $B/build-image.sh beanlog:beta-<new>
 $B/deploy.sh beanlog:beta-<new>
 ```
+`deploy.sh` never creates database roles. When a release adds one (this one adds `beanlog_identity`, the owner of the
+sign-in functions), run `$B/pg-init.sh beanlog:beta-<new>` first. On every run `pg-init.sh` creates any missing role and
+verifies the attributes and membership of all four against `backend/app/ops/pg_roles.py`; a role that exists with other
+attributes is reported and nothing is changed. Without that step the migration of such a release fails and is rolled back
+(nothing changes; the previous container starts again).
+
 `deploy.sh` always runs, under one host-wide lock (see "One operation at a time"): (1) **stops the app** (about 10-30 s of
 downtime; the alternative, backing up while it runs, leaves a window of writes that the rollback point would not contain),
 (2) takes an **encrypted backup that must succeed** and verifies it (pre-migration gate, DB-2), (3) runs migrations in a
@@ -184,7 +190,10 @@ in the privacy notice. After an export, hand it over securely and run `$B/ops.sh
   `$B/restore.sh drill /var/backups/beanlog/beanlog-<UTC> --identity /dev/shm/key.txt`. Put the key on tmpfs and delete it
   afterwards. It restores into a scratch database and volume, compares **every table's row count** with `metadata.json`,
   compares the photo file digest, runs `pg_post_restore --check`, then removes the scratch objects. The live data is
-  untouched. Success prints `DRILL OK`; the health check warns when no drill ran for 35 days.
+  untouched. The archive records the owner of every object and the restore applies it as the cluster administrator (never
+  `--no-owner`), so the sign-in functions keep `beanlog_identity` as their owner; the drill fails if anything is owned by
+  another role, and `pg_post_restore --check` verifies the schema, the identity functions included. The four roles are
+  created or verified before anything is restored. Success prints `DRILL OK`; the health check warns when no drill ran for 35 days.
 * **Disaster recovery (new or wiped server):** run section 3 up to `pg-init.sh`, copy a backup directory and your key to
   the server, `$B/restore.sh live DIR --identity KEY --yes --image beanlog:beta-...`, then `$B/deploy.sh beanlog:beta-...`.
   `restore.sh live` moves an existing database aside as `beanlog_pre_restore_<epoch>` and existing photos to
@@ -205,7 +214,9 @@ in the privacy notice. After an export, hand it over securely and run `$B/ops.sh
   of any uptime monitor pointed at `/health/ready`), because a dead server cannot alert about itself.
 * Logs: app and PostgreSQL containers keep 3 x 10 MB each (Docker json-file), the Atlas proxy likewise; the journal is
   capped at 500 MB and one month (`/etc/systemd/journald.conf.d/beanlog.conf`). Caddy access logging is off by default
-  (privacy); enable it deliberately if you need it.
+  (privacy); enable it deliberately if you need it. PostgreSQL logs statements slower than one second, but never their
+  bind parameters (`log_parameter_max_length=0`, also for failing statements): tokens, password candidates and invite codes
+  reach it as parameters. `pg-init.sh` verifies both settings on every run.
 
 ## 8. Security checklist (what is enforced, where)
 | Item | Mechanism |
@@ -215,7 +226,7 @@ in the privacy notice. After an export, hand it over securely and run `$B/ops.sh
 | Cloud metadata (169.254.169.254) unreachable from containers | `beanlog-docker-user.service` inserts a REJECT rule in `DOCKER-USER` (A-9); verified with a container probe |
 | Atlas controller private | loopback `127.0.0.1:9000`, bearer token, 401 without it; token in `/etc/atlas/controller.env` (root, 0600) |
 | Secrets are files | `/etc/beanlog/secrets` (root, 0700): app, migrate, admin, pg directories mounted read-only into only the container that needs them; read through `*_PASSWORD_FILE`; absent from `docker inspect` and the Atlas spec (checked by grepping the real values) |
-| Database | no published port; `hostssl` + scram only, plaintext rejected; `verify-full` with a private CA (host name `beanlog-pg`); roles are not superuser, runtime role cannot DDL; connection limits 20/5/5 |
+| Database | no published port; `hostssl` + scram only, plaintext rejected; `verify-full` with a private CA (host name `beanlog-pg`); four roles (owner, identity, runtime, maintenance) created and verified by `pg-init.sh`, none superuser, runtime role cannot DDL; connection limits 20/5/5; bind parameters never logged |
 | Container hardening | non-root, read-only root filesystem for PostgreSQL and one-shot jobs, capabilities dropped, `no-new-privileges`, memory/CPU/pid limits |
 | TLS and limits | Caddy automatic certificates, HTTP redirect, HSTS 6 months (also set by the app), nosniff, frame deny. Request bodies: Caddy and Atlas cap at 12 MB; the app caps 16 KiB on `/auth/*` and 256 KiB on other JSON **before reading the body, with or without a content type or Content-Length** (rehearsed through Caddy: 413 for 100 KB, 400 KB, chunked and 14 MB bodies) |
 Keep the OS patched (`unattended-upgrades`) and reboot for kernel updates in a quiet hour; Docker, containerd and Caddy
@@ -237,6 +248,10 @@ come from their own apt repositories and update with `apt upgrade`.
 | Container down after `docker stop`/`docker kill` | By design `unless-stopped` does not restart a deliberate stop. `atlas.sh apps start beanlog`, or `docker start beanlog-pg`. A real crash (SIGKILL of the process) is restarted automatically (rehearsed). |
 | `deploy.sh`: "subnet ... != ..." | `atlas-network` was created before the config; recreate it only with the app stopped, or change `BETA_NETWORK_SUBNET` to the live value and redeploy. |
 | App refuses to start: preflight message | It names the cause: schema ahead/behind, `sslrootcert` missing, secrets unreadable, public URL without forwarded addresses. |
+| `pg-init.sh`: "logs statement parameters" | `beanlog-pg` was created before the parameter-logging settings existed. With the app stopped: `docker stop beanlog-pg && docker rm beanlog-pg`, then `pg-init.sh <image>`; the data volume stays. |
+| `deploy.sh`: the migration fails and names a missing role (for example `beanlog_identity`) | The release adds a role and `pg-init.sh` was not run for it. Nothing changed (the migration was rolled back). Run `pg-init.sh beanlog:beta-<new>`, then `deploy.sh` again. |
+| `pg-init.sh` or `restore.sh`: "database roles differ from app.ops.pg_roles" | A role has attributes, or a membership, that `backend/app/ops/pg_roles.py` does not define. Nothing was changed. Find out who changed it before you alter the role by hand. |
+| `restore.sh`: "OBJECTS WITH ANOTHER OWNER" or "not owned by the BeanLog roles" | The restore left something owned by another role (the administrator, for example). Do not start the app; restore again from another backup or report it. |
 | `restore.sh`: "database ... does not exist" style errors | Database names must be lowercase; the scripts use the epoch for scratch names. |
 | 429 on sign-in for everyone | `BEANLOG_FORWARDED_ALLOW_IPS` wrong or missing: the app sees one shared address. Check the spec in `/var/lib/beanlog/spec/` and `docker inspect beanlog` env. |
 | Atlas `apps delete` HTTP 409 | Stop the app first (`apps stop`). |
