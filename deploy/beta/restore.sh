@@ -7,6 +7,10 @@
 #                                                       stop the app, move the current database and photos aside,
 #                                                       restore, revoke all sessions (pg_post_restore), leave the app
 #                                                       STOPPED: start it with deploy.sh or `atlas apps start`.
+# The archive records the owner of every object. It is restored by the cluster administrator (postgres) WITHOUT
+# --no-owner, so the identity functions keep beanlog_identity as their owner; pg_post_restore and the startup
+# preflight refuse a database where they do not. That needs the four roles to exist first: ensure_roles (lib.sh)
+# creates or verifies them before anything is touched. Nothing restored may stay owned by the administrator.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=lib.sh
@@ -24,6 +28,9 @@ docker image inspect "$IMAGE" >/dev/null || die "image $IMAGE not found"
 "$HERE/backup-verify.sh" "$DIR"
 META="$DIR/metadata.json"
 TS="$(date -u +%s)"   # lowercase digits only: safe inside unquoted SQL identifiers
+# The roles are ensured while the app still runs, so a cluster with missing or different roles stops here, before
+# the live database is moved aside or a scratch database is created.
+ensure_roles
 
 create_db() {   # create_db NAME : empty database with the project's ownership/grants (same SQL as the bootstrap)
     local name="$1"
@@ -32,9 +39,27 @@ create_db() {   # create_db NAME : empty database with the project's ownership/g
     pg_psql -d "$name" -c "REVOKE ALL ON SCHEMA public FROM PUBLIC" -c "ALTER SCHEMA public OWNER TO beanlog_owner" \
         -c "GRANT USAGE ON SCHEMA public TO beanlog_app, beanlog_maint"
 }
-restore_db() {  # restore_db NAME : decrypt straight into pg_restore (no plaintext on disk), objects owned by the owner role
+restore_db() {  # restore_db NAME : decrypt straight into pg_restore (no plaintext on disk), every object with its recorded owner
     age -d -i "$IDENT" "$DIR/db.dump.age" | docker exec -i "$PG_NAME" pg_restore -U postgres -d "$1" \
-        --no-owner --role=beanlog_owner --exit-on-error --single-transaction
+        --exit-on-error --single-transaction
+}
+foreign_owners() {   # foreign_owners NAME : objects in NAME not owned by beanlog_owner or beanlog_identity (one line each)
+    pg_psql -d "$1" -At <<'SQL'
+SELECT 'table ' || c.relname || ' is owned by ' || pg_get_userbyid(c.relowner) FROM pg_class c
+ WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r', 'p', 'v', 'm', 'S', 'f')
+   AND pg_get_userbyid(c.relowner) NOT IN ('beanlog_owner', 'beanlog_identity')
+UNION ALL
+SELECT 'function ' || p.proname || ' is owned by ' || pg_get_userbyid(p.proowner) FROM pg_proc p
+ WHERE p.pronamespace = 'public'::regnamespace
+   AND pg_get_userbyid(p.proowner) NOT IN ('beanlog_owner', 'beanlog_identity')
+UNION ALL
+SELECT 'type ' || t.typname || ' is owned by ' || pg_get_userbyid(t.typowner) FROM pg_type t
+ WHERE t.typnamespace = 'public'::regnamespace AND t.typtype IN ('e', 'd')
+   AND pg_get_userbyid(t.typowner) NOT IN ('beanlog_owner', 'beanlog_identity')
+UNION ALL
+SELECT 'schema public is owned by ' || pg_get_userbyid(n.nspowner) FROM pg_namespace n
+ WHERE n.nspname = 'public' AND pg_get_userbyid(n.nspowner) <> 'beanlog_owner'
+SQL
 }
 restore_files() {  # restore_files VOLUME : untar into the volume as uid 10001
     age -d -i "$IDENT" "$DIR/files.tar.age" | docker run --rm -i --network none --user 10001:10001 --read-only --cap-drop ALL --log-driver none \
@@ -64,6 +89,9 @@ drill)
     log "drill: scratch database $DB and volume $VOL (live data untouched)"
     create_db "$DB"
     restore_db "$DB"
+    foreign="$(foreign_owners "$DB")"
+    [ -z "$foreign" ] && log "drill: every object is owned by beanlog_owner or beanlog_identity, as recorded in the backup" \
+        || { log "drill: OBJECTS WITH ANOTHER OWNER: $(printf '%s; ' "$foreign")"; fail=1; }
     compare_counts "$DB" && log "drill: every table row count equals the backup's recorded count ($(jq '.table_counts|length' "$META") tables)" \
         || { log "drill: ROW COUNT MISMATCH"; fail=1; }
     rev="$(pg_psql -d "$DB" -At -c 'select version_num from alembic_version')"
@@ -105,13 +133,15 @@ live)
         -c "cd /data; for d in photos feedback; do [ -e \$d ] && mv \$d \$d.pre-restore-$TS; done; true"
     restore_files "$VOL_DATA"
     mismatch=0
+    foreign="$(foreign_owners "$PG_DB")"
+    [ -z "$foreign" ] || { log "ERROR: restored objects are not owned by the BeanLog roles: $(printf '%s; ' "$foreign")"; mismatch=1; }
     compare_counts "$PG_DB" && log "row counts equal the backup's recorded counts" || mismatch=1
     want="$(jq -r '"\(.files.count) \(.files.sha256_of_file_hashes)"' "$META")"; got="$(files_digest "$VOL_DATA")"
     [ "$want" = "$got" ] || { log "ERROR: restored files differ from the backup ($want vs $got)"; mismatch=1; }
     finish_post
     trap - EXIT
     if [ "$mismatch" -ne 0 ]; then
-        log "ERROR: RESTORE VERIFICATION FAILED (counts or files differ). Sessions were revoked and the app is STOPPED. Do not start it; investigate or restore another backup."
+        log "ERROR: RESTORE VERIFICATION FAILED (row counts, files or object ownership differ). Sessions were revoked and the app is STOPPED. Do not start it; investigate or restore another backup."
         exit 1
     fi
     log "restore complete; every session was revoked. The app is STOPPED: run deploy.sh <image> (or atlas apps start)."

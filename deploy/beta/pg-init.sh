@@ -1,8 +1,14 @@
 #!/usr/bin/env bash
 # Create (idempotently) the private PostgreSQL for the beta: network, volumes, container, roles, database.
-#   pg-init.sh IMAGE        IMAGE = the BeanLog image (it prints the role/database bootstrap SQL)
+#   pg-init.sh IMAGE        IMAGE = the BeanLog image; it prints the database bootstrap SQL (app.ops.pg_roles).
+#                           The roles are not taken from it: lib.sh (ensure_roles) creates or verifies all four on
+#                           every run, so an older cluster gets beanlog_identity before the first migration that
+#                           needs it, whichever IMAGE this script is given.
 # - PostgreSQL runs as the plain container beanlog-pg on atlas-network ONLY: no published port, TLS with a
-#   private CA, scram-sha-256, three separate roles (owner / runtime / maintenance), fsync on.
+#   private CA, scram-sha-256, four roles (owner / identity / runtime / maintenance), fsync on.
+# - Bind parameters are never written to the server log: tokens, password candidates and invite codes reach the
+#   server as parameters (docs/postgresql.md section 3). A new container is created with that setting, and every
+#   run refuses to continue while the container still logs them.
 # - It is deliberately not an Atlas app (finding A-4: Atlas has no database type and no stop timeout);
 #   Docker's restart policy brings it back after a reboot, --stop-timeout 60 lets it checkpoint (A-5).
 set -euo pipefail
@@ -53,25 +59,30 @@ if ! docker inspect "$PG_NAME" >/dev/null 2>&1; then
         -c ssl_min_protocol_version=TLSv1.2 -c password_encryption=scram-sha-256 \
         -c max_connections=40 -c shared_buffers=128MB -c effective_cache_size=256MB -c work_mem=4MB -c maintenance_work_mem=64MB \
         -c idle_in_transaction_session_timeout=60000 -c log_checkpoints=on -c log_min_duration_statement=1000 \
+        -c log_parameter_max_length=0 -c log_parameter_max_length_on_error=0 \
         -c log_line_prefix='%m [%p] %u@%d ' >/dev/null
     log "started $PG_NAME ($BETA_PG_IMAGE)"
 fi
 wait_for 90 "PostgreSQL" docker exec "$PG_NAME" pg_isready -q -U postgres
 
-if [ "$(pg_psql -d postgres -At -c "select count(*) from pg_roles where rolname='beanlog_owner'")" = 0 ]; then
-    log "bootstrapping roles and database (passwords go through stdin, never argv)"
-    {
-        for r in owner app maint; do printf "\\\\set beanlog_%s_password '%s'\n" "$r" "$(cat "$SECRETS/master/pg-$r.pass")"; done
-        docker run --rm --network none --user 10001:10001 --read-only --cap-drop ALL --entrypoint python "$IMAGE" \
-            -m app.ops.pg_roles --database "$PG_DB"
-        cat <<'SQL'
-\connect postgres
-ALTER ROLE beanlog_app CONNECTION LIMIT 20;
-ALTER ROLE beanlog_owner CONNECTION LIMIT 5;
-ALTER ROLE beanlog_maint CONNECTION LIMIT 5;
-SQL
-    } | pg_psql -d postgres
+# The flags above only reach a container this script created. One that predates them (or was started by hand) would
+# still log the bind parameters of every statement slower than one second and of every failing one, so the value in
+# effect is checked on every run and the script stops until the container has been created again.
+for setting in log_parameter_max_length log_parameter_max_length_on_error; do
+    value="$(pg_psql -d postgres -At -c "SHOW $setting")"
+    [ "$value" = 0 ] || die "$PG_NAME logs statement parameters ($setting is $value, must be 0). With the app stopped: docker stop $PG_NAME && docker rm $PG_NAME, then run pg-init.sh again; the data volume $VOL_PG stays (operator-runbook.md, 'Image pinning')"
+done
+
+ensure_roles
+
+# The database is created once, with the ownership and grants the image's app.ops.pg_roles defines. Its role
+# statements are left out: ensure_roles has just made all four roles, with the attributes verified.
+databases="$(pg_psql -d postgres -At -c "select count(*) from pg_database where datname = '$PG_DB'")"
+if [ "$databases" = 0 ]; then
+    log "creating database $PG_DB (ownership and grants from the image's app.ops.pg_roles)"
+    docker run --rm --network none --user 10001:10001 --read-only --cap-drop ALL --entrypoint python "$IMAGE" \
+        -m app.ops.pg_roles --database "$PG_DB" | grep -vE '^(CREATE ROLE |GRANT beanlog_[a-z_]+ TO )' | pg_psql -d postgres
 else
-    log "roles already exist; bootstrap skipped"
+    log "database $PG_DB already exists; not touched"
 fi
 log "PostgreSQL ready: $(docker exec "$PG_NAME" postgres --version)"

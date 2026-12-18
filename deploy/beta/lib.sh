@@ -87,6 +87,74 @@ current_image() { [ -s "$BETA_STATE/current" ] && cat "$BETA_STATE/current" || t
 
 pg_psql() { docker exec -i "$PG_NAME" psql -U postgres -v ON_ERROR_STOP=1 -X -q "$@"; }
 
+# The four roles of app.ops.pg_roles (docs/postgresql.md section 3), ensured on EVERY call: each is created when
+# missing, then all four are verified against the attributes and the single membership the module defines. A role
+# that exists with other attributes, or an extra membership, is reported and nothing is changed; an existing password
+# is never replaced (secrets.sh rotate does that). Passwords travel as psql variables on stdin, never in argv, a file
+# or the server log. pg-init.sh and restore.sh both call it, so a cluster created before beanlog_identity existed
+# gets that role before the first migration or restore that needs it.
+ensure_roles() {
+    local r problems
+    for r in owner app maint; do
+        [ -s "$SECRETS/master/pg-$r.pass" ] || die "missing $SECRETS/master/pg-$r.pass (run pg-init.sh first)"
+    done
+    {
+        for r in owner app maint; do printf "\\\\set beanlog_%s_password '%s'\n" "$r" "$(cat "$SECRETS/master/pg-$r.pass")"; done
+        cat <<'SQL'
+-- A CREATE ROLE statement carries its password as statement text, which log_parameter_max_length does not cover:
+-- for the three statements below neither durations nor failing statements are logged.
+SET log_min_duration_statement = -1;
+SET log_min_error_statement = panic;
+SELECT format('CREATE ROLE beanlog_owner LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT PASSWORD %L', :'beanlog_owner_password')
+WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'beanlog_owner')
+\gexec
+SELECT format('CREATE ROLE beanlog_app LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT PASSWORD %L', :'beanlog_app_password')
+WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'beanlog_app')
+\gexec
+SELECT format('CREATE ROLE beanlog_maint LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION BYPASSRLS NOINHERIT PASSWORD %L', :'beanlog_maint_password')
+WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'beanlog_maint')
+\gexec
+RESET log_min_duration_statement;
+RESET log_min_error_statement;
+SELECT 'CREATE ROLE beanlog_identity NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS NOINHERIT'
+WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'beanlog_identity')
+\gexec
+SELECT 'GRANT beanlog_identity TO beanlog_owner'
+WHERE NOT EXISTS (SELECT 1 FROM pg_auth_members m JOIN pg_roles g ON g.oid = m.roleid JOIN pg_roles s ON s.oid = m.member
+                   WHERE g.rolname = 'beanlog_identity' AND s.rolname = 'beanlog_owner')
+\gexec
+ALTER ROLE beanlog_app CONNECTION LIMIT 20;
+ALTER ROLE beanlog_owner CONNECTION LIMIT 5;
+ALTER ROLE beanlog_maint CONNECTION LIMIT 5;
+SQL
+    } | pg_psql -d postgres
+    problems="$(pg_psql -d postgres -At <<'SQL'
+SELECT 'role ' || v.name || ' is missing'
+  FROM (VALUES ('beanlog_owner'), ('beanlog_app'), ('beanlog_maint'), ('beanlog_identity')) v(name)
+ WHERE NOT EXISTS (SELECT 1 FROM pg_roles r WHERE r.rolname = v.name)
+UNION ALL
+SELECT 'role ' || rolname || ' has attributes app.ops.pg_roles does not define'
+  FROM pg_roles
+ WHERE rolname IN ('beanlog_owner', 'beanlog_app', 'beanlog_maint', 'beanlog_identity')
+   AND (rolcanlogin <> (rolname <> 'beanlog_identity')
+        OR rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolinherit
+        OR rolbypassrls <> (rolname = 'beanlog_maint')
+        OR (rolcanlogin AND rolpassword IS NULL))
+UNION ALL
+SELECT pg_get_userbyid(m.member) || ' is a member of ' || pg_get_userbyid(m.roleid) || ', a membership app.ops.pg_roles does not grant'
+  FROM pg_auth_members m
+ WHERE (left(pg_get_userbyid(m.roleid), 8) = 'beanlog_' OR left(pg_get_userbyid(m.member), 8) = 'beanlog_')
+   AND NOT (pg_get_userbyid(m.roleid) = 'beanlog_identity' AND pg_get_userbyid(m.member) = 'beanlog_owner' AND NOT m.admin_option)
+UNION ALL
+SELECT 'beanlog_owner is not a member of beanlog_identity'
+ WHERE NOT EXISTS (SELECT 1 FROM pg_auth_members m JOIN pg_roles g ON g.oid = m.roleid JOIN pg_roles s ON s.oid = m.member
+                    WHERE g.rolname = 'beanlog_identity' AND s.rolname = 'beanlog_owner')
+SQL
+    )"
+    [ -z "$problems" ] || die "database roles differ from app.ops.pg_roles (docs/postgresql.md section 3); nothing was changed: $(printf '%s; ' "$problems")"
+    log "roles ready: beanlog_owner, beanlog_identity, beanlog_app, beanlog_maint (attributes and membership as in app.ops.pg_roles)"
+}
+
 url_runtime() { printf 'postgresql+psycopg://beanlog_app@%s:5432/%s?sslmode=verify-full&sslrootcert=/secrets/ca.crt' "$PG_NAME" "${1:-$PG_DB}"; }
 url_owner()   { printf 'postgresql+psycopg://beanlog_owner@%s:5432/%s?sslmode=verify-full&sslrootcert=/secrets/ca.crt' "$PG_NAME" "${1:-$PG_DB}"; }
 url_maint()   { printf 'postgresql+psycopg://beanlog_maint@%s:5432/%s?sslmode=verify-full&sslrootcert=/secrets/ca.crt' "$PG_NAME" "${1:-$PG_DB}"; }
