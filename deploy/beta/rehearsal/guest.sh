@@ -211,7 +211,7 @@ class H(http.server.BaseHTTPRequestHandler):
 http.server.ThreadingHTTPServer(("127.0.0.1", 8099), H).serve_forever()
 PY
     python3 -I $WORK/echo.py & EP=$!
-    sed -e 's|__HOST__|echo.localhost|' -e 's|^__TLS_LINE__$|\ttls internal|' -e 's|^__EMAIL_LINE__$|\tadmin off\n\tskip_install_trust\n\thttp_port 8081\n\thttps_port 8443\n\tstorage file_system /var/lib/beanlog-rehearsal/caddy-echo|' -e 's|127.0.0.1:8080|127.0.0.1:8099|' $B/caddy/Caddyfile.tmpl > $WORK/Caddyfile.echo
+    sed -e 's|__HOST__|echo.localhost|' -e 's|^__TLS_LINE__$|\ttls internal|' -e 's|^__EMAIL_LINE__$|\tadmin off\n\tskip_install_trust\n\thttp_port 8081\n\thttps_port 8443\n\tstorage file_system /var/lib/beanlog-rehearsal/caddy-echo|' -e 's|__ATLAS_PROXY_ADDR__|127.0.0.1:8099|' $B/caddy/Caddyfile.tmpl > $WORK/Caddyfile.echo
     caddy run --config $WORK/Caddyfile.echo --adapter caddyfile >$WORK/caddy-echo.log 2>&1 & CP=$!
     for _ in $(seq 1 20); do curl -sk -m 2 --resolve echo.localhost:8443:127.0.0.1 https://echo.localhost:8443/ >/dev/null 2>&1 && break; sleep 1; done
     got="$(curl -sk -m 5 --resolve echo.localhost:8443:127.0.0.1 -H 'X-Forwarded-For: 1.2.3.4' -H 'X-Forwarded-Proto: http' -H 'X-Real-IP: 5.6.7.8' -H 'Forwarded: for=9.9.9.9' -H 'X-Forwarded-Host: evil.example' -H 'X-Forwarded-Port: 1' https://echo.localhost:8443/)"
