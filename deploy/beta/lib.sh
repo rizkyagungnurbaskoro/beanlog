@@ -85,16 +85,40 @@ atlasctl() {
       exec /usr/local/bin/atlas "$@" )
 }
 
-# Atlas may bind its loopback proxy to a rehearsal-specific port. The controller
-# environment is root-only; read only this non-secret setting and keep the
-# production default aligned with Atlas when it is absent.
-atlas_proxy_url() {
+# Atlas may bind its loopback proxy to a rehearsal-specific port. Read the
+# non-secret setting from the same source for both Caddy and deploy probes.
+atlas_proxy_addr() {
     local addr="${ATLAS_PROXY_ADDR:-}"
     if [ -z "$addr" ] && [ -r "$ATLAS_ENV" ]; then
         addr="$(sed -n 's/^ATLAS_PROXY_ADDR=//p' "$ATLAS_ENV" | tail -1)"
     fi
     addr="${addr:-127.0.0.1:8080}"
-    printf 'http://%s' "$addr"
+
+    local first="${addr:0:1}" last="${addr: -1}"
+    if { [ "$first" = '"' ] && [ "$last" = '"' ]; } || { [ "$first" = "'" ] && [ "$last" = "'" ]; }; then
+        addr="${addr:1:${#addr}-2}"
+    fi
+
+    local host port port_num
+    if [[ "$addr" =~ ^127\.0\.0\.1:([0-9]{1,5})$ ]]; then
+        host=127.0.0.1
+    elif [[ "$addr" =~ ^\[::1\]:([0-9]{1,5})$ ]]; then
+        host='[::1]'
+    else
+        die "ATLAS_PROXY_ADDR must use loopback 127.0.0.1 or [::1] and a numeric port from 1 to 65535"
+    fi
+    port="${BASH_REMATCH[1]}"
+    port_num=$((10#$port))
+    [ "$port_num" -ge 1 ] && [ "$port_num" -le 65535 ] \
+        || die "ATLAS_PROXY_ADDR port must be between 1 and 65535"
+    case "$port_num" in
+        8012|9000|5432) die "ATLAS_PROXY_ADDR port $port_num is reserved" ;;
+    esac
+    printf '%s:%s' "$host" "$port_num"
+}
+
+atlas_proxy_url() {
+    printf 'http://%s' "$(atlas_proxy_addr)"
 }
 
 current_image() { [ -s "$BETA_STATE/current" ] && cat "$BETA_STATE/current" || true; }
