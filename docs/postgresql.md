@@ -131,11 +131,22 @@ second step restores only the same account and guess until expiry. It cannot
 authorize a different guess. Each new guess costs a committed charge. A
 committed verification consumes the row, including on a mismatch.
 
+The charge transaction also writes `login_attempt_reserved` to `auth_event`.
+It records the user ID when the email matches an account and `NULL` otherwise;
+it never records the email, candidate or digest. A refused reservation writes
+no event. Because this event commits with the charge, rolling back a later
+verification cannot erase evidence that a guess was charged (R1, fixed in
+`c48ba6e2d709`).
+
 A correct digest is a hash of the verifier. The runtime cannot read or write
 the table directly. Each reservation call removes up to 64 expired rows.
-Expired rows cannot authorize a comparison, but may remain on disk during
-idle periods and in encrypted backups. Live restore discards pending attempts.
-The SQLite API keeps its existing in-process verification and throttling.
+Expired rows cannot authorize a comparison. The encrypted backup excludes
+only `auth_login_attempt` table data (`--exclude-table-data=public.auth_login_attempt`);
+its snapshot metadata records zero rows to match the archive. The schema, owner,
+FORCE RLS and grants remain available on restore, but the restored table
+contains no reservations (R3, fixed here). Restore verification continues to
+check the schema and ownership, and post-restore cleanup deletes any attempts
+and reports `attempts_deleted`. The SQLite API keeps its existing in-process verification and throttling.
 It has no database reservation protocol. Only failed HTTP logins charge the
 per-client budget because the API knows the request source. A verifier rehash
 writes an audit event. The database caps exports at three per 15 minutes.
@@ -144,11 +155,13 @@ Production preflight requires both `log_parameter_max_length` and
 `log_parameter_max_length_on_error` to be zero on the runtime connection.
 Keep parameter logging disabled on clients and proxies too. Use TLS and
 keep operator and migration credentials separate from the web process.
-A caller can still exhaust another account's budget, abandon reservations,
-or roll back verification audit events. A crash between phases leaves a
-charge. Public salt parameters can reveal whether an email is registered.
-Keep the HTTP limits, ORM criteria and SQL guard. H1 remains open pending
-independent review.
+R2 remains an accepted closed-beta residual: a caller can exhaust another
+account's five-guess budget for 15 minutes. Operators can clear it with
+`deploy/beta/ops.sh unlock EMAIL`; the runtime cannot erase its own charges.
+An abandoned reservation or a crash between phases leaves a charge by design.
+Public salt parameters can reveal whether an email is registered. H1-R is
+closed by the independent review in `BL-T1R2-review.md`; see also the current
+status in `docs/beta-readiness.md`.
 
 ### Account purge
 
