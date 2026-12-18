@@ -432,6 +432,40 @@ def test_refresh_during_read_fails_loudly(api):
 
 
 @pytest.mark.serial
+def test_login_attempt_waits_for_account_before_locking_throttle(api):
+    from concurrent.futures import ThreadPoolExecutor
+    import time
+    from tests.test_pg_concurrency import DEADLINE_S
+
+    key = tokens.digest(api.account_email)
+    with runtime() as budget:
+        assert budget.execute("SELECT public.bl_budget('login_account',%s,true)", (key,)).fetchone() == (None,)
+        budget.commit()
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        with psycopg.connect(dbraw._pg_dsn(get_settings().resolved_migration_database_url)) as holder, runtime() as reserve:
+            holder.execute("SELECT id FROM user_account WHERE email_normalized=%s FOR UPDATE",
+                           (api.account_email,)).fetchone()
+            future = pool.submit(
+                lambda: reserve.execute("SELECT public.bl_login_attempt(%s,%s)",
+                                        (api.account_email, tokens.digest("wrong"))).fetchone()[0]
+            )
+            deadline = time.monotonic() + DEADLINE_S
+            while not holder.execute("SELECT pg_backend_pid()=ANY(pg_blocking_pids(%s))",
+                                      (reserve.info.backend_pid,)).fetchone()[0]:
+                assert time.monotonic() < deadline and not future.done()
+                time.sleep(0.005)
+            assert holder.execute("UPDATE auth_throttle SET failures=failures "
+                                  "WHERE scope='login_account' AND key_hash=%s", (key,)).rowcount == 1
+            holder.commit()
+            assert future.result(timeout=DEADLINE_S) is None
+            reserve.commit()
+
+    assert dbraw.read("SELECT failures FROM auth_throttle WHERE scope='login_account' AND key_hash=?",
+                      (key,)) == [(2,)]
+
+
+@pytest.mark.serial
 @pytest.mark.parametrize("operation", ["password", "purge"])
 def test_password_waiting_on_account_does_not_hold_session_lock(api, operation):
     from concurrent.futures import ThreadPoolExecutor
