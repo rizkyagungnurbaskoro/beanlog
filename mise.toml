@@ -1,6 +1,5 @@
 # Tool versions for agents and humans. Installed versions only; nothing here triggers an install.
-# Python 3.12 matches the production image (python:3.12-slim). Node: the image builds with Node 24, only Node 26 is
-# installed locally; task BL-T4 in docs/agent-handover.md checks the gap, so this pins what the beta checkpoint was tested on.
+# Python 3.12 matches the production image (python:3.12-slim). Node 24 matches the frontend build image.
 [tools]
 python = "3.12"
-node = "26"
+node = "24"
