@@ -33,8 +33,9 @@ RUN apt-get update \
     && chown 10001:10001 /data \
     && chmod 0750 /data
 WORKDIR /app
-COPY backend/requirements.txt ./
-RUN pip install -r requirements.txt && pip check
+COPY backend/requirements.lock.txt ./
+RUN python -m pip install --require-hashes --only-binary=:all: \
+    -r requirements.lock.txt && python -m pip check
 COPY backend/alembic.ini ./
 COPY backend/alembic ./alembic
 COPY backend/alembic_postgresql ./alembic_postgresql

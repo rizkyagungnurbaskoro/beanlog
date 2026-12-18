@@ -5,6 +5,7 @@
 
 # Backend runtime
 !backend/requirements.txt
+!backend/requirements.lock.txt
 !backend/alembic.ini
 !backend/alembic/
 !backend/alembic_postgresql/
