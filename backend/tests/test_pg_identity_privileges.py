@@ -80,6 +80,22 @@ def test_function_boundary(migrated_db):
             assert config == ["search_path=pg_catalog, pg_temp"], name
 
 
+@pytest.mark.parametrize("damage,name", [
+    ("GRANT EXECUTE ON FUNCTION public.bl_reset TO beanlog_app", "bl_reset"),
+    ("GRANT EXECUTE ON FUNCTION public.bl_login TO PUBLIC", "bl_login"),
+    ("REVOKE EXECUTE ON FUNCTION public.bl_bind FROM beanlog_app", "bl_bind"),
+])
+def test_preflight_refuses_unsafe_grants(migrated_db, damage, name):
+    from app.db.session import get_engine
+    from app.ops import pg_schema
+
+    with psycopg.connect(dbraw._pg_dsn(get_settings().resolved_migration_database_url)) as owner:
+        owner.execute("SET LOCAL ROLE beanlog_identity")
+        owner.execute(damage)
+    with get_engine().connect() as conn:
+        assert f"unsafe identity function {name}" in pg_schema.missing_objects(conn)
+
+
 def test_identity_sequences_are_private(migrated_db):
     with runtime() as con:
         for table in ("workspace", "workspace_membership", "user_account", "auth_session",

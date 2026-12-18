@@ -245,7 +245,8 @@ def _missing_objects(cur, pg_schema) -> list[str]:
         " JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname='public' AND NOT t.tgisinternal").fetchall()}
     problems = [f"trigger {t}" for t in sorted(pg_schema.REQUIRED_TRIGGERS) if names.get(t, "D") == "D"]
     forced = {r[0]: (r[1], r[2]) for r in cur.execute(
-        "SELECT relname, relrowsecurity, relforcerowsecurity FROM pg_class WHERE relkind='r'").fetchall()}
+        "SELECT relname, relrowsecurity, relforcerowsecurity FROM pg_class "
+        "WHERE relkind='r' AND relnamespace='public'::regnamespace").fetchall()}
     problems += [f"rls {t}" for t in pg_schema.RLS_TABLES if forced.get(t) != (True, True)]
     return problems
 
@@ -310,6 +311,8 @@ def run(source: Path, target_url: str, photos_from: Optional[Path], photos_to: O
     import psycopg
     from sqlalchemy.engine import make_url
 
+    from app.ops import pg_schema
+
     m = Manifest(dry_run=dry_run, started_at=_now().isoformat())
     if photos_to is not None and photos_from is None:
         raise ImportRefused("--photos-to needs --photos-from")
@@ -366,7 +369,9 @@ def run(source: Path, target_url: str, photos_from: Optional[Path], photos_to: O
             m.sequences = _advance_sequences(cur, order)
             _verify(cur, src, order, expected, m)
             photo_rows = _photo_rows(cur)
-            for t in _rls_tables():
+            # Restore every policy boundary before commit, including identity tables
+            # which have no workspace_id and are outside the product policy.
+            for t in pg_schema.RLS_TABLES:
                 cur.execute(f"ALTER TABLE {t} FORCE ROW LEVEL SECURITY")
             m.photos = _photos(photo_rows, photos_from, None if dry_run else photos_to, copied)
             if dry_run:
@@ -400,12 +405,6 @@ def run(source: Path, target_url: str, photos_from: Optional[Path], photos_to: O
         raise VerificationFailed("the source database changed during the import (was the application running?)")
     m.finished_at = _now().isoformat()
     return m
-
-
-def _rls_tables() -> tuple[str, ...]:
-    from app.ops import pg_schema
-
-    return pg_schema.RLS_TABLES
 
 
 def _identity_sequences(cur) -> list[tuple[str, str]]:

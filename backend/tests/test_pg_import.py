@@ -21,11 +21,12 @@ from alembic.config import Config
 from fastapi.testclient import TestClient
 
 from app.core.config import get_settings
-from app.db.session import reset_db_state
+from app.db.session import get_admin_session_factory, reset_db_state
 from app.identity import service as identity
 from app.main import app
-from app.ops import pg_import
+from app.ops import pg_import, pg_schema
 from app.ops.pg_import import ImportRefused, VerificationFailed
+from tests import dbraw
 from tests.auth_helpers import CSRF, PASSWORD, login
 from tests.helpers import make_coffee
 from tests.inv_helpers import B, consume, mk_bag, post
@@ -181,16 +182,38 @@ def test_import_preserves_everything_and_revokes_sign_in(pg_cluster, target, sou
         assert [c["name"] for c in b.get("/api/v1/coffees").json()["items"]] == ["Bob's coffee"]
     db = __import__("app.db.session", fromlist=["x"]).get_session_factory()()
     try:
-        with pytest.raises(Exception):  # the imported invite can no longer be used
+        with pytest.raises(identity.Forbidden):  # the imported invite can no longer be used
             identity.register(db, email="carol@example.test", password=PASSWORD, invite_code=source["invite"],
                               display_name=None, client_addr="test")
         db.rollback()
-        identity.claim_legacy(db, "legacy@example.test", PASSWORD)  # the unclaimed workspace is claimable
+        with get_admin_session_factory()() as operator:
+            identity.claim_legacy(operator, "legacy@example.test", PASSWORD)
     finally:
         db.close()
     with TestClient(app, headers=CSRF) as c:
         login(c, "legacy@example.test")
         assert [r["name"] for r in c.get("/api/v1/roasters").json()["items"]] == ["Legacy roaster"]
+
+
+_RLS_FLAGS = """
+    SELECT relname, relrowsecurity, relforcerowsecurity FROM pg_catalog.pg_class
+    WHERE relnamespace = 'public'::regnamespace AND relkind = 'r'
+      AND (relrowsecurity OR relforcerowsecurity)
+"""
+
+
+def _assert_all_rls(rows) -> None:
+    flags = {name: (enabled, forced) for name, enabled, forced in rows}
+    assert set(flags) == set(pg_schema.RLS_TABLES) and len(flags) == 39
+    for table in pg_schema.RLS_TABLES:
+        assert flags[table] == (True, True), table
+
+
+def test_committed_import_restores_forced_rls_on_all_tables(pg_cluster, target, source, tmp_path, monkeypatch):
+    result = _run(pg_cluster, target, source, tmp_path / "photos")
+    assert result.status == "committed"
+    _use_pg(monkeypatch, pg_cluster, target, tmp_path / "data")
+    _assert_all_rls(dbraw.read(_RLS_FLAGS))
 
 
 def test_dry_run_writes_nothing(pg_cluster, target, source, tmp_path):
@@ -328,7 +351,4 @@ def _assert_empty(pg_cluster, name: str) -> None:
             con.execute(f"ALTER TABLE {t} NO FORCE ROW LEVEL SECURITY")
             assert con.execute(f"SELECT count(*) FROM {t}").fetchone()[0] == 0, t
         con.rollback()  # restores FORCE
-        forced = con.execute("SELECT count(*) FROM pg_class WHERE relforcerowsecurity").fetchone()[0]
-        from app.ops import pg_schema
-
-        assert forced == len(pg_schema.RLS_TABLES) == 30
+        _assert_all_rls(con.execute(_RLS_FLAGS))

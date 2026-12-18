@@ -41,8 +41,21 @@ SQLITE_TRIGGERS: tuple[str, ...] = (
     *sensory.REQUIRED_TRIGGERS, *identity.REQUIRED_TRIGGERS, *sync.REQUIRED_TRIGGERS,
 )
 REQUIRED_TRIGGERS: frozenset[str] = frozenset(t for t in SQLITE_TRIGGERS if t not in SUPERSEDED)
-RLS_TABLES: tuple[str, ...] = (*identity.OWNED_TABLES, "idempotency_key", *sync.NEW_TABLES)
+WORKSPACE_TABLES: tuple[str, ...] = (*identity.OWNED_TABLES, "idempotency_key", *sync.NEW_TABLES)
 POLICY = "workspace_isolation"
+IDENTITY_TABLES = (
+    "user_account", "workspace", "workspace_membership", "auth_session", "auth_refresh_token",
+    "registration_invite", "recovery_token", "auth_throttle", "auth_event",
+)
+# The importer restores FORCE on this complete set after its transaction-local COPY bypass.
+RLS_TABLES = WORKSPACE_TABLES + IDENTITY_TABLES
+IDENTITY_ENTRY_POINTS = {
+    "bl_principal", "bl_bind", "bl_bound", "bl_lock_workspace", "bl_own_budget", "bl_challenge",
+    "bl_budget", "bl_password", "bl_login", "bl_refresh", "bl_sessions", "bl_revoke", "bl_recover", "bl_register",
+}
+IDENTITY_PRIVATE = {
+    "bl_now", "bl_hash", "bl_live", "bl_access", "bl_proof", "bl_matches", "bl_audit", "bl_reset", "bl_issue",
+}
 
 
 def read_revision(conn: Connection) -> str | None:
@@ -75,12 +88,39 @@ def missing_objects(conn: Connection) -> list[str]:
     policies = {
         (t, p) for t, p in conn.execute(text("SELECT tablename, policyname FROM pg_policies WHERE schemaname = 'public'"))
     }
-    for table in RLS_TABLES:
+    for table in WORKSPACE_TABLES:
         enabled, forced = rls.get(table, (False, False))
         if not enabled or not forced:
             problems.append(f"row-level security not enabled and forced on {table}")
         if (table, POLICY) not in policies:
             problems.append(f"policy {POLICY} missing on {table}")
+    for table in IDENTITY_TABLES:
+        if rls.get(table) != (True, True) or (table, "identity_internal") not in policies:
+            problems.append(f"identity isolation missing on {table}")
+    if not conn.scalar(text("""
+        SELECT NOT (rolcanlogin OR rolsuper OR rolbypassrls OR rolcreaterole OR rolcreatedb
+                    OR rolreplication OR rolinherit OR has_schema_privilege(oid, 'public', 'CREATE'))
+        FROM pg_roles WHERE rolname = 'beanlog_identity'
+    """)):
+        problems.append("missing or unsafe beanlog_identity role")
+    expected = IDENTITY_ENTRY_POINTS | IDENTITY_PRIVATE
+    seen: set[str] = set()
+    for name, protected, executable in conn.execute(text("""
+        SELECT proname,
+            pg_get_userbyid(proowner) = 'beanlog_identity' AND prosecdef
+            AND proconfig = ARRAY['search_path=pg_catalog, pg_temp']
+            AND NOT EXISTS (
+                SELECT FROM aclexplode(coalesce(proacl, acldefault('f', proowner))) a
+                WHERE a.grantee NOT IN (proowner, 'beanlog_app'::regrole)
+            ),
+            has_function_privilege('beanlog_app', oid, 'EXECUTE')
+        FROM pg_proc WHERE pronamespace='public'::regnamespace AND left(proname, 3) = 'bl_'
+    """)):
+        if name in seen or name not in expected or not protected or executable != (name in IDENTITY_ENTRY_POINTS):
+            problems.append(f"unsafe identity function {name}")
+        seen.add(name)
+    for name in sorted(expected - seen):
+        problems.append(f"missing identity function {name}")
     purge = conn.execute(text(
         "SELECT p.prosecdef FROM pg_proc p WHERE p.proname = 'beanlog_purge_account' AND p.pronamespace = 'public'::regnamespace"
     )).scalar()
@@ -114,6 +154,11 @@ def runtime_role_problems(conn: Connection, role: Optional[str] = None) -> list[
         f"SELECT count(*) FROM pg_roles r WHERE r.rolname <> {who} "
         f"AND pg_has_role({who}, r.oid, 'MEMBER') AND (r.rolsuper OR r.rolbypassrls)"
     ), p).scalar()
+    if conn.execute(text(f"""
+        SELECT EXISTS (SELECT FROM pg_roles WHERE rolname='beanlog_identity'
+                       AND pg_has_role({who}, oid, 'MEMBER'))
+    """), p).scalar():
+        problems.append("the runtime database role can assume the identity role")
     if privileged:
         problems.append("the runtime database role is a member of a superuser or BYPASSRLS role")
     if owned:
