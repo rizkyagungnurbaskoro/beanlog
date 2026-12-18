@@ -1,5 +1,6 @@
 # Runtime dependencies of the BeanLog API (installed in the production image).
 # Development and test tools live in requirements-dev.txt.
+# Refresh the hashed production lock from backend/: uv pip compile requirements.txt --universal --python-version 3.12 --generate-hashes --output-file requirements.lock.txt
 alembic==1.20.1
 annotated-doc==0.0.6
 annotated-types==0.8.0

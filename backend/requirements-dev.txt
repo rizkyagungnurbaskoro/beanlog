@@ -1,5 +1,6 @@
 # Development and test dependencies (local venv and CI).
-# Install with: pip install -r requirements-dev.txt
+# Refresh the combined hashed lock from backend/: uv pip compile requirements-dev.txt --universal --python-version 3.12 --generate-hashes --output-file requirements-dev.lock.txt
+# Install with: uv pip install --python .venv/bin/python --require-hashes -r requirements-dev.lock.txt
 -r requirements.txt
 agent-detector==2.0.0
 certifi==2026.11.20

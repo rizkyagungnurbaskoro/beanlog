@@ -3,6 +3,18 @@
 ## Setup
 See README. Python venv lives in `backend/.venv`; Node deps in `frontend/node_modules` (both ignored).
 
+## Python dependency locks
+`backend/requirements.txt` and `backend/requirements-dev.txt` are the exact-version inputs. The production image installs
+the generated `backend/requirements.lock.txt`; development and CI install the combined `backend/requirements-dev.lock.txt`.
+Both generated files carry hashes for every resolved distribution. From `backend/`, refresh them with:
+
+```bash
+uv pip compile requirements.txt --universal --python-version 3.12 --generate-hashes --output-file requirements.lock.txt
+uv pip compile requirements-dev.txt --universal --python-version 3.12 --generate-hashes --output-file requirements-dev.lock.txt
+```
+
+Review the pin diff against both input files and check all supported target platforms before committing a refresh.
+
 ## Verification gates
 | Area | Command |
 |---|---|

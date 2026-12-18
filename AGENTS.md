@@ -25,13 +25,17 @@ recovered decisions, the concurrency rules and the task queue.
 Python 3.12 (the production image is `python:3.12-slim`), FastAPI, SQLAlchemy 2 (sync), Alembic, Pydantic; React 19, TypeScript, Vite.
 Versions come from `mise.toml` and `backend/.python-version`. Python is managed with **uv**; the venv lives at `backend/.venv`.
 ```bash
-cd backend && uv venv --seed --python 3.12 .venv && uv pip install --python .venv/bin/python -r requirements-dev.txt   # setup
+cd backend && uv venv --seed --python 3.12 .venv && uv pip install --python .venv/bin/python --require-hashes -r requirements-dev.lock.txt   # setup
 scripts/test.sh quick tests/test_x.py -k name      # targeted, SQLite
 scripts/test.sh regression                         # full SQLite tier (set BEANLOG_TEST_WORKERS=2 on this Mac)
 scripts/pg-dev.sh up 16 && scripts/test.sh postgresql 16; scripts/pg-dev.sh down 16     # PostgreSQL tier, disposable
 cd frontend && npm ci && npm run lint && npm run typecheck && npm test
 ```
 Run `cd backend && .venv/bin/python -m pip check` after any dependency change. Report only checks you actually ran.
+Refresh the runtime and combined development hash locks from `backend/` with
+`uv pip compile requirements.txt --universal --python-version 3.12 --generate-hashes --output-file requirements.lock.txt`
+and `uv pip compile requirements-dev.txt --universal --python-version 3.12 --generate-hashes --output-file requirements-dev.lock.txt`.
+Review the resolved versions before committing either lock.
 
 ## Security boundaries (non-negotiable)
 - **Personal data:** `backend/data/` (including `beanlog.db` and photos) is the owner's. Never open, read, migrate, copy or delete it. Tests use
