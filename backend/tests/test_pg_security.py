@@ -17,7 +17,7 @@ from app.db.session import get_session_factory, reset_db_state
 from app.library.models import Coffee
 from app.ops import pg_schema
 from tests import dbraw
-from tests.auth_helpers import authed_client, workspace_id_of
+from tests.auth_helpers import access_by_workspace, authed_client, bind_authenticated, workspace_id_of
 from tests.helpers import make_coffee
 from tests.inv_helpers import mk_bag
 
@@ -25,9 +25,9 @@ pytestmark = pytest.mark.postgresql_only
 
 RLS_VIOLATION = "row-level security policy"
 DENIED = "permission denied|must be owner"
-# Identity tables are deliberately outside RLS: sign-in resolves a session by token hash
-# before any workspace is known, and they hold no coffee data. The runtime role's grants
-# on them are narrow (no DELETE on accounts, sessions or memberships).
+# Identity policies are separate from the workspace-owned product tables.
+IDENTITY = {"auth_throttle", "workspace", "user_account", "auth_event", "recovery_token",
+            "registration_invite", "workspace_membership", "auth_session", "auth_refresh_token"}
 IDENTITY_WITH_WORKSPACE = {"workspace_membership", "auth_session"}
 
 
@@ -53,6 +53,8 @@ def _pg(role="app", workspace=None):
     con = psycopg.connect(dbraw._pg_dsn(url))
     if workspace is not None:
         con.execute("SELECT set_config('beanlog.workspace_id', %s, true)", (str(workspace),))
+    if role == "app" and workspace in access_by_workspace:
+        assert con.execute("SELECT public.bl_bind(%s)", (access_by_workspace[workspace],)).fetchone() == (workspace,)
     return con
 
 
@@ -68,9 +70,9 @@ def test_role_attributes(api):
         assert rows["beanlog_app"] == (False, False, False, False, False)
         assert rows["beanlog_owner"] == (False, False, False, False, False)
         assert rows["beanlog_maint"] == (False, True, False, False, False)  # BYPASSRLS, read-mostly
-        members = con.execute("SELECT count(*) FROM pg_auth_members m JOIN pg_roles r ON r.oid = m.roleid"
-                              " WHERE r.rolname LIKE 'beanlog_%'").fetchone()[0]
-        assert members == 0  # no role can assume another
+        members = con.execute("SELECT r.rolname, pg_get_userbyid(m.member) FROM pg_auth_members m "
+                              "JOIN pg_roles r ON r.oid = m.roleid WHERE r.rolname LIKE 'beanlog_%'").fetchall()
+        assert members == [("beanlog_identity", "beanlog_owner")]
         owners = {r[0] for r in con.execute(
             "SELECT DISTINCT pg_get_userbyid(relowner) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace"
             " WHERE n.nspname = 'public'")}
@@ -147,17 +149,19 @@ def test_every_workspace_table_is_under_forced_rls_with_both_clauses(api):
     try:
         with_ws = {r[0] for r in con.execute(
             "SELECT table_name FROM information_schema.columns WHERE table_schema='public' AND column_name='workspace_id'")}
-        assert with_ws - set(pg_schema.RLS_TABLES) == IDENTITY_WITH_WORKSPACE
+        assert with_ws - set(pg_schema.WORKSPACE_TABLES) == IDENTITY_WITH_WORKSPACE
         flags = {r[0]: (r[1], r[2]) for r in con.execute(
             "SELECT relname, relrowsecurity, relforcerowsecurity FROM pg_class WHERE relkind='r'")}
         policies = {r[0]: r[1:] for r in con.execute(
             "SELECT tablename, cmd, permissive, qual, with_check, roles FROM pg_policies WHERE schemaname='public'")}
-        for t in pg_schema.RLS_TABLES:
+        for t in pg_schema.WORKSPACE_TABLES:
             assert flags[t] == (True, True), t
             cmd, permissive, qual, with_check, roles = policies[t]
             assert cmd == "ALL" and permissive == "PERMISSIVE" and roles == ["public"], t
             assert "beanlog_current_workspace()" in qual and "beanlog_current_workspace()" in with_check, t
-        assert set(policies) == set(pg_schema.RLS_TABLES)  # one policy per table, nothing extra
+        assert set(policies) == set(pg_schema.WORKSPACE_TABLES) | IDENTITY
+        for table in IDENTITY:
+            assert flags[table] == (True, True)
     finally:
         con.close()
 
@@ -166,7 +170,7 @@ def test_every_workspace_table_is_under_forced_rls_with_both_clauses(api):
 def test_no_or_foreign_context_sees_nothing(two, context):
     con = _pg("app", workspace=context)
     try:
-        for t in pg_schema.RLS_TABLES:
+        for t in pg_schema.WORKSPACE_TABLES:
             assert con.execute(f"SELECT count(*) FROM {t}").fetchone()[0] == 0, t
     finally:
         con.close()
@@ -180,7 +184,8 @@ def test_no_or_foreign_context_sees_nothing(two, context):
 def test_malformed_context_fails_closed_with_an_error(two):
     import psycopg
 
-    con = _pg("app", workspace="1 OR true")
+    con = _pg("app", workspace=1)
+    con.execute("SET LOCAL beanlog.workspace_id='1 OR true'")
     try:
         with pytest.raises(psycopg.errors.InvalidTextRepresentation):
             con.execute("SELECT count(*) FROM coffee")
@@ -207,7 +212,7 @@ def test_writes_outside_the_context_are_refused(two):
             con.execute("INSERT INTO roaster (workspace_id, public_id, name, is_favorite, created_at, updated_at)"
                         " VALUES (%s, gen_random_uuid(), 'x', FALSE, now(), now())", (two["ws2"],))
         con.rollback()
-        con.execute("SELECT set_config('beanlog.workspace_id', '1', true)")
+        con.execute("SELECT public.bl_bind(%s)", (access_by_workspace[1],))
         assert con.execute("UPDATE coffee SET name='hijack' WHERE id=%s", (two["theirs"],)).rowcount == 0
         assert con.execute("DELETE FROM coffee WHERE id=%s", (two["theirs"],)).rowcount == 0
     finally:
@@ -301,7 +306,7 @@ def _ctx(db) -> tuple:
 def test_workspace_context_never_survives_on_a_pooled_connection(one_connection, two):
     factory = one_connection
     db = factory()
-    bind_workspace(db, 1)
+    bind_authenticated(db, 1)
     pid, ctx = _ctx(db)
     assert ctx == "1" and [c.name for c in db.scalars(select(Coffee))] == ["Mine"]
     db.commit()
@@ -310,7 +315,7 @@ def test_workspace_context_never_survives_on_a_pooled_connection(one_connection,
     db.close()
 
     db = factory()  # next request, same physical connection, other workspace
-    bind_workspace(db, two["ws2"])
+    bind_authenticated(db, two["ws2"])
     pid3, ctx3 = _ctx(db)
     assert pid3 == pid and ctx3 == str(two["ws2"])
     assert [c.name for c in db.scalars(select(Coffee))] == ["Theirs"]
@@ -330,7 +335,7 @@ def test_connection_is_clean_after_an_exception(one_connection, two):
 
     factory = one_connection
     db = factory()
-    bind_workspace(db, 1)
+    bind_authenticated(db, 1)
     pid, _ = _ctx(db)
     with pytest.raises(Exception) as exc:
         db.execute(text("SELECT 1/0"))
@@ -338,7 +343,7 @@ def test_connection_is_clean_after_an_exception(one_connection, two):
     db.close()  # rolled back, connection back in the pool
 
     db = factory()
-    bind_workspace(db, two["ws2"])
+    bind_authenticated(db, two["ws2"])
     pid2, ctx = _ctx(db)
     assert pid2 == pid and ctx == str(two["ws2"])
     assert [c.name for c in db.scalars(select(Coffee))] == ["Theirs"]
@@ -357,10 +362,10 @@ def test_binding_after_the_transaction_started_is_refused(one_connection):
 
 GRANTS = {  # table: (runtime role, maintenance role); pinned so a new table needs deliberate grants
     "alembic_version": ("SELECT", "SELECT"),
-    "auth_event": ("INSERT,SELECT", "DELETE,INSERT,SELECT,UPDATE"),
-    "auth_refresh_token": ("INSERT,SELECT,UPDATE", "DELETE,INSERT,SELECT,UPDATE"),
-    "auth_session": ("INSERT,SELECT,UPDATE", "DELETE,INSERT,SELECT,UPDATE"),
-    "auth_throttle": ("DELETE,INSERT,SELECT,UPDATE", "DELETE,INSERT,SELECT,UPDATE"),
+    "auth_event": ("", "DELETE,INSERT,SELECT,UPDATE"),
+    "auth_refresh_token": ("", "DELETE,INSERT,SELECT,UPDATE"),
+    "auth_session": ("", "DELETE,INSERT,SELECT,UPDATE"),
+    "auth_throttle": ("DELETE", "DELETE,INSERT,SELECT,UPDATE"),
     "brew_correction_grant": ("DELETE,INSERT,SELECT", "SELECT"),
     "brew_experiment": ("DELETE,INSERT,SELECT,UPDATE", "SELECT"),
     "brew_observation": ("INSERT,SELECT", "SELECT"),  # Phase 7C: UPDATE only on columns (SYNC_COLUMNS)
@@ -387,15 +392,15 @@ GRANTS = {  # table: (runtime role, maintenance role); pinned so a new table nee
     "recipe": ("DELETE,INSERT,SELECT,UPDATE", "SELECT"),
     "recipe_step": ("DELETE,INSERT,SELECT", "SELECT"),
     "recipe_version": ("DELETE,INSERT,SELECT", "SELECT"),
-    "recovery_token": ("INSERT,SELECT,UPDATE", "DELETE,INSERT,SELECT,UPDATE"),
-    "registration_invite": ("INSERT,SELECT,UPDATE", "DELETE,INSERT,SELECT,UPDATE"),
+    "recovery_token": ("", "DELETE,INSERT,SELECT,UPDATE"),
+    "registration_invite": ("", "DELETE,INSERT,SELECT,UPDATE"),
     "roaster": ("DELETE,INSERT,SELECT,UPDATE", "SELECT"),
     "tasting": ("DELETE,INSERT,SELECT,UPDATE", "SELECT"),
-    "user_account": ("INSERT,SELECT,UPDATE", "DELETE,INSERT,SELECT,UPDATE"),
+    "user_account": ("", "DELETE,INSERT,SELECT,UPDATE"),
     "visit": ("DELETE,INSERT,SELECT,UPDATE", "SELECT"),
     "visit_photo": ("DELETE,INSERT,SELECT,UPDATE", "SELECT"),
-    "workspace": ("INSERT,SELECT,UPDATE", "DELETE,INSERT,SELECT,UPDATE"),
-    "workspace_membership": ("INSERT,SELECT", "DELETE,INSERT,SELECT,UPDATE"),
+    "workspace": ("SELECT", "DELETE,INSERT,SELECT,UPDATE"),
+    "workspace_membership": ("", "DELETE,INSERT,SELECT,UPDATE"),
 }
 
 
@@ -453,13 +458,13 @@ def test_grant_matrix_is_exactly_as_designed(api):
             " count(*) FILTER (WHERE has_sequence_privilege('beanlog_maint', c.oid, 'SELECT'))"
             " FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relkind = 'S'"
         ).fetchone()
-        assert seq[0] > 0 and seq[0] == seq[1] == seq[2]
+        assert seq[0] > 0 and seq[0] == seq[2] and seq[0] - seq[1] == len(IDENTITY) - 1
     finally:
         con.close()
 
 
 @pytest.mark.serial  # GRANTs a role membership cluster-wide for the duration of the test
-@pytest.mark.parametrize("granted", ["beanlog_maint", "beanlog_owner"])
+@pytest.mark.parametrize("granted", ["beanlog_maint", "beanlog_owner", "beanlog_identity"])
 def test_preflight_check_refuses_a_runtime_role_that_can_set_role(api, pg_cluster, granted):
     """NOINHERIT hides a membership from 'USAGE', but SET ROLE would still bypass RLS (via
     maint) or disable it (via owner). The runtime-role check must refuse both."""

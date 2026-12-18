@@ -97,7 +97,7 @@ def test_delete_purges_everything_of_the_account_and_nothing_of_another(migrated
 
 def test_the_same_email_can_register_again_with_an_empty_workspace(migrated_db, monkeypatch):
     from app.core.config import get_settings
-    from app.db.session import get_session_factory
+    from app.db.session import get_admin_session_factory
     from app.identity import service
 
     with authed_client() as a:
@@ -106,7 +106,7 @@ def test_the_same_email_can_register_again_with_an_empty_workspace(migrated_db, 
         assert _delete(a).status_code == 204
     monkeypatch.setenv("BEANLOG_REGISTRATION", "invite")
     get_settings.cache_clear()
-    db = get_session_factory()()
+    db = get_admin_session_factory()()
     try:
         code = service.create_invite(db, email=email)
     finally:

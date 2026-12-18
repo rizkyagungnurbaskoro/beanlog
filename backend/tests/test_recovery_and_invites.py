@@ -8,7 +8,7 @@ from sqlalchemy import select
 
 from app.core import clock as clock_mod
 from app.core.config import get_settings
-from app.db.session import get_session_factory
+from app.db.session import get_admin_session_factory
 from app.identity import admin, service, tokens
 from app.identity.models import AuthEvent, AuthSession, RecoveryToken
 from app.main import app
@@ -26,13 +26,16 @@ def web(migrated_db):
 
 @pytest.fixture
 def now(monkeypatch):
-    state = {"t": clock_mod.utcnow()}
+    from tests.auth_helpers import IdentityClock
+
+    state = IdentityClock()
+    state["t"] = clock_mod.utcnow()
     monkeypatch.setattr(clock_mod, "utcnow", lambda: state["t"])
     return state
 
 
 def _db():
-    return get_session_factory()()
+    return get_admin_session_factory()()
 
 
 def _issue(email: str, ttl: timedelta = timedelta(hours=1)) -> str:

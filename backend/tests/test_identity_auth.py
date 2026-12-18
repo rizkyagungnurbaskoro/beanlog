@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 
 from app.core import clock as clock_mod
-from app.db.session import get_session_factory
+from app.db.session import get_admin_session_factory
 from app.identity import passwords, service, tokens
 from app.identity.models import AuthEvent, AuthSession, UserAccount
 from app.main import app
@@ -31,13 +31,16 @@ def web(migrated_db):
 @pytest.fixture
 def now(monkeypatch):
     """Advanceable identity clock (only app.core.clock.utcnow is used by identity)."""
-    state = {"t": clock_mod.utcnow()}
+    from tests.auth_helpers import IdentityClock
+
+    state = IdentityClock()
+    state["t"] = clock_mod.utcnow()
     monkeypatch.setattr(clock_mod, "utcnow", lambda: state["t"])
     return state
 
 
 def _db():
-    return get_session_factory()()
+    return get_admin_session_factory()()
 
 
 def _mobile_login(c, email, password=PASSWORD, label="iPhone"):
@@ -92,7 +95,7 @@ def test_email_normalisation_and_db_uniqueness(migrated_db):
         assert getattr(exc.value, "code", "") == "account_unavailable"
     finally:
         db.close()
-    con = dbraw.raw()
+    con = dbraw.raw(role="owner")
     with pytest.raises(dbraw.IntegrityError):
         con.execute("INSERT INTO user_account (public_id,email,email_normalized,password_hash,password_changed_at,created_at,updated_at) "
                     "VALUES ('00000000-0000-7000-8000-0000000000a1','a','owner@example.test','$argon2id$x','2026-01-01','2026-01-01','2026-01-01')")
@@ -426,7 +429,7 @@ def test_api_responses_are_not_cacheable(api):
 def test_legacy_workspace_is_unreachable_until_claimed(migrated_db):
     """`migrated_db` creates workspace 1 unclaimed: no session can reach it, and a new
     account gets its own empty workspace, never the legacy one."""
-    con = dbraw.raw()
+    con = dbraw.raw(role="owner")
     con.execute("INSERT INTO roaster (workspace_id, public_id, name, is_favorite, created_at, updated_at) "
                 "VALUES (1, '00000000-0000-7000-8000-00000000abcd', 'Legacy', FALSE, '2025-01-01', '2025-01-01')")
     con.commit()

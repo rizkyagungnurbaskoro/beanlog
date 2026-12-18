@@ -353,7 +353,7 @@ def test_concurrent_refresh_with_one_token_rotates_once_and_keeps_the_session(mi
     email = new_account()
     with TestClient(app, headers=CSRF) as c:
         t1 = c.post(L, json={"email": email, "password": PASSWORD, "client": "mobile", "device_label": "a"}).json()
-    gate = Gate(monkeypatch, identity, "_issue")
+    gate = Gate(monkeypatch, identity.pg, "issue")
     use = lambda: TestClient(app, headers=CSRF).post(REFRESH, json={"refresh_token": t1["refresh_token"]})  # noqa: E731
     r1, r2 = first_then_rest(gate, use, [use], namespace=IDENTITY_LOCK_NS)
     assert r1.status_code == 200 and r2.status_code == 200, (r1.text, r2.text)  # second inside the grace window

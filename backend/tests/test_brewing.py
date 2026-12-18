@@ -4,7 +4,7 @@ reviews, experiments, recommendations and comparisons."""
 import sqlite3
 import threading
 
-from app.db.ownership import bind_workspace
+from tests.auth_helpers import bind_authenticated
 
 import pytest
 
@@ -233,7 +233,7 @@ def test_concurrent_completion_deducts_once(api):
 
     def worker(i: int) -> None:
         db = get_session_factory()()
-        bind_workspace(db, 1)
+        bind_authenticated(db, 1)
         try:
             barrier.wait()
             sessions.complete_session(db, f"conc-key-{i:04d}", draft["id"], SessionComplete(dose_mg=15_000))

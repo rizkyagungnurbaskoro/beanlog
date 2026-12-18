@@ -160,14 +160,17 @@ def test_invites_can_be_listed_and_revoked_and_a_revoked_code_is_refused(seeded,
 
 
 def test_unlock_clears_a_locked_account(seeded):
-    db = get_admin_session_factory()()
+    from app.db.session import get_session_factory
+
+    db = get_session_factory()()
     try:
         for _ in range(service.LOGIN_ACCOUNT_LIMIT):
             with pytest.raises(service.AppError):
                 service.login(db, email=seeded["email"], password="wrong wrong wrong", client="web", device_label=None, client_addr="10.0.0.9")
         with pytest.raises(service.TooManyAttempts):
             service.login(db, email=seeded["email"], password="wrong wrong wrong", client="web", device_label=None, client_addr="10.0.0.9")
-        service.unlock_account(db, seeded["email"])
+        with get_admin_session_factory()() as operator:
+            service.unlock_account(operator, seeded["email"])
         with pytest.raises(service.AppError) as e:
             service.login(db, email=seeded["email"], password="wrong wrong wrong", client="web", device_label=None, client_addr="10.0.0.8")
         assert not isinstance(e.value, service.TooManyAttempts)

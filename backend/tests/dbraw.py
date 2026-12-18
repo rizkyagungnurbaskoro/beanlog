@@ -91,6 +91,10 @@ def connect(workspace_id: int | None = 1) -> Iterator[_Conn]:
     with psycopg.connect(_pg_dsn(get_settings().resolved_database_url)) as con:
         con.execute("SET TimeZone = 'UTC'")
         con.execute("SELECT set_config('beanlog.workspace_id', %s, true)", ("" if workspace_id is None else str(workspace_id),))
+        from tests.auth_helpers import access_by_workspace
+
+        if workspace_id in access_by_workspace:
+            con.execute("SELECT public.bl_bind(%s)", (access_by_workspace[workspace_id],))
         yield _Conn(con)
 
 
@@ -160,6 +164,10 @@ def raw(workspace_id: int = 1, role: str = "app") -> _Raw:
     con.execute("SET TimeZone = 'UTC'")
     con.execute("SELECT set_config('beanlog.workspace_id', %s, false)", (str(workspace_id),))
     con.autocommit = False
+    if role == "app":
+        from tests.auth_helpers import access_by_workspace
+
+        con.execute("SELECT public.bl_bind(%s)", (access_by_workspace[workspace_id],))
     return _Raw(con, True)
 
 

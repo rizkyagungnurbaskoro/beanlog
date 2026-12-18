@@ -60,10 +60,10 @@ def test_cli(api, capsys):
 def test_post_restore_expires_unused_invites(api):
     """An invite consumed after the backup was taken is unused again in the restored copy:
     every unused invite is expired, so none can be replayed."""
-    from app.db.session import get_session_factory
+    from app.db.session import get_admin_session_factory
     from app.identity import service
 
-    db = get_session_factory()()
+    db = get_admin_session_factory()()
     try:
         service.create_invite(db)
     finally:

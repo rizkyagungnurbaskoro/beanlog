@@ -246,6 +246,9 @@ def migrated_db(isolated_db, request):
 
             shutil.copyfile(request.getfixturevalue("sqlite_template"), target)  # mode: default, writable
     reset_db_state()  # fresh engine for the app under test
+    from tests.auth_helpers import access_by_workspace
+
+    access_by_workspace.clear()
     return seed_fixture_workspace()
 
 
@@ -254,7 +257,7 @@ def seed_fixture_workspace():
     claims it. Other synthetic accounts get their own workspaces."""
     from sqlalchemy import text as _text
 
-    engine = get_engine()
+    engine = owner_engine() if PG_MODE else get_engine()
     with engine.begin() as conn:
         conn.execute(_text(
             "INSERT INTO workspace (id, public_id, name, kind, legacy_unclaimed, created_at) "
@@ -268,13 +271,11 @@ def seed_fixture_workspace():
 
 
 def raw_engine(workspace_id: int = 1):
-    """PostgreSQL stand-in for a raw SQLite connection in tests: the runtime role with the
-    workspace context pinned for the whole connection (test-only; the app sets it per
-    transaction). Constraints, triggers and RLS still apply; other workspaces stay hidden."""
+    """Owner fixture for raw setup, including unclaimed workspaces. FORCE RLS still applies."""
     from sqlalchemy import create_engine, event
     from sqlalchemy.pool import NullPool
 
-    eng = create_engine(os.environ["BEANLOG_DATABASE_URL"], poolclass=NullPool, connect_args={"options": "-c TimeZone=UTC"})
+    eng = create_engine(os.environ["BEANLOG_MIGRATION_DATABASE_URL"], poolclass=NullPool, connect_args={"options": "-c TimeZone=UTC"})
 
     @event.listens_for(eng, "connect")
     def _pin(dbapi_conn, _record):

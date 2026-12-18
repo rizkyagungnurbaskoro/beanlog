@@ -189,9 +189,9 @@ def test_transaction_guard_is_cleaned_after_errors(migrated_db, monkeypatch):
     with authed_client(claim=True) as c:
         bag_resp = mk_bag(c, weight=1_000)["bag"]["id"]
     db = factory()
-    from app.db.ownership import bind_workspace
+    from tests.auth_helpers import bind_authenticated
 
-    bind_workspace(db, 1)
+    bind_authenticated(db, 1)
     try:
         monkeypatch.setattr(ledger, "check_balance", lambda *a, **k: None)
         with pytest.raises(IntegrityError):

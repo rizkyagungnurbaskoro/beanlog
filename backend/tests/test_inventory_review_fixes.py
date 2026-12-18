@@ -66,7 +66,7 @@ def test_patch_null_opened_on_on_unopened_bag_is_a_noop(api):
 
 def test_database_also_refuses_to_clear_opened_on(migrated_db):
     """Backstop: even raw SQL cannot clear a recorded opening date."""
-    con = dbraw.raw()
+    con = dbraw.raw(role="owner")  # unclaimed fixture, FORCE RLS and triggers still apply
     now = "2026-01-01 00:00:00"
     try:
         con.execute(
