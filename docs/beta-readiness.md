@@ -168,3 +168,11 @@ Next executable task: merge the iOS branch after its confirmation run and re-che
 | R2 per-account lockout DoS | **accepted for the closed beta** | The operator can clear a lock with `deploy/beta/ops.sh unlock EMAIL`. |
 
 Remaining backend residuals and gates: T2-L1 (SQL in a verified transaction can purge the caller's own account; accepted and documented); challenge salt parameters reveal whether an email is registered; DB-5 remains partial; the full PG18 tier and updated Linux rehearsal remain integration gates. The targeted PG18 review run passed 275 tests; the full PG16 tier passed 1537 tests with 270 skipped on `8f37052`.
+
+## Checkpoint 5a — review fixes after freeze (2026-12-19)
+
+Addendum to the BL-T8 freeze (Checkpoint 5, recorded on the freeze branch). The candidate head moved from `41473b6` to `756500a`; nothing above was rewritten.
+
+- A batched cross-model review of the post-freeze commits found 0 Critical and 0 High findings. The dependency locks, the `CodeInput` fix and the proxy-address commits were approved.
+- **A-L1 / A-L2:** `ATLAS_PROXY_ADDR` is validated by one shared helper, and an invalid value now fails before deploy or rollback does anything (`cfcb3b4`, `756500a`).
+- **Verification:** `bash -n`, a temporary shell harness and a 6/6 stub probe. The full Linux rehearsal was not rerun for this validation-only change (the default value is unchanged).
