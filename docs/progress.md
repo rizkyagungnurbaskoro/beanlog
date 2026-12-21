@@ -1,5 +1,26 @@
 # Progress
 
+## Current state (refreshed 2026-12-21, Phase 8A closed-beta release candidate)
+Authoritative record: `docs/beta-readiness.md` (checkpoints 1-4 and 5a in this checkout). Cross-agent rules, decisions and the task queue:
+`docs/agent-handover.md`. The Phase 7E and earlier sections below are history.
+- **Code:** local `main` at `5b2ed41`. Per checkpoint 5a the candidate head moved from `41473b6` to `756500a`; `main` adds a frontend dev-tooling
+  advisory patch (commit `5b2ed41`). Nothing is pushed, tagged, released or deployed.
+- **Closed since Phase 7E:** DB-3/DB-4 (identity-secret privilege separation, forced RLS) and cross-workspace purge authorization (checkpoint 4); they are
+  no longer launch blockers. Recovery tokens, bound invites and account export/deletion (checkpoint 2), photo metadata stripping and body caps (checkpoint 1).
+- **Open, owner-only** (checkpoint 3, "Open, by severity"): server, domain/DNS and ACME, backup target and age key, reboot and port-scan acceptance, Apple
+  membership and App Store Connect, public beta hostname, privacy-notice URL; and every merge, push and tag.
+- **Open, engineering:** DB-5 remains partial (checkpoint 4); amd64 images are unexercised and PostgreSQL 15 is not among the recorded runs (checkpoints 3
+  and 4); the Linux rehearsal was not rerun for checkpoint 5a (checkpoint 5a).
+- **Last recorded gates in this ledger:** full PostgreSQL 16 tier 1537 passed / 270 skipped on `8f37052` and a targeted PostgreSQL 18 run of 275 tests
+  (checkpoint 4). The SQLite and PostgreSQL 16 totals of checkpoint 3 (1461 and 1448 passed) are older.
+- **Uncommitted, 2026-12-21:** `python -m app.ops.sync_compact` sets `lock_timeout` and `statement_timeout` on PostgreSQL (defaults from
+  `BEANLOG_DB_LOCK_TIMEOUT_MS` / `BEANLOG_DB_STATEMENT_TIMEOUT_MS`; flags `--lock-timeout-ms`, `--statement-timeout-ms`, accepted range 100-600000 ms
+  as in the settings). They bound each statement and each lock wait, not total runtime or connection setup. A timeout exits 2; the run is one
+  transaction. Evidence: SQLite `tests/test_sync_ops.py` 16 passed / 1 skipped and the full SQLite suite 1483 passed / 337 skipped (run 2026-12-21); an owner-run PostgreSQL 18 pass of
+  `tests/test_sync_ops.py` (7 passed, 1 skipped; inferred from counts, not a `-v` run); an independent review run on PostgreSQL 16 (beanlog-15) passed the
+  lock test and the mutation check failed as expected. **Not covered:** PostgreSQL 18 under review, a purge of an earlier workspace being rolled back by a
+  later workspace's timeout, and the full PostgreSQL tier.
+
 **Phase 7E (connected private alpha, owner brief 2026-12-10/11): engineering done; private connectivity, physical iPhone and personal-data migration are prepared and waiting for owner approval.** Branch `feat/phase-7e-connected-alpha` from `main@9811abd` (not merged, not pushed). Operator guide: `docs/connected-alpha.md`.
 - **Authenticated Core deployed** as Atlas app `beanlog-core`: image `beanlog:0.2.0-d2e8a95`, new volume `beanlog-core-data`, SQLite at `d6a3f8c1e592`, `127.0.0.1:8012` only, registration closed, migration mode off, non-root, operator-created synthetic test account (`~/.config/beanlog-core/test-account.env`). The Phase 6 alpha and `beanlog-alpha-data` were not touched.
 - **Mobile 1-5 ratings** sync as `rating_5` (never converted to the 1-10 enjoyment); paired migrations `d6a3f8c1e592` / `9e4b7a2d6c15`; `features` in sync meta; 410 `reason`; desktop shows stars read-only (`docs/sync.md` section 10).

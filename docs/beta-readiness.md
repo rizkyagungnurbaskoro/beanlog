@@ -72,7 +72,7 @@ is transaction-local and refused after the first query; exactly-once deduction h
 | DB-4 | P1 (historical finding; done in checkpoint 4) | RLS context could be set by any SQL running as the runtime role | Closed with DB-3; see the review chain in checkpoint 4. |
 | DB-5 | P1 | Privileged credentials live in the serving container (migrate env stays; operator CLI is `docker exec`) | Separate one-shot migration/operator container; unset secrets before `exec uvicorn`. |
 | DB-6 | P1 | Inline DB password accepted in production; `sslmode=require` does not verify the server | Refuse inline passwords in production; require `verify-full` with a private CA. |
-| DB-7 | P2 | Global identity advisory lock serialises sign-in/refresh; suspected lock-order deadlock (library vs ledger); no advisory lock on `alembic upgrade`; no role connection limits; `sync_compact` has no timeouts; stale docs | Add tests/limits; documented. |
+| DB-7 | P2 | Global identity advisory lock serialises sign-in/refresh; suspected lock-order deadlock (library vs ledger); no advisory lock on `alembic upgrade`; no role connection limits; `sync_compact` has no timeouts (**per-statement and per-lock-wait timeouts added after checkpoint 5a, not a total deadline; the PG16 lock-contention test passed under independent review (beanlog-15) and its mutation check failed as expected; PG18 and rollback after an earlier workspace's purge are not covered; see `docs/progress.md`**); stale docs | Add tests/limits; documented. |
 
 ### Brew Bench iOS (audit of main 3c6fcb3)
 | ID | Sev | Finding | Plan |
