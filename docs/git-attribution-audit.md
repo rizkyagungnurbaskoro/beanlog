@@ -12,7 +12,7 @@ git log --all --format=%B | grep -ci 'co-authored-by'
 
 ## Brew Bench (`~/brew-bench`)
 
-Owner identity: `rizkyagungnurbaskoro <rizky.nurbaskoro@gmail.com>` (author and committer).
+Owner identity: the repository owner (author and committer).
 
 | Commit | Date | Author / committer | `Co-Authored-By` trailer | Subject |
 |---|---|---|---|---|
@@ -45,7 +45,7 @@ No AI identity and no trailers. Unexpected placeholder identity: **8 merge commi
 2026-11-27 authored and committed by `sim <sim@invalid>`** (`c678914`, `a595146`, `8b77984`,
 `756cbe3`, `a63f5ca`, `8fe5e13`, `21d2a01`, `e846634`, all "Merge commit '…' into HEAD").
 They look like simulation/test merges, not AI authorship. Also 38 commits authored by
-`Rizky Agung Nurbaskoro <rizky.nurbaskoro@gmail.com>` and committed by GitHub (web merges),
+the repository owner and committed by GitHub (web merges),
 which is a normal GitHub-generated committer. Left untouched.
 
 ## Options for you to decide later (none taken)

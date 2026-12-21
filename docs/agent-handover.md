@@ -25,7 +25,7 @@ at once, and the ordered task queue for the closed-beta freeze. It contains no c
   1448 passed / 269 skipped.
 - The Docker context is Docker Desktop (the personal runtime). Colima profile `atlas-test` is the disposable test daemon. Both are intended.
 - Node: only Node 26 is installed locally, the image builds the frontend with Node 24 (task BL-T4 checks the gap).
-- `~/Developer/personal/BeanLog` (parent) is the AO workspace root; this directory is the application repository.
+- `~/Developer/personal/BeanLog` (parent) is the workspace root of the owner's agent tooling; this directory is the application repository.
 
 ## Concurrency controls (start with at most 3 implementation or QA sessions)
 | Resource | Rule |

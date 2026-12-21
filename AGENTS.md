@@ -11,7 +11,7 @@ PostgreSQL 15+ as a second first-class backend. It is one of three related repos
 - **Brew Bench** (`brew-bench/`, SwiftUI iOS + Vapor + JS recipe engine): the phone client. It connects to BeanLog Core over the
   versioned sync contract in `docs/contracts/sync-v1/` and `docs/sync.md`.
 
-`~/Developer/personal/BeanLog` (the parent of this directory) is a separate **Agent Orchestrator workspace repository**. This directory,
+`~/Developer/personal/BeanLog` (the parent of this directory) is a separate **workspace repository** for the owner's agent tooling. This directory,
 `~/Developer/personal/BeanLog/beanlog`, is the application root. Never commit application changes in the parent.
 
 ## Authoritative documents (read in this order when resuming)
@@ -50,7 +50,7 @@ Review the resolved versions before committing either lock.
 - Before `npm run build` in `frontend/`, check that no preview serves `frontend/dist` (`lsof -iTCP:5174 -sTCP:LISTEN`); build to another `--outDir`.
 
 ## Git workflow and attribution
-- The owner is the only contributor. Author and committer are `rizkyagungnurbaskoro <rizky.nurbaskoro@gmail.com>`. **No AI co-author trailers, signatures
+- The owner is the only contributor. Author and committer are the repository owner, using the identity already configured in Git. **No AI co-author trailers, signatures
   or footers.** Never change Git config; set identity per command (`git -c user.name=… -c user.email=…`). Verify with `git log -1 --format=fuller`.
 - Conventional Commits, on a branch — never on `main`. **Never** push, force-push, create remotes or PRs, merge release branches, tag, reset, stash,
   prune or delete worktrees or branches, or rewrite history without explicit owner approval. Local commits are allowed only when the task says so.
