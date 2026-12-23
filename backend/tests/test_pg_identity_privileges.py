@@ -502,16 +502,17 @@ def test_refresh_during_export_returns_401_instead_of_a_partial_document(api, mo
     from tests.auth_helpers import same_session_client
 
     make_coffee(api, "visible")
-    collect = account_portability.collect_export
+    iter_rows = account_portability.iter_rows
+    rotated = []
 
-    def rotate_after_data_read(db, workspace_id):
-        result = collect(db, workspace_id)
-        assert result[0]["coffee"]
-        with same_session_client() as other:
-            assert other.post("/api/v1/auth/refresh").status_code == 200
-        return result
+    def rotate_after_data_read(db, table, workspace_id):
+        yield from iter_rows(db, table, workspace_id)
+        if table.name == "coffee":
+            with same_session_client() as other:
+                assert other.post("/api/v1/auth/refresh").status_code == 200
+            rotated.append(True)
 
-    monkeypatch.setattr(account_portability, "collect_export", rotate_after_data_read)
+    monkeypatch.setattr(account_portability, "iter_rows", rotate_after_data_read)
     response = api.get("/api/v1/account/export")
-    assert response.status_code == 401 and response.json()["code"] == "session_invalid"
+    assert rotated and response.status_code == 401 and response.json()["code"] == "session_invalid"
     assert "tables" not in response.json()
