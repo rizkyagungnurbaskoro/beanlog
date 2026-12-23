@@ -1,0 +1,134 @@
+name: CI
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend-sqlite:
+    name: backend (SQLite)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Install backend dependencies
+        working-directory: backend
+        run: |
+          python -m venv .venv
+          .venv/bin/python -m pip install --require-hashes -r requirements-dev.lock.txt
+      - name: Run backend regression tests
+        run: scripts/test.sh regression
+      - name: Print backend shard log tails
+        if: failure()
+        run: |
+          find "${TMPDIR:-/tmp}" -path "*beanlog-test-*" -name "*.log" -type f -print0 |
+            while IFS= read -r -d '' log; do
+              echo "--- $log"
+              tail -n 100 "$log"
+            done
+
+  backend-postgresql:
+    name: backend (PostgreSQL 18)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Install backend dependencies
+        working-directory: backend
+        run: |
+          python -m venv .venv
+          .venv/bin/python -m pip install --require-hashes -r requirements-dev.lock.txt
+      - name: Start disposable PostgreSQL 18
+        run: |
+          set -euo pipefail
+          pgdev_dir="$RUNNER_TEMP/beanlog-pgdev"
+          mkdir -p "$pgdev_dir"
+          chmod 700 "$pgdev_dir"
+          echo "BEANLOG_PGDEV_DIR=$pgdev_dir" >> "$GITHUB_ENV"
+          umask 077
+          openssl rand -hex 24 > "$pgdev_dir/beanlog-pg7b-18.password"
+          docker run -d --rm \
+            --name beanlog-pg7b-18 \
+            --label beanlog.pgdev=7b \
+            -e POSTGRES_PASSWORD_FILE=/run/postgres-password \
+            -e POSTGRES_INITDB_ARGS="--encoding=UTF8 --locale=C.UTF-8" \
+            -v "$pgdev_dir/beanlog-pg7b-18.password:/run/postgres-password:ro" \
+            --tmpfs /var/lib/postgresql:rw,size=1g \
+            -p 127.0.0.1:55418:5432 \
+            postgres:18-alpine@sha256:5a7b763f3942d5a6fb42d1d966db8b86de69dfb6ebe7a95670231bc110622a9d \
+            postgres -c fsync=off -c synchronous_commit=off -c full_page_writes=off -c max_connections=200
+          ready=0
+          for _ in $(seq 1 60); do
+            if docker exec beanlog-pg7b-18 pg_isready -q -h 127.0.0.1 -U postgres -d postgres; then
+              ready=1
+              break
+            fi
+            sleep 1
+          done
+          if [[ "$ready" -ne 1 ]]; then
+            echo "PostgreSQL 18 did not become ready within 60 seconds" >&2
+            exit 1
+          fi
+          docker exec beanlog-pg7b-18 psql -q -U postgres -d postgres \
+            -c "COMMENT ON DATABASE postgres IS 'beanlog-pgdev-disposable'"
+      - name: Run backend PostgreSQL tests
+        run: scripts/test.sh postgresql 18
+      - name: Print backend shard log tails
+        if: failure()
+        run: |
+          find "${TMPDIR:-/tmp}" -path "*beanlog-test-*" -name "*.log" -type f -print0 |
+            while IFS= read -r -d '' log; do
+              echo "--- $log"
+              tail -n 100 "$log"
+            done
+
+  frontend:
+    name: frontend
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+      - name: Lint frontend
+        working-directory: frontend
+        run: npm run lint
+      - name: Typecheck frontend
+        working-directory: frontend
+        run: npm run typecheck
+      - name: Test frontend
+        working-directory: frontend
+        run: npm test
+      - name: Build frontend
+        working-directory: frontend
+        run: npm run build
