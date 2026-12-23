@@ -6,9 +6,7 @@
   },
   "permissions": {
     "deny": [
-      "Read(./frontend/node_modules/**)",
       "Read(./frontend/dist/**)",
-      "Read(./backend/.venv/**)",
       "Read(./**/__pycache__/**)",
       "Read(./**/coverage/**)",
       "Read(./.env)",
