@@ -1,15 +1,17 @@
 # Public-repository hygiene scan and release prep
 
-Scan date: 2026-12-21, on local `main` `5b2ed41` plus the uncommitted working tree of this branch. Scope: this repository only (BeanLog).
-Round 1 covered the 597 tracked files and the git history; round 2 (the "extended scan", section 3) covered the tracked files **and** the new
-untracked docs of this branch (602 files), because those are published too. Personal databases, `.env*` files and `backend/data/` were never
-opened. This report names categories and `file:line` locations and does not repeat any personal value.
+Scan date: 2026-12-21, on local `main` `5b2ed41` plus the changes prepared for the release branch. Scope: this repository only (BeanLog).
+Round 1 covered the 597 tracked files and the git history; round 2 (the "extended scan", section 3) covered the tracked files **and** the then-new
+release docs (602 files), because those are published too. Personal databases, `.env*` files and `backend/data/` were never opened. This report names
+categories and `file:line` locations and does not repeat any personal value.
 
-**Nothing has been committed, pushed, merged, tagged or published. Repository visibility is unchanged.** Section 7 lists the commands for the owner to run.
+**Publication update (2026-12-23): `release/public-v0.1` is public and is the repository's default branch.** The hosted product remains an invite-only
+closed beta; publishing the source did not deploy the service or open registration.
 
 ## 1. Verdict
-No committed secret was found. The owner decisions that blocked publication are now taken in the working tree (section 2). What remains are items
-the owner chooses to keep or move (section 5) and the pre-flip checks in section 7.
+No committed secret was found in the scanned tree or history. The owner decisions that enabled publication are recorded in section 2, and the items
+intentionally retained in the public source are listed in section 5. Section 6 records the publication outcome; sections 7 and 8 preserve the scan's
+limitations and reproduction commands.
 
 ## 2. Decisions taken (owner, 2026-12-21)
 | Decision | What was done |
@@ -66,101 +68,22 @@ the owner chooses to keep or move (section 5) and the pre-flip checks in section
 | 14 scanner findings | `backend/tests/**` | synthetic fixtures; add a `.gitleaks.toml` allowlist if you run a scanner in CI |
 | Python dependency notices | repository | only `psycopg` has a notice file; whether the others need one is a legal question I did not answer |
 
-## 6. What to publish (recommendation, Proposed)
-- **One release branch**, `release/public-v0.1`, created from local `main` (`5b2ed41`) plus this working-tree diff, as three commits (section 7).
-  That branch's history is 167 commits plus 3, all under the owner identity.
-- **Not `--mirror`**, not `--all`, not `--tags`. A mirror push would carry `refs/ao/snapshots` (24 refs, 48 commits authored by an
-  `Agent Orchestrator` identity at the last check; it grows while Orchestrator runs). Those commits are on no branch and no remote.
-- **Not the Phase B branches**, which are unmerged by design: `feature/ai-assistant-*`, `feature/ai-engine-*`, `integration/phase-b-*`,
-  `docs/ai-phase-b-handover`, `docs/phase-b-final-refresh`.
-- **Check what the remote already holds before flipping visibility.** Making a repository public publishes every branch and tag already on it. Locally
-  only `origin/feat/beta-readiness` is known (the remote default); the real remote may hold more. `git ls-remote` (section 7, step 0) answers it.
-  Its history is an ancestor of `main`, so it adds no new commits, but any other branch would be exposed too.
-- The existing owner e-mail in commit metadata becomes public with the history (owner decision). GitHub's no-reply address only affects future commits.
+## 6. Publication outcome
+- `release/public-v0.1` was published as the public default branch. The release contains the reviewed source snapshot and the decisions in section 2.
+- The release was published as one explicit branch, not with `--mirror`, `--all` or `--tags`; internal snapshot refs were not part of it.
+- The Phase B experiment branches remained outside the release: `feature/ai-assistant-*`, `feature/ai-engine-*`, `integration/phase-b-*`,
+  `docs/ai-phase-b-handover` and `docs/phase-b-final-refresh`.
+- Source publication did not change deployment, registration, backups or hosted-data access. Existing commit metadata became public with the released history by owner decision.
 
-## 7. Release commands (NOT RUN: for the owner or orchestrator, after approval)
-Every step stops for a human check. Nothing below uses `--force`, `--mirror`, `--all` or `--tags`.
-
-**Step 0: preconditions (read-only)**
-```bash
-cd <this worktree>
-git status --short            # expect only: AGENTS.md README.md LICENSE backend/app/ops/sync_compact.py backend/tests/test_sync_ops.py
-                              #   docs/agent-handover.md docs/beta-readiness.md docs/git-attribution-audit.md docs/progress.md
-                              #   docs/beta/{capacity-and-scaling,public-repo-scan,unverified-and-owner-steps}.md docs/portfolio/
-git rev-parse --short HEAD    # expect 5b2ed41 (local main)
-git diff --check
-git ls-remote --heads --tags origin       # everything listed here becomes public when the repository flips
-gh repo view rizkyagungnurbaskoro/beanlog --json visibility,defaultBranchRef
-```
-
-**Step 1: branch and identity (CLAUDE.md: show author/committer and the message before committing)**
-```bash
-git switch -c release/public-v0.1         # the uncommitted changes come along; this renames the branch this worktree is on
-OWNER_NAME="$(git log -1 --format=%an main)"; OWNER_EMAIL="$(git log -1 --format=%ae main)"
-printf 'author and committer: %s <%s>\n' "$OWNER_NAME" "$OWNER_EMAIL"
-```
-Use the identity from the existing history (name `rizkyagungnurbaskoro`). The name configured in this worktree, `Rizky Agung Nurbaskoro`,
-differs, and the policy is to preserve the history identity. Never change Git config; pass the identity per command with `-c`.
-
-**Step 2: three commits (Conventional Commits, explicit paths, no AI trailers or footers)**
-```bash
-ID=(-c "user.name=$OWNER_NAME" -c "user.email=$OWNER_EMAIL")
-
-git add backend/app/ops/sync_compact.py backend/tests/test_sync_ops.py
-git "${ID[@]}" commit -m "fix(ops): bound sync_compact lock waits and statements on PostgreSQL" \
-  -m "Set lock_timeout and statement_timeout on the PostgreSQL connection (defaults from BEANLOG_DB_LOCK_TIMEOUT_MS and BEANLOG_DB_STATEMENT_TIMEOUT_MS, CLI overrides limited to the settings range 100-600000 ms). A timeout exits 2 and rolls back the run. The limits apply per statement and per lock wait, not to the total runtime."
-
-git add LICENSE README.md docs/progress.md docs/beta-readiness.md docs/beta/capacity-and-scaling.md \
-        docs/beta/unverified-and-owner-steps.md docs/portfolio/demo-script.md
-git "${ID[@]}" commit -m "docs: add MIT licence, project README, capacity plan, owner verification list and demo script" \
-  -m "Refresh docs/progress.md against the beta readiness ledger and record the sync_compact timeout status in DB-7."
-
-git add AGENTS.md docs/agent-handover.md docs/git-attribution-audit.md docs/beta/public-repo-scan.md
-git "${ID[@]}" commit -m "docs: add the public-release scan and remove personal details from agent docs" \
-  -m "Replace the owner e-mail address in AGENTS.md and the attribution audit with a role description and reword two internal tool names. Commit metadata is unchanged."
-```
-
-**Step 3: verify the commits (CLAUDE.md audit)**
-```bash
-git status --short                                   # expect nothing
-git log -3 --format=fuller | sed -E 's/<[^>]+>/<email>/g'
-git log main..HEAD --format='%an <%ae> | %cn <%ce>' | sort -u | sed -E 's/<[^>]+>/<email>/g'    # expect one line: the owner identity twice
-git log main..HEAD --format=%B | grep -i -c 'co-authored-by'                                     # expect 0
-git log --oneline origin/feat/beta-readiness..HEAD | wc -l                                       # expect 42 (39 + 3)
-gitleaks git . --log-opts="HEAD" --redact --no-banner --exit-code 0                              # expect 14 findings, all backend/tests
-```
-
-**Step 4: push that branch only**
-```bash
-git push -u origin release/public-v0.1:release/public-v0.1
-```
-
-**Step 5: make it the GitHub default branch (the repository is still private here)**
-```bash
-gh repo edit rizkyagungnurbaskoro/beanlog --default-branch release/public-v0.1
-gh repo view rizkyagungnurbaskoro/beanlog --json defaultBranchRef
-```
-
-**Step 6: flip visibility to public (irreversible in effect: copies, forks and caches cannot be recalled)**
-```bash
-gh api repos/rizkyagungnurbaskoro/beanlog/branches --paginate --jq '.[].name'    # last look at what becomes public
-gh repo edit rizkyagungnurbaskoro/beanlog --visibility public --accept-visibility-change-consequences
-gh repo view rizkyagungnurbaskoro/beanlog --json visibility,defaultBranchRef
-curl -sI https://github.com/rizkyagungnurbaskoro/beanlog | head -1               # expect HTTP 200 without credentials
-```
-Afterwards, optional manual settings in the GitHub UI: secret scanning and push protection (free for public repositories), and a short
-repository description. The old `feat/beta-readiness` branch can stay; deleting a remote branch is the owner's call.
-
-## 8. Not done and not verified
-- No scan of ignored or untracked-and-ignored files by design (`backend/data/`, `.env*`, backups, `frontend/dist/`).
-- `gitleaks` covered the history reachable from `HEAD` and the earlier all-ref run; I did not scan the snapshot commits themselves.
-- Dependency vulnerability audits (`npm audit`, `pip-audit`) were not run.
+## 7. Original scan limitations
+- Ignored files were excluded by design (`backend/data/`, `.env*`, backups, `frontend/dist/`).
+- `gitleaks` covered the history reachable from the scanned `HEAD` and the earlier all-ref run; internal snapshot commits were not scanned.
+- Dependency vulnerability audits (`npm audit`, `pip-audit`) were not part of this scan.
 - Brew Bench and Atlas are separate repositories and were not scanned (ledger H-1 and H-2 record their publication findings).
 - Binary files (fonts, images) were not inspected for embedded metadata.
-- The real contents of the GitHub remote, the repository's current visibility and any forks were not checked: no network or credentials in the scan environment.
-- None of the commands in section 7 was run or tested; the commit and push steps assume the remote is `origin` and `gh` is authenticated as the owner.
+- The original scan did not inventory the live GitHub remote or forks. The public/default-branch statement above is the later publication status, not a claim that the original offline scan verified the remote.
 
-## 9. Re-run the scan yourself
+## 8. Re-run the scan yourself
 ```bash
 git ls-files | grep -E -i '(^|/)\.env|\.(db|sqlite|sqlite3|pem|key|age)$|credentials'
 gitleaks git . --log-opts="HEAD" --redact --no-banner --exit-code 0 --report-format json --report-path /tmp/gitleaks.json
@@ -168,5 +91,6 @@ git log --format='%an | %cn' | sort | uniq -c
 git log --format=%B | grep -i -c 'co-authored-by'
 git grep -I -n -E '/Users/[A-Za-z]|\.ts\.net'                                    # expect only placeholder hostnames
 git grep -I -n -E '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[a-z]{2,}' | grep -v -E 'example\.|\.test|anthropic|third-party|@types/'   # review what is left
-OWNER_EMAIL="$(git log -1 --format=%ae main)"; git grep -I -l -F -- "$OWNER_EMAIL" || echo "owner e-mail: not in any file"
+# first set OWNER_EMAIL to the address you are checking for; the next line stops with an error if it is empty or if git grep fails
+git grep -I -l -F -- "${OWNER_EMAIL:?is empty, set it to the e-mail address to search for}" || { [ $? -eq 1 ] && echo "owner e-mail: not in any file"; }
 ```

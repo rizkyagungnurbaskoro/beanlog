@@ -138,6 +138,68 @@ def test_compaction_gives_up_when_a_writer_holds_the_workspace_counter_and_purge
     assert sum(w["tombstones_purged"] for w in done["workspaces"].values()) == 1
 
 
+@pytest.mark.postgresql_only("statement_timeout and transactional rollback are PostgreSQL mechanics")
+def test_statement_timeout_exits_2_and_rolls_back_an_earlier_workspace_purge(api, monkeypatch, capsys):
+    from tests.auth_helpers import authed_client, workspace_id_of
+
+    gone = make_coffee(api, name="First workspace tombstone")
+    assert api.delete(f"/api/v1/coffees/{gone['id']}").status_code == 204
+    with authed_client() as other:
+        other_gone = make_coffee(other, name="Later workspace tombstone")
+        assert other.delete(f"/api/v1/coffees/{other_gone['id']}").status_code == 204
+        other_workspace = workspace_id_of(other.account_email)
+    assert other_workspace != 1
+
+    # The second deleted row belongs to the later workspace, whichever workspace the
+    # GROUP BY returns first. Sleeping there proves the first DELETE is rolled back too.
+    con = dbraw.raw(role="owner")
+    try:
+        con.execute("CREATE SEQUENCE public.sync_compact_timeout_sequence")
+        con.execute("""
+            CREATE FUNCTION public.sync_compact_timeout_on_second_delete()
+            RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
+            SET search_path = pg_catalog, public AS $$
+            BEGIN
+                IF nextval('public.sync_compact_timeout_sequence') = 2 THEN
+                    PERFORM pg_sleep(1);
+                END IF;
+                RETURN OLD;
+            END;
+            $$
+        """)
+        con.execute("""
+            CREATE TRIGGER sync_compact_timeout_on_second_delete
+            BEFORE DELETE ON public.sync_change FOR EACH ROW
+            EXECUTE FUNCTION public.sync_compact_timeout_on_second_delete()
+        """)
+        con.commit()
+    finally:
+        con.close()
+
+    floor_before = dbraw.read("SELECT workspace_id, floor_rev FROM sync_workspace_state ORDER BY workspace_id")
+    future = datetime.now(timezone.utc) + timedelta(days=200)
+    real_run = sync_compact.run
+
+    def run_at_future(url, days, dry_run, **kwargs):
+        return real_run(url, days, dry_run, now=future, **kwargs)
+
+    monkeypatch.setattr(sync_compact, "run", run_at_future)
+    assert sync_compact.main(["--statement-timeout-ms", "100"]) == 2
+    assert "nothing was purged" in capsys.readouterr().err
+    owner = dbraw.raw(role="owner")
+    try:
+        # Sequence increments survive rollback: 2 proves the first DELETE completed
+        # and the second workspace's trigger raised the statement timeout.
+        assert owner.execute("SELECT last_value FROM public.sync_compact_timeout_sequence").fetchone()[0] == 2
+    finally:
+        owner.close()
+    tombstones = dbraw.read(
+        "SELECT workspace_id, count(*) FROM sync_change WHERE deleted = 1 GROUP BY workspace_id"
+    )
+    assert dict(tombstones) == {1: 1, other_workspace: 1}
+    assert dbraw.read("SELECT workspace_id, floor_rev FROM sync_workspace_state ORDER BY workspace_id") == floor_before
+
+
 @pytest.mark.sqlite_only("SQLite file restore path; PostgreSQL: pg_post_restore (test_pg_backup)")
 def test_restore_rotation_expires_every_cursor(api):
     from pathlib import Path
