@@ -229,6 +229,19 @@ def step_reads(db: Session, version_id: Optional[int]) -> list[StepRead]:
     return [StepRead.model_validate(s, from_attributes=True) for s in _steps(db, version_id)]
 
 
+def step_reads_by_version(db: Session, version_ids: list[int]) -> dict[int, list[StepRead]]:
+    """``step_reads`` for many versions in one query; a version without steps is absent."""
+    found: dict[int, list[StepRead]] = {}
+    if version_ids:
+        for s in db.scalars(
+            select(RecipeStep)
+            .where(RecipeStep.recipe_version_id.in_(version_ids))
+            .order_by(RecipeStep.recipe_version_id, RecipeStep.position)
+        ):
+            found.setdefault(s.recipe_version_id, []).append(StepRead.model_validate(s, from_attributes=True))
+    return found
+
+
 def version_read(db: Session, v: RecipeVersion) -> VersionRead:
     sessions = db.scalar(
         select(func.count()).select_from(BrewSession).where(
