@@ -3,8 +3,9 @@
 A coffee journal and "Coffee OS" for specialty coffee enthusiasts: keep the beans you buy, brew them with versioned recipes, write
 down what you taste, and learn from your own history. Each person's data lives in a private workspace behind an invite-only account.
 
-**Status:** closed-beta release candidate, frozen locally and not deployed publicly. The authoritative record is the
-[beta readiness ledger](docs/beta-readiness.md); the current summary is at the top of [docs/progress.md](docs/progress.md).
+**Status:** public v0.1 source release; the hosted product remains an invite-only closed beta and is not deployed publicly. The
+authoritative record is the [beta readiness ledger](docs/beta-readiness.md); the current summary is at the top of
+[docs/progress.md](docs/progress.md).
 
 ## Why it exists
 Coffee notes usually end up scattered across apps and screenshots, and the numbers that matter (dose, water, grind, days off roast, what a
@@ -63,24 +64,37 @@ connection URL ([docs/postgresql.md](docs/postgresql.md)). Design decisions are 
 FastAPI · SQLAlchemy 2 · Alembic · SQLite and PostgreSQL · React 19 · TypeScript · Vite · Caddy · Atlas (self-hosted PaaS) · Docker
 
 ## Run locally
+Use two terminals, both starting from the repository root.
+
+**Terminal 1 — prepare the database and create the first account:**
 ```bash
-# Backend
 cd backend
 uv venv --seed --python 3.12 .venv
 uv pip install --python .venv/bin/python --require-hashes -r requirements-dev.lock.txt
-.venv/bin/python -m uvicorn app.main:app --reload   # http://127.0.0.1:8000/health
+.venv/bin/python -m alembic upgrade head
+.venv/bin/python -m app.identity.admin create-account --email you@example.com --name "You"
+```
+The account command prompts for the new password twice without echoing it. Registration is closed by default, so this operator command is the first-account bootstrap; no invite is needed for it.
 
-# Frontend
+**Terminal 1 — start the backend:**
+```bash
+.venv/bin/python -m uvicorn app.main:app --reload   # http://127.0.0.1:8000/health
+```
+
+**Terminal 2 — start the frontend:**
+```bash
 cd frontend
 npm ci
-npm run dev                                         # http://localhost:5173
+npm run dev                                         # http://127.0.0.1:5173
 ```
+Open http://127.0.0.1:5173 and sign in with the account created in terminal 1.
 
 ## Configuration and database
 Defaults need no setup (SQLite at `backend/data/beanlog.db`, ignored by Git). To override, see `backend/.env.example`. Migrations and tests: [docs/development.md](docs/development.md).
 
 ## Docs
 - [Architecture](docs/architecture.md) · [Development](docs/development.md) · [Roadmap](docs/roadmap.md)
+- [Contributing](CONTRIBUTING.md) · [Security policy and private vulnerability reporting](SECURITY.md)
 - Design: [directions](docs/design/directions.md) · [design system](docs/design/design-system.md) · [user flows](docs/design/user-flows.md)
 
 ## Licence
