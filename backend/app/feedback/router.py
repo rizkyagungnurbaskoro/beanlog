@@ -33,6 +33,7 @@ from app.photos.upload import receive_image
 router = APIRouter(prefix="/api/v1/feedback", tags=["feedback"])
 
 MAX_PER_DAY = 20
+MAX_LINE_BYTES = 1 << 20   # far above any accepted entry
 _ID = re.compile(r"[0-9a-f]{16}")
 Version = Annotated[str, StringConstraints(min_length=1, max_length=32, pattern=r"^[0-9A-Za-z.+_-]+$")]
 Platform = Annotated[str, StringConstraints(min_length=1, max_length=64, pattern=r"^[0-9A-Za-z .+_()/-]+$")]
@@ -89,13 +90,16 @@ def printable(text: str) -> str:
 
 def entries_of(user_public_id: str) -> list[dict]:
     """The caller's own entries (without the account id), each with the names of its screenshot files."""
-    out = []
-    for entry in read_entries():
+    return list(iter_entries_of(user_public_id))
+
+
+def iter_entries_of(user_public_id: str) -> Iterator[dict]:
+    """``entries_of`` one at a time, from one pass over the log."""
+    for entry in iter_entries():
         if entry.get("user") != user_public_id:
             continue
         shots = sorted(p.name for p in feedback_dir().glob(f"{entry['id']}.*"))
-        out.append({**{k: v for k, v in entry.items() if k != "user"}, "screenshot_files": shots})
-    return out
+        yield {**{k: v for k, v in entry.items() if k != "user"}, "screenshot_files": shots}
 
 
 def purge_user(user_public_id: str) -> int:
@@ -121,16 +125,25 @@ def purge_user(user_public_id: str) -> int:
 
 
 def read_entries() -> list[dict]:
-    log = feedback_dir() / "feedback.jsonl"
-    if not log.exists():
-        return []
-    out = []
-    for line in log.read_text().splitlines():
-        try:
-            out.append(json.loads(line))
-        except ValueError:
-            continue
-    return out
+    return list(iter_entries())
+
+
+def iter_entries() -> Iterator[dict]:
+    """The shared log, line by line: neither the log nor an overlong line is ever held in memory."""
+    try:
+        log = (feedback_dir() / "feedback.jsonl").open("rb")
+    except FileNotFoundError:
+        return
+    with log:
+        while line := log.readline(MAX_LINE_BYTES):
+            if len(line) == MAX_LINE_BYTES and not line.endswith(b"\n"):   # not an entry: skip all of it
+                while (rest := log.readline(MAX_LINE_BYTES)) and not rest.endswith(b"\n"):
+                    pass
+                continue
+            try:
+                yield json.loads(line)
+            except ValueError:
+                continue
 
 
 class TooMuchFeedback(AppError):

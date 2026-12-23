@@ -4,36 +4,28 @@ Both act on the verified caller only: the workspace comes from the session, neve
 request. Business logic lives in ``app.ops.account_portability`` and ``app.identity.service``.
 """
 
-import json
 import tempfile
 import threading
-import zipfile
 from typing import Iterator
 
 from fastapi import APIRouter, Query, Request, Response
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 
-from app.core.errors import AppError
+from app.account.export import ExportRefused, write_export
 from app.identity import service
-from app.identity.deps import CurrentPrincipal, IdentityDB, WorkspaceDB
+from app.identity.deps import CurrentPrincipal, IdentityDB, WorkspaceDB, presented_access_token
 from app.identity.models import UserAccount
 from app.ops import account_portability as portability
-from app.feedback.router import feedback_dir
-from app.photos import storage
 
 router = APIRouter(prefix="/api/v1/account", tags=["account"])
 
 EXPORT_LIMIT = 3   # per account and 15 minutes
 MAX_CONCURRENT_EXPORTS = 2   # on the whole server: an export reads every row and file of one workspace
+# Both are checked against the bytes actually written, see app.account.export.
+MAX_EXPORT_JSON_BYTES = 32 * 1024 * 1024   # the JSON text, alone or inside a zip
 MAX_ZIP_BYTES = 200 * 1024 * 1024
 _slots = threading.BoundedSemaphore(MAX_CONCURRENT_EXPORTS)
-
-
-class ExportRefused(AppError):
-    def __init__(self, status: int, code: str, detail: str, retry_after: int | None = None) -> None:
-        self.status_code = status
-        super().__init__(detail, code=code, headers={"Retry-After": str(retry_after)} if retry_after else None)
 
 
 class DeleteAccountRequest(BaseModel):
@@ -70,6 +62,27 @@ def _chunks(handle, release, size: int = 1 << 16) -> Iterator[bytes]:
         release()
 
 
+class _ExportResponse(StreamingResponse):
+    """Streams the finished file and keeps the export slot until delivery ends, so there are never more
+    files on disk than slots. Both are given back even if the client left before the first block."""
+
+    def __init__(self, spool, **kwargs) -> None:
+        self._spool, self._release = spool, _slots.release
+        super().__init__(_chunks(spool, release=self._free), **kwargs)
+
+    def _free(self) -> None:
+        release, self._release = self._release, None
+        if release is not None:
+            release()
+
+    async def __call__(self, scope, receive, send) -> None:
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            self._spool.close()
+            self._free()
+
+
 @router.get("/export")
 def export_account(
     request: Request, principal: CurrentPrincipal, identity: IdentityDB, db: WorkspaceDB,
@@ -84,51 +97,21 @@ def export_account(
         raise ExportRefused(503, "export_busy", "Other exports are running; try again in a minute.", 60)
     keep_slot = False
     try:
-        document, _ = portability.export_document(
-            db, workspace_id=principal.workspace_id, email=principal.email,
-            display_name=principal.display_name, created_at=principal.account_created or _account_created(identity, principal.user_id),
-            user_public_id=principal.user_public_id,
-        )
-        headers = {"Cache-Control": "no-store"}
-        body = json.dumps(document, indent=1, ensure_ascii=False, sort_keys=True)
-        if format == "json":
-            return Response(
-                body, media_type="application/json",
-                headers={**headers, "Content-Disposition": 'attachment; filename="beanlog-export.json"'},
-            )
-        planned = len(body) + sum(p["byte_size"] for p in document["photos"])
-        if planned > MAX_ZIP_BYTES:
-            raise ExportRefused(413, "export_too_large",
-                                "The export is too large for one zip; download the JSON and fetch photos one by one.")
         spool = tempfile.TemporaryFile()
         try:
-            with zipfile.ZipFile(spool, "w", zipfile.ZIP_DEFLATED) as archive:
-                archive.writestr("export.json", body)
-                for photo in document["photos"]:
-                    try:
-                        archive.write(storage.path_for_key(photo["storage_key"]), f"photos/{photo['storage_key']}", zipfile.ZIP_STORED)
-                    except (OSError, ValueError):
-                        continue   # a missing file stays listed in the manifest
-                for entry in document["feedback"]:
-                    for name in entry["screenshot_files"]:
-                        archive.write(feedback_dir() / name, f"feedback/{name}", zipfile.ZIP_STORED)
-            spool.seek(0, 2)
-            if spool.tell() > MAX_ZIP_BYTES:
-                raise ExportRefused(413, "export_too_large", "The export is too large for one zip.")
+            write_export(spool, db, principal, access_token=presented_access_token(request), format=format,
+                         json_limit=MAX_EXPORT_JSON_BYTES, zip_limit=MAX_ZIP_BYTES)
+            size = spool.tell()
             spool.seek(0)
         except BaseException:
             spool.close()
             raise
-        keep_slot = True   # released when the stream ends, is cut off or is garbage collected
-        return StreamingResponse(
-            _chunks(spool, release=_slots.release), media_type="application/zip",
-            headers={**headers, "Content-Disposition": 'attachment; filename="beanlog-export.zip"'},
-        )
+        headers = {"Cache-Control": "no-store", "Content-Disposition": f'attachment; filename="beanlog-export.{format}"'}
+        if format == "json":
+            headers["Content-Length"] = str(size)
+        response = _ExportResponse(spool, media_type=f"application/{format}", headers=headers)
+        keep_slot = True   # the response gives it back
+        return response
     finally:
         if not keep_slot:
             _slots.release()
-
-
-def _account_created(db, user_id: int):
-    user = db.get(UserAccount, user_id)
-    return user.created_at if user is not None else None
