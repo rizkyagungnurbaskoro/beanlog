@@ -182,7 +182,9 @@ in the privacy notice. After an export, hand it over securely and run `$B/ops.sh
   **No plaintext backup is ever written to disk.** The dump and the per-table row counts come from **one exported
   snapshot** (`REPEATABLE READ`, `pg_dump --snapshot`), so the recorded counts are exactly what the dump holds even while people
   write (rehearsed with a writer inserting every 30 ms). The files are listed once and the archive and its digest are made from
-  that list; the files are taken after the dump, so a photo uploaded in between is at worst an orphan, never a row without its file.
+  that list; the files are taken after the dump, so a photo uploaded in between is at worst an orphan. A delete is different: a
+  photo deleted between the dump and the archive leaves a backup with a row but no file, which fails the restore check below.
+  Run the backup again. Pausing the app while a backup runs avoids it.
   Result: `/var/backups/beanlog/beanlog-<UTC>[-label]/`.
 * **Retention:** unlabelled (nightly) backups are thinned to the newest of each of the last 7 days, 4 ISO weeks and 3 months
   (`deploy/backup_retention.py`, Singapore calendar), and only verified ones count. **Labelled** backups (`pre-deploy`,
@@ -199,7 +201,8 @@ in the privacy notice. After an export, hand it over securely and run `$B/ops.sh
 * **Restore drill (do monthly and after every schema change):**
   `$B/restore.sh drill /var/backups/beanlog/beanlog-<UTC> --identity /dev/shm/key.txt`. Put the key on tmpfs and delete it
   afterwards. It restores into a scratch database and volume, compares **every table's row count** with `metadata.json`,
-  compares the photo file digest, runs `pg_post_restore --check`, then removes the scratch objects. The live data is
+  compares the photo file digest, checks that every restored photo row has its file in `photos/` (a missing file or a
+  malformed storage key fails the drill and a live restore, older backups included), runs `pg_post_restore --check`, then removes the scratch objects. The live data is
   untouched. The archive records the owner of every object and the restore applies it as the cluster administrator (never
   `--no-owner`), so the sign-in functions keep `beanlog_identity` as their owner; the drill fails if anything is owned by
   another role, and `pg_post_restore --check` verifies the schema, the identity functions included. The four roles are
