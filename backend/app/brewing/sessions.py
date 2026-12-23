@@ -17,7 +17,7 @@ Inventory policy (ADR-7)
 import json
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any, Optional
+from typing import Any, Iterator, Optional
 
 from fastapi.responses import Response
 from sqlalchemy import func, insert, or_, select
@@ -43,12 +43,13 @@ from app.brewing.schemas import (
     SessionResult,
     SessionUpdate,
     SessionVoid,
+    StepRead,
 )
 from app.brewing.service import (
     get_version,
     ratio_text,
     resolve_equipment,
-    step_reads,
+    step_reads_by_version,
 )
 from app.core import clock
 from app.core.errors import ConflictError, DomainValidationError, NotFoundError, commit
@@ -57,7 +58,8 @@ from app.db.session import write_transaction
 from app.inventory import ledger
 from app.inventory.idempotency import run_idempotent
 from app.inventory.models import CoffeeBag, InventoryEvent
-from app.inventory.service import read_bag
+from app.inventory.schemas import BagRead
+from app.inventory.service import read_bags
 from app.library.models import Coffee
 from app.library.schemas import ResponseWarning
 from app.library.service import _escape_like
@@ -80,17 +82,6 @@ _EQUIPMENT = ("brewer_id", "grinder_id", "filter_id")
 # --- reads -------------------------------------------------------------------
 
 
-def _effective_mg(db: Session, event_id: Optional[int]) -> int:
-    if event_id is None:
-        return 0
-    total = db.scalar(
-        select(func.coalesce(func.sum(InventoryEvent.delta_mg), 0)).where(
-            or_(InventoryEvent.id == event_id, InventoryEvent.corrects_event_id == event_id)
-        )
-    )
-    return -int(total or 0)
-
-
 def review_read(review: BrewReview) -> ReviewRead:
     return ReviewRead(
         aroma=review.aroma, sweetness=review.sweetness, acidity=review.acidity, body=review.body,
@@ -109,24 +100,94 @@ def _roast_age(brewed_at: datetime, roast_date: Any) -> Optional[int]:
     return (clock.to_local_date(brewed_at) - roast_date).days
 
 
+# Keeps an IN list well under SQLite's bound-parameter limit (32766).
+_IN_CHUNK = 10_000
+
+
+def _chunks(ids: set[int]) -> Iterator[list[int]]:
+    ordered = sorted(ids)
+    for start in range(0, len(ordered), _IN_CHUNK):
+        yield ordered[start : start + _IN_CHUNK]
+
+
+def _by_id(db: Session, model: Any, ids: set[int]) -> dict[int, Any]:
+    return {row.id: row for chunk in _chunks(ids) for row in db.scalars(select(model).where(model.id.in_(chunk)))}
+
+
+def _effective_mg(db: Session, event_ids: set[int]) -> dict[int, int]:
+    """Coffee each consumption event still deducts: the event plus its corrections."""
+    totals = dict.fromkeys(event_ids, 0)
+    for chunk in _chunks(event_ids):
+        wanted = set(chunk)
+        stmt = select(InventoryEvent.id, InventoryEvent.corrects_event_id, InventoryEvent.delta_mg).where(
+            or_(InventoryEvent.id.in_(chunk), InventoryEvent.corrects_event_id.in_(chunk))
+        )
+        for event_id, corrects, delta in db.execute(stmt):
+            for target in (event_id, corrects):
+                if target in wanted:
+                    totals[target] -= delta
+    return totals
+
+
 def session_read(db: Session, s: BrewSession) -> SessionRead:
-    coffee = db.get(Coffee, s.coffee_id)
-    bag = read_bag(db, s.bag_id)
-    version = db.get(RecipeVersion, s.recipe_version_id) if s.recipe_version_id else None
-    recipe = db.get(Recipe, version.recipe_id) if version else None
-    experiment = db.get(BrewExperiment, s.experiment_id) if s.experiment_id else None
-    arm = None
-    if experiment is not None and version is not None:
-        if experiment.baseline_version_id == version.id:
-            arm = "Baseline"
-        else:
-            arm = db.scalar(
-                select(ExperimentVariant.label).where(
-                    ExperimentVariant.experiment_id == experiment.id,
-                    ExperimentVariant.recipe_version_id == version.id,
-                )
-            )
-    review = db.get(BrewReview, s.id)
+    return session_reads(db, [s])[0]
+
+
+def session_reads(db: Session, sessions: list[BrewSession]) -> list[SessionRead]:
+    """Read models for ``sessions``, in the same order, loading every related row in bulk
+    so the number of queries does not grow with the number of sessions."""
+    coffees = _by_id(db, Coffee, {s.coffee_id for s in sessions})
+    bags: dict[int, BagRead] = {}
+    for chunk in _chunks({s.bag_id for s in sessions}):
+        bags.update(read_bags(db, chunk))
+    versions = _by_id(db, RecipeVersion, {s.recipe_version_id for s in sessions if s.recipe_version_id})
+    recipes = _by_id(db, Recipe, {v.recipe_id for v in versions.values()})
+    experiments = _by_id(db, BrewExperiment, {s.experiment_id for s in sessions if s.experiment_id})
+    arm_labels: dict[tuple[int, int], str] = {}
+    for chunk in _chunks(set(experiments)):
+        for v in db.scalars(select(ExperimentVariant).where(ExperimentVariant.experiment_id.in_(chunk))):
+            arm_labels[(v.experiment_id, v.recipe_version_id)] = v.label
+    reviews: dict[int, BrewReview] = {}
+    for chunk in _chunks({s.id for s in sessions}):
+        reviews.update(
+            (r.session_id, r) for r in db.scalars(select(BrewReview).where(BrewReview.session_id.in_(chunk)))
+        )
+    deducted = _effective_mg(db, {s.consumption_event_id for s in sessions if s.consumption_event_id})
+    steps: dict[int, list[StepRead]] = {}
+    for chunk in _chunks(set(versions)):
+        steps.update(step_reads_by_version(db, chunk))
+
+    reads: list[SessionRead] = []
+    for s in sessions:
+        bag = bags[s.bag_id]
+        version = versions[s.recipe_version_id] if s.recipe_version_id else None
+        recipe = recipes[version.recipe_id] if version else None
+        experiment = experiments[s.experiment_id] if s.experiment_id else None
+        arm = None
+        if experiment is not None and version is not None:
+            if experiment.baseline_version_id == version.id:
+                arm = "Baseline"
+            else:
+                arm = arm_labels.get((experiment.id, version.id))
+        reads.append(_session_read(
+            s, coffees[s.coffee_id], bag, version, recipe, experiment, arm, reviews.get(s.id),
+            deducted.get(s.consumption_event_id, 0), steps.get(s.recipe_version_id, []),
+        ))  # fmt: skip
+    return reads
+
+
+def _session_read(
+    s: BrewSession,
+    coffee: Coffee,
+    bag: BagRead,
+    version: Optional[RecipeVersion],
+    recipe: Optional[Recipe],
+    experiment: Optional[BrewExperiment],
+    arm: Optional[str],
+    review: Optional[BrewReview],
+    deducted_mg: int,
+    steps: list[StepRead],
+) -> SessionRead:
     return SessionRead(
         id=s.id, status=s.status, coffee_id=s.coffee_id, coffee_name=coffee.name,
         roaster_name=bag.coffee.roaster_name,
@@ -151,10 +212,10 @@ def session_read(db: Session, s: BrewSession) -> SessionRead:
         filter_name=s.filter_name, water_note=s.water_note, observations=s.observations,
         brewed_at=s.brewed_at, roast_age_days=_roast_age(s.brewed_at, bag.roast_date),
         consumption_event_id=s.consumption_event_id,
-        deducted_mg=_effective_mg(db, s.consumption_event_id),
+        deducted_mg=deducted_mg,
         completed_at=s.completed_at, voided_at=s.voided_at, void_reason=s.void_reason,
         review=review_read(review) if review else None,
-        steps=step_reads(db, s.recipe_version_id), created_at=s.created_at, updated_at=s.updated_at,
+        steps=steps, created_at=s.created_at, updated_at=s.updated_at,
     )  # fmt: skip
 
 

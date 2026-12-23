@@ -10,7 +10,7 @@ from typing import Any, Optional
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.brewing.models import BrewExperiment, BrewReview, BrewSession, ExperimentVariant, Recipe, RecipeVersion
+from app.brewing.models import BrewExperiment, BrewSession, ExperimentVariant, Recipe, RecipeVersion
 from app.brewing.schemas import (
     ArmRead,
     ArmStats,
@@ -32,7 +32,7 @@ from app.brewing.service import (
     version_read,
     version_steps_in,
 )
-from app.brewing.sessions import session_read
+from app.brewing.sessions import session_reads
 from app.core import clock
 from app.core.errors import ConflictError, DomainValidationError, NotFoundError, commit
 from app.inventory.ledger import field_error
@@ -106,7 +106,8 @@ def _arm(db: Session, exp: BrewExperiment, base: RecipeVersion, version: RecipeV
             .order_by(BrewSession.brewed_at, BrewSession.id)
         )
     )
-    reviews = [r for r in (db.get(BrewReview, s.id) for s in sessions) if r is not None]
+    reads = session_reads(db, sessions)
+    reviews = [r.review for r in reads if r.review is not None]
     met: dict[str, int] = {"yes": 0, "partly": 0, "no": 0}
     for r in reviews:
         if r.objective_met:
@@ -122,7 +123,7 @@ def _arm(db: Session, exp: BrewExperiment, base: RecipeVersion, version: RecipeV
             mean_enjoyment=mean_text([r.enjoyment for r in reviews if r.enjoyment is not None]),
             objective_met=met,
         ),
-        sessions=[session_read(db, s) for s in sessions],
+        sessions=reads,
     )  # fmt: skip
 
 
