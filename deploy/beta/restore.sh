@@ -16,6 +16,8 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=lib.sh
 . "$HERE/lib.sh"
 need_root; load_config; docker_guard
+# Run in a helper container as "sh -c <text>": a missing file would be an empty script that succeeds.
+[ -r "$HERE/photos-check.sh" ] && [ -s "$HERE/photos-check.sh" ] || die "$HERE/photos-check.sh is missing or unreadable; nothing changed"
 acquire_lock
 umask 077
 MODE="${1:-}"; DIR="${2:-}"; shift 2 || die "usage: restore.sh drill|live DIR --identity FILE [--yes] [--image IMAGE]"
@@ -79,6 +81,21 @@ files_digest() {
     docker run --rm --network none --user 10001:10001 --read-only --cap-drop ALL --log-driver none -v "$1:/data:ro" --entrypoint sh "$BETA_PG_IMAGE" \
         -c 'cd /data; n=$(find photos feedback -type f 2>/dev/null | wc -l); d=$(find photos feedback -type f 2>/dev/null | sort | xargs -r sha256sum | sha256sum | cut -d" " -f1); echo "$n $d"'
 }
+photo_keys() {  # photo_keys NAME : storage_key of every photo row in database NAME, each ended by a NUL byte (-0)
+    printf '%s \\gexec\n' "select format('select storage_key from %I', table_name) from information_schema.tables where table_schema='public' and table_name in ('coffee_photo','visit_photo')" \
+        | pg_psql -d "$1" -At -0
+}
+# Prints the report. Succeeds only when every restored photo row has its file AND as many keys were checked as the
+# backup records photo rows: a failed helper, no output or a short key list is a failure.
+check_photos() {  # check_photos NAME VOLUME
+    local script rows report
+    script="$(cat "$HERE/photos-check.sh")" && [ -n "$script" ] || return 1
+    rows="$(jq -er '.table_counts | (.coffee_photo // 0) + (.visit_photo // 0)' "$META")" || return 1
+    report="$(photo_keys "$1" | docker run --rm -i --network none --user 10001:10001 --read-only --tmpfs /tmp:rw,size=32m --cap-drop ALL --log-driver none \
+        -v "$2:/data:ro" --entrypoint sh "$BETA_PG_IMAGE" -c "$script" photos-check /data)" || { printf '%s\n' "$report"; return 1; }
+    printf '%s\n' "$report"
+    [ "$report" = "every photo row has its file ($rows rows)" ]
+}
 
 case "$MODE" in
 drill)
@@ -101,6 +118,8 @@ drill)
     restore_files "$VOL"
     want="$(jq -r '"\(.files.count) \(.files.sha256_of_file_hashes)"' "$META")"; got="$(files_digest "$VOL")"
     [ "$want" = "$got" ] && log "drill: files restored: count and content digest match (${want%% *} files)" || { log "drill: FILES DIFFER ($want vs $got)"; fail=1; }
+    if report="$(check_photos "$DB" "$VOL")"; then log "drill: $report"
+    else log "drill: PHOTO FILES INCOMPLETE: ${report:-could not check the restored photo rows}"; fail=1; fi
     oneshot admin "$IMAGE" --db "$DB" -- -m app.ops.pg_post_restore --check >/dev/null \
         && log "drill: pg_post_restore --check passed (revision, objects, runtime role cannot bypass RLS, ledgers non-negative)" \
         || { log "drill: pg_post_restore --check FAILED"; fail=1; }
@@ -142,10 +161,12 @@ live)
     compare_counts "$PG_DB" && log "row counts equal the backup's recorded counts" || mismatch=1
     want="$(jq -r '"\(.files.count) \(.files.sha256_of_file_hashes)"' "$META")"; got="$(files_digest "$VOL_DATA")"
     [ "$want" = "$got" ] || { log "ERROR: restored files differ from the backup ($want vs $got)"; mismatch=1; }
+    if report="$(check_photos "$PG_DB" "$VOL_DATA")"; then log "$report"
+    else log "ERROR: restored photo files are incomplete: ${report:-could not check the restored photo rows}"; mismatch=1; fi
     finish_post || mismatch=1
     trap - EXIT
     if [ "$mismatch" -ne 0 ]; then
-        log "ERROR: RESTORE VERIFICATION FAILED (row counts, files, object ownership or pg_post_restore). Sessions were revoked and the app is STOPPED. Do not start it; investigate or restore another backup."
+        log "ERROR: RESTORE VERIFICATION FAILED (row counts, files, photos, object ownership or pg_post_restore). Sessions were revoked and the app is STOPPED. Do not start it; investigate or restore another backup."
         exit 1
     fi
     log "restore complete; every session was revoked. The app is STOPPED: run deploy.sh <image> (or atlas apps start)."
