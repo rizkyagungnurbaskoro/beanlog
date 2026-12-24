@@ -91,7 +91,7 @@ export interface Coffee {
   tasting_notes: TastingNote[]
   active_bag_count: number
   remaining_weight_mg: number
-  purchased_weight_mg?: number
+  purchased_weight_mg: number
   primary_photo_id: number | null
   photo_count: number
   created_at: ISODateTime

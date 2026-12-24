@@ -21,3 +21,13 @@ export function stockLine(c: Pick<Coffee, 'remaining_weight_mg' | 'active_bag_co
   if (c.remaining_weight_mg === 0) return `${plural(c.active_bag_count, 'bag')} · empty`
   return `${formatGrams(c.remaining_weight_mg)} · ${plural(c.active_bag_count, 'bag')}`
 }
+
+/** Matches the backend LOW_STOCK_FRACTION used by the card styling. */
+export const LOW_STOCK_FRACTION = 0.25
+
+export function stockFraction(
+  c: Pick<Coffee, 'remaining_weight_mg'> & Partial<Pick<Coffee, 'purchased_weight_mg'>>,
+): number | null {
+  if (c.purchased_weight_mg === undefined || c.purchased_weight_mg <= 0) return null
+  return Math.max(0, Math.min(1, c.remaining_weight_mg / c.purchased_weight_mg))
+}
