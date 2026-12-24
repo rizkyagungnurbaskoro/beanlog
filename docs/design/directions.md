@@ -12,12 +12,13 @@ Each coffee is a catalogued object with a catalogue number, a fixed field order 
 |---|---|---|
 | Archive (lead) | Catalogue number `No. 014`, one-level catalogue entries with identical field order, record-style detail pages, "dimmed, not deleted" archive | Library, detail, roasters |
 | Archive | Typographic artwork for coffees without a photo (origin + process set on a toned field, labelled as artwork) | Library, detail, overview |
-| Editorial | Source Serif 4 for display page titles and prose: roaster description, roaster tasting notes, personal notes, wishlist notes | Every page header; coffee detail, wishlist |
+| Editorial | Instrument Serif for display page titles and hero figures, Source Serif 4 for prose: roaster description, roaster tasting notes, personal notes, wishlist notes | Every page header; coffee detail, wishlist |
 | Precision | Tabular numerals, gram quantities right-aligned, signed ledger deltas, compact rest-period line | Inventory, bag detail, overview |
 
 ## Typography
 - **Instrument Sans** (variable, OFL, self-hosted via `@fontsource-variable/instrument-sans`): UI, section headings, data. Weights 400–650. Tabular numerals for every quantity, date and catalogue number.
-- **Source Serif 4** (variable, OFL, self-hosted via `@fontsource-variable/source-serif-4`): display page titles, long-form prose and tasting notes. Page titles use weight 500.
+- **Source Serif 4** (variable, OFL, self-hosted via `@fontsource-variable/source-serif-4`): long-form prose and tasting notes; fallback for the display face.
+- **Instrument Serif** (regular only, OFL, self-hosted via `@fontsource/instrument-serif`; owner-approved 2026-12-24): page titles and hero figures through `--font-display`, at weight 400. No synthetic bold.
 - Page-header eyebrows: 0.75 rem, sentence case, 0.02 em tracking, muted. Record-field labels stay uppercase (0.06 em tracking) and are used in record blocks only, never on buttons.
 - Scale (rem): 0.75 · 0.8125 · 0.9375 (body) · 1.0625 · 1.25 · 1.5 · 2 · 2.5. Page titles use 2.5 rem on desktop and 2 rem on mobile.
 

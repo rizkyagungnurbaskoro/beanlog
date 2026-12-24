@@ -3,11 +3,11 @@
 **Status: v1 implemented (Phase 3E/3F).** Direction and rationale: [directions.md](directions.md).
 
 ## Source of truth
-`frontend/src/styles/tokens.css` (custom properties, light + dark via `prefers-color-scheme`). Base element styles in `base.css`; shared component classes in `components.css`; shell and page-header styles in `frontend/src/app/shell.css`. Plain CSS, no framework.
+`frontend/src/styles/tokens.css` (custom properties; each themed value holds its light and dark colour, see Theme below). Base element styles in `base.css`; shared component classes in `components.css`; shell and page-header styles in `frontend/src/app/shell.css`. Plain CSS, no framework.
 
 ## Tokens
 - Core colour: `--color-bg`, `--color-surface`, `--color-surface-sunken`, `--color-text`, `--color-text-muted`, `--color-border`, `--color-border-strong`, `--color-accent`, `--color-accent-ink`, `--color-accent-soft`, `--color-cherry`, `--color-resting`, `--color-ready`, `--color-danger`, `--color-danger-soft`, `--color-focus`.
-- Type: `--font-sans`, `--font-serif`, `--font-display` (Source Serif 4 for page titles); `--text-xs … --text-3xl`; `--leading-tight|normal|prose`.
+- Type: `--font-sans`, `--font-serif`, `--font-display` (Instrument Serif for page titles and hero figures, Source Serif 4 as fallback); `--text-xs … --text-3xl`; `--leading-tight|normal|prose`.
 - Space: 4 px base, `--space-1 … --space-10`.
 - Shape: `--radius-sm` (3 px, inputs/buttons), `--radius-md` (6 px, panels). Borders 1 px. No elevation except dialogs (`--shadow-dialog`).
 - Motion: `--motion-fast` 120 ms; zero under `prefers-reduced-motion`.
@@ -32,7 +32,10 @@
 | `--roast-dark` / `--roast-dark-ink` | `#4a2f20` / `#f6ecdc` | `#4a2f20` / `#f6ecdc` | Dark roast artwork / text |
 
 ## Page header
-The shared `PageHeader` uses `--font-display` for its H1 at `--text-3xl` (2.5 rem) on desktop and `--text-2xl` (2 rem) below 860 px, at weight 500. Its optional eyebrow is `--text-xs`, muted and sentence case, with no uppercase transform and 0.02 em tracking. Uppercase remains reserved for record-field labels.
+The shared `PageHeader` uses `--font-display` for its H1 at `--text-3xl` (2.5 rem) on desktop and `--text-2xl` (2 rem) below 860 px, at weight 400. Instrument Serif has only a regular weight, so `tokens.css` sets `font-synthesis-weight: none` and sets the other display titles and figures to 400 (add new ones to that selector). Prose that uses `--font-display` in a feature stylesheet (`.brew-verdict__notes`) is pointed back to `--font-serif` there. Its optional eyebrow is `--text-xs`, muted and sentence case, with no uppercase transform and 0.02 em tracking. Uppercase remains reserved for record-field labels.
+
+## Theme
+System (default), Light or Dark, chosen with `ThemeToggle` in the app shell (the rail; after the page content below 860 px) and remembered on this device only, in `localStorage` under `beanlog.theme`. No account or API setting. System leaves `<html>` without `data-theme`, and the colours follow `prefers-color-scheme`; Light and Dark set `data-theme`, which forces the scheme. Define each themed colour once as `var(--theme-light, …) var(--theme-dark, …)`; do not add colours to the `prefers-color-scheme` block. `light-dark()` is not used, so browsers without it keep their colours. The logic is in `frontend/src/app/theme.ts`; `main.tsx` applies the stored choice before React renders.
 
 ## Components (`frontend/src/components/`)
 | Component | Variants / states |

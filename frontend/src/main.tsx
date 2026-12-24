@@ -1,5 +1,6 @@
 import '@fontsource-variable/instrument-sans'
 import '@fontsource-variable/source-serif-4'
+import '@fontsource/instrument-serif/400.css'
 import './styles/tokens.css'
 import './styles/base.css'
 import './styles/components.css'
@@ -9,8 +10,12 @@ import { createRoot } from 'react-dom/client'
 import { RouterProvider } from 'react-router'
 import { ApiError } from './api/client'
 import { router } from './app/router'
+import { applyTheme, readStoredTheme } from './app/theme'
 import { AuthProvider } from './auth/AuthProvider'
 import { ToastProvider } from './components/Toast'
+
+// Before the first render, so the app never appears in the wrong scheme.
+applyTheme(readStoredTheme(), document.documentElement)
 
 const queryClient = new QueryClient({
   defaultOptions: {

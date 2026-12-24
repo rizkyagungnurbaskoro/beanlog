@@ -3,6 +3,8 @@ import { NavLink, Outlet, ScrollRestoration, useLocation, useNavigate, useSearch
 import { ButtonLink } from '../components/Button'
 import { Icon } from '../components/Layout'
 import { useAuth } from '../auth/auth-context'
+import { appliedTheme, applyTheme, storeTheme, type ThemeChoice } from './theme'
+import { ThemeToggle } from './ThemeToggle'
 import './shell.css'
 
 const NAV = [
@@ -67,6 +69,12 @@ function AccountLink({ compact = false }: { compact?: boolean }) {
 
 export function AppShell() {
   const { pathname } = useLocation()
+  const [theme, setTheme] = useState(() => appliedTheme(document.documentElement))
+  function chooseTheme(choice: ThemeChoice) {
+    applyTheme(choice, document.documentElement)
+    storeTheme(choice)
+    setTheme(choice)
+  }
   // The mobile tab bar scrolls sideways: keep the current section in view.
   useEffect(() => {
     document.querySelector('.tabbar__link.active')?.scrollIntoView({ inline: 'center', block: 'nearest' })
@@ -94,6 +102,7 @@ export function AppShell() {
           ))}
         </nav>
         <AccountLink />
+        <ThemeToggle value={theme} onChange={chooseTheme} className="theme-toggle--rail" />
         {PREVIEW && (
           <p className="rail__preview">
             Preview environment. All records are fictional demonstration data in an isolated database.
@@ -116,6 +125,7 @@ export function AppShell() {
       <main id="main" className="main" tabIndex={-1}>
         {PREVIEW && <p className="preview-strip">Preview · demonstration data</p>}
         <Outlet />
+        <ThemeToggle value={theme} onChange={chooseTheme} className="theme-toggle--page" />
       </main>
 
       <nav className="tabbar" aria-label="Sections">
