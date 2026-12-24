@@ -81,5 +81,7 @@ uploads/
 # Claude Code (machine-specific)
 # ==============================
 .claude/settings.local.json
-# skills CLI restore target; reviewed copies are committed in .claude/skills/
-.agents
+# .agents/skills is a link to the reviewed copies in .claude/skills/, so Codex finds them too.
+# A skills CLI restore writes through it: check the diff.
+.agents/*
+!.agents/skills

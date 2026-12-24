@@ -15,11 +15,12 @@ PostgreSQL deletion goes through the reviewed runtime and operator purge functio
 ``e5a91c7d4b02``): the same triggers are passed by the function alone, never switched off.
 
 The same building blocks serve the signed-in user's own account API (``app.account``):
-``collect_export`` reads one workspace by explicit id, ``purge_account`` deletes it.
+``iter_tables``/``iter_photos`` stream one workspace by explicit id, ``purge_account`` deletes it.
 """
 
 from __future__ import annotations
 
+import heapq
 import json
 import re
 import shutil
@@ -27,8 +28,9 @@ import stat
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from decimal import Decimal
+from itertools import chain
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Iterator, Optional
 
 from sqlalchemy import delete, select, text, update
 from sqlalchemy.exc import DBAPIError
@@ -102,25 +104,66 @@ class ExportResult:
 PHOTO_ROUTES = {"coffee_photo": "/api/v1/photos/{id}/file", "visit_photo": "/api/v1/visit-photos/{id}/file"}
 
 
+# Memory of the streaming readers: rows are fetched ``BATCH`` at a time and each value is loaded whole, so one
+# row must be small enough to hold. The assumption: every stored value is
+# bounded by the existing API field limits (and by the request body caps in app.sync.limits). Rows written
+# around the API (operator import, restore, hand edits) are not covered, and nothing is claimed about the
+# memory the database itself uses to produce a row.
+BATCH = 1
+
+
+def _exported_tables() -> list:
+    return [t for t in _owned_tables() if t.name not in NOT_EXPORTED and not t.name.startswith("sync_")]
+
+
+def _photo_entry(table_name: str, r: Any) -> dict:
+    return {"storage_key": r["storage_key"], "table": table_name, "content_type": r["content_type"],
+            "byte_size": r["byte_size"], "sha256": r["sha256"], "file_url": PHOTO_ROUTES[table_name].format(id=r["id"])}
+
+
+def iter_rows(db: Session, table: Any, workspace_id: int) -> Iterator[dict]:
+    """One table's exportable rows of one workspace, fetched ``BATCH`` at a time."""
+    query = select(table).where(table.c.workspace_id == workspace_id).execution_options(yield_per=BATCH)
+    for row in db.execute(query).mappings():
+        yield {k: _jsonable(v) for k, v in row.items()}
+
+
+def iter_tables(db: Session, workspace_id: int) -> Iterator[tuple[str, Iterator[dict]]]:
+    """``(name, rows)`` of every table with rows, in name order. Consume each before taking the next."""
+    for table in sorted(_exported_tables(), key=lambda t: t.name):
+        rows = iter_rows(db, table, workspace_id)
+        first = next(rows, None)
+        if first is not None:
+            named = table.name, chain([first], rows)
+            del first   # otherwise the first row stays in memory until the whole table is written
+            yield named
+
+
+def iter_photos(db: Session, workspace_id: int) -> Iterator[dict]:
+    """The photo manifest in storage-key order (keys are hexadecimal, so SQL and Python order agree)."""
+    def manifest(name: str) -> Iterator[dict]:
+        t = Base.metadata.tables[name]
+        query = (select(t.c.id, t.c.storage_key, t.c.content_type, t.c.byte_size, t.c.sha256)
+                 .where(t.c.workspace_id == workspace_id).order_by(t.c.storage_key)
+                 .execution_options(yield_per=BATCH))
+        for row in db.execute(query).mappings():
+            yield _photo_entry(name, row)
+
+    return heapq.merge(*(manifest(name) for name in PHOTO_TABLES), key=lambda p: p["storage_key"])
+
+
 def collect_export(db: Session, workspace_id: int) -> tuple[dict[str, list[dict]], list[dict]]:
     """Every exportable row of ONE workspace (selected by explicit workspace id) and the photo
     manifest. Never reads an identity table, so no password hash, token or other account can appear."""
     tables: dict[str, list[dict]] = {}
     photos: list[dict] = []
-    for table in _owned_tables():
-        if table.name in NOT_EXPORTED or table.name.startswith("sync_"):
-            continue
+    for table in _exported_tables():
         rows = db.execute(select(table).where(table.c.workspace_id == workspace_id)).mappings().all()
         if not rows:
             continue
         tables[table.name] = [{k: _jsonable(v) for k, v in row.items()} for row in rows]
         if table.name in PHOTO_TABLES:
-            photos += [
-                {"storage_key": r["storage_key"], "table": table.name, "content_type": r["content_type"],
-                 "byte_size": r["byte_size"], "sha256": r["sha256"],
-                 "file_url": PHOTO_ROUTES[table.name].format(id=r["id"])}
-                for r in rows
-            ]
+            photos += [_photo_entry(table.name, r) for r in rows]
     return tables, sorted(photos, key=lambda p: p["storage_key"])
 
 

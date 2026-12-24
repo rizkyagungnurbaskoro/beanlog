@@ -29,7 +29,7 @@ See `docs/progress.md` (read it first when resuming). Roadmap: `docs/roadmap.md`
 - Database schema, public API shape, new infrastructure or services.
 - Changes to the visual direction and design tokens (decided in Phase 3E — `docs/design/directions.md`).
 - Any commit, push, branch publication or PR.
-- Out of scope until their phase: later product phases (Phase 7+), auth, CI/CD. The private Atlas alpha is documented in `docs/deployment.md`; do not expose it publicly.
+- Out of scope until their phase: later product phases (Phase 7+), auth, CD (automatic deployment). PR checks in `.github/workflows/ci.yml` are approved; changes to them need owner approval. The private Atlas alpha is documented in `docs/deployment.md`; do not expose it publicly.
 
 ## Git ownership and attribution policy (permanent)
 The owner is the sole Git contributor. Claude is a tool, not a contributor.
