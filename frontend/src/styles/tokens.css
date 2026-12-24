@@ -145,7 +145,6 @@
   --shadow-dialog: 0 18px 50px var(--theme-light, rgb(20 20 18 / 0.22)) var(--theme-dark, rgb(0 0 0 / 0.55));
 
   --motion-fast: 120ms;
-  --rail-width: 236px;
   --content-max: 1180px;
   --tap: 44px;
   --tap-lg: 48px;
@@ -172,7 +171,7 @@
 
 /* Espresso panels are dark in both themes: the light theme's focus colour is too
    low in contrast there, so anything focused inside them takes the hero accent. */
-:is(.overview-hero, .brew-ticket, .auth-hero) {
+:is(.overview-hero, .brew-ticket, .auth-hero, .site-header, .tabbar) {
   --color-focus: var(--color-hero-accent);
 }
 

@@ -1,31 +1,26 @@
-import { useEffect, useState, type FormEvent } from 'react'
-import { NavLink, Outlet, ScrollRestoration, useLocation, useNavigate, useSearchParams } from 'react-router'
+import { useCallback, useState, type FormEvent } from 'react'
+import { flushSync } from 'react-dom'
+import { Link, NavLink, Outlet, ScrollRestoration, useLocation, useMatches, useNavigate, useSearchParams } from 'react-router'
 import { ButtonLink } from '../components/Button'
 import { Icon } from '../components/Layout'
 import { useAuth } from '../auth/auth-context'
+import { SECTION_PAGES, SECTIONS, sectionFor } from './sections'
 import { appliedTheme, applyTheme, storeTheme, type ThemeChoice } from './theme'
 import { ThemeToggle } from './ThemeToggle'
 import './shell.css'
 
-const NAV = [
-  { to: '/', label: 'Overview', short: 'Home', icon: 'overview', end: true },
-  { to: '/library', label: 'Library', short: 'Library', icon: 'library', end: false },
-  { to: '/inventory', label: 'Inventory', short: 'Stock', icon: 'inventory', end: false },
-  { to: '/lab', label: 'Brewing Lab', short: 'Lab', icon: 'lab', end: false },
-  { to: '/journal', label: 'Sensory Journal', short: 'Journal', icon: 'journal', end: false },
-  { to: '/explore', label: 'Exploration', short: 'Explore', icon: 'explore', end: false },
-  { to: '/intelligence', label: 'Intelligence', short: 'Insights', icon: 'intel', end: false },
-  { to: '/roasters', label: 'Roasters', short: 'Roasters', icon: 'roasters', end: false },
-  { to: '/wishlist', label: 'Wishlist', short: 'Wishlist', icon: 'wishlist', end: false },
-] as const
-
 const PREVIEW = import.meta.env.VITE_BEANLOG_PREVIEW === '1'
 
-function SearchForm({ id }: { id: string }) {
+/** The pattern of the matched route, such as `/bags/:bagId` (see routes.tsx). */
+function useRoutePath(): string {
+  const handle = useMatches().at(-1)?.handle as { path?: string } | undefined
+  return handle?.path ?? '*'
+}
+
+function SearchForm({ id, onClose }: { id: string; onClose: () => void }) {
   const navigate = useNavigate()
   const [params] = useSearchParams()
-  const location = useLocation()
-  const current = location.pathname === '/search' ? (params.get('q') ?? '') : ''
+  const current = useRoutePath() === '/search' ? (params.get('q') ?? '') : ''
   const [value, setValue] = useState(current)
   const [lastCurrent, setLastCurrent] = useState(current)
   if (current !== lastCurrent) {
@@ -51,92 +46,151 @@ function SearchForm({ id }: { id: string }) {
         value={value}
         maxLength={100}
         onChange={(e) => setValue(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key !== 'Escape') return
+          // A search field would also clear itself; the draft is kept.
+          e.preventDefault()
+          onClose()
+        }}
       />
     </form>
   )
 }
 
-function AccountLink({ compact = false }: { compact?: boolean }) {
+function AccountLink() {
   const { state } = useAuth()
   const label = state.account.display_name || state.account.email
   return (
-    <NavLink to="/account" className={compact ? 'account-link account-link--compact' : 'account-link'} aria-label={`Account: ${label}`}>
+    <NavLink to="/account" className="account-link" aria-label={`Account: ${label}`}>
       <span className="account-link__initial" aria-hidden="true">{label.slice(0, 1).toUpperCase()}</span>
-      {!compact && <span className="account-link__name">{label}</span>}
     </NavLink>
   )
 }
 
+function SectionNav({ className }: { className: string }) {
+  const routePath = useRoutePath()
+  const current = sectionFor(routePath)
+  return (
+    <nav className={className} aria-label="Sections">
+      {SECTIONS.map((section) => (
+        <Link
+          key={section.to}
+          to={section.to}
+          className="section-link"
+          aria-current={section === current ? (routePath === section.to ? 'page' : 'true') : undefined}
+        >
+          {section.label}
+        </Link>
+      ))}
+    </nav>
+  )
+}
+
 export function AppShell() {
-  const { pathname } = useLocation()
+  const { pathname, key } = useLocation()
+  const routePath = useRoutePath()
   const [theme, setTheme] = useState(() => appliedTheme(document.documentElement))
   function chooseTheme(choice: ThemeChoice) {
     applyTheme(choice, document.documentElement)
     storeTheme(choice)
     setTheme(choice)
   }
-  // The mobile tab bar scrolls sideways: keep the current section in view.
-  useEffect(() => {
-    document.querySelector('.tabbar__link.active')?.scrollIntoView({ inline: 'center', block: 'nearest' })
-  }, [pathname])
+  // Search opens under the header. Each new page starts closed, except the results
+  // page, which has no field of its own. The button can close it anywhere, and a
+  // results entry closed that way stays closed when Back or Forward returns to it.
+  const onResults = routePath === '/search'
+  const [searchOpen, setSearchOpen] = useState(onResults)
+  const [searchPath, setSearchPath] = useState(pathname)
+  const [closedEntries, setClosedEntries] = useState<ReadonlySet<string>>(() => new Set())
+  if (searchPath !== pathname) {
+    setSearchPath(pathname)
+    setSearchOpen(onResults && !closedEntries.has(key))
+  }
+  function showSearch(open: boolean) {
+    setSearchOpen(open)
+    if (!onResults) return
+    const next = new Set(closedEntries)
+    if (open) next.delete(key)
+    else next.add(key)
+    setClosedEntries(next)
+  }
+  function toggleSearch() {
+    // The field must be shown before it can take focus.
+    flushSync(() => showSearch(!searchOpen))
+    if (!searchOpen) document.getElementById('shell-search')?.focus()
+  }
+  function closeSearch() {
+    showSearch(false)
+    document.getElementById('search-toggle')?.focus()
+  }
+  // The phone header is sticky, so anchors such as "Skip to content" must stop below it.
+  // Its height changes when search opens or the controls wrap (see shell.css).
+  // A ref callback, not an effect: on a fresh load of /inventory#main the height
+  // must be set before ScrollRestoration, further down the tree, scrolls there.
+  const measureHeader = useCallback((header: HTMLElement) => {
+    const measure = () => document.documentElement.style.setProperty('--header-height', `${header.offsetHeight}px`)
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(header)
+    return () => observer.disconnect()
+  }, [])
+  const pages = SECTION_PAGES.find((group) => group.links.some((link) => link.to === routePath))
   return (
     <div className="shell">
       <a href="#main" className="skip-link">
         Skip to content
       </a>
-      <aside className="rail" aria-label="Primary">
-        <NavLink to="/" className="wordmark" aria-label="BeanLog, overview">
-          <span className="wordmark__name">BeanLog</span>
-          <span className="wordmark__sub">Coffee archive</span>
-        </NavLink>
-        <SearchForm id="rail-search" />
-        <ButtonLink to="/library/new" variant="secondary" className="rail__add">
-          <Icon name="plus" size={16} /> Add coffee
-        </ButtonLink>
-        <nav className="rail__nav" aria-label="Sections">
-          {NAV.map((item) => (
-            <NavLink key={item.to} to={item.to} end={item.end} className="rail__link">
-              <Icon name={item.icon} size={17} />
-              {item.label}
-            </NavLink>
-          ))}
-        </nav>
-        <AccountLink />
-        <ThemeToggle value={theme} onChange={chooseTheme} className="theme-toggle--rail" />
-        {PREVIEW && (
-          <p className="rail__preview">
-            Preview environment. All records are fictional demonstration data in an isolated database.
-          </p>
-        )}
-      </aside>
-
-      <header className="topbar">
-        <NavLink to="/" className="wordmark wordmark--compact" aria-label="BeanLog, overview">
-          <span className="wordmark__name">BeanLog</span>
-        </NavLink>
-        <SearchForm id="top-search" />
-        <ButtonLink to="/library/new" variant="secondary" size="sm" aria-label="Add coffee">
-          <Icon name="plus" size={16} />
-          <span className="topbar__add-label">Add</span>
-        </ButtonLink>
-        <AccountLink compact />
+      <header className="site-header" ref={measureHeader}>
+        <div className="site-header__row">
+          <Link to="/" className="wordmark" aria-label="BeanLog, shelf">
+            BeanLog
+          </Link>
+          <SectionNav className="site-header__nav" />
+          <div className="site-header__tools">
+            <button
+              type="button"
+              id="search-toggle"
+              className="header-button"
+              aria-label="Search"
+              aria-expanded={searchOpen}
+              aria-controls="search-panel"
+              onClick={toggleSearch}
+            >
+              <Icon name="search" />
+            </button>
+            {/* Next to its button for the tab order, and always mounted so a draft survives closing. */}
+            <div id="search-panel" className="site-header__search" hidden={!searchOpen}>
+              <SearchForm id="shell-search" onClose={closeSearch} />
+            </div>
+            <ThemeToggle value={theme} onChange={chooseTheme} />
+            <AccountLink />
+            <ButtonLink to="/library/new" className="header-add" aria-label="Add coffee">
+              <Icon name="plus" size={16} />
+              <span className="header-add__label">Add coffee</span>
+            </ButtonLink>
+          </div>
+        </div>
       </header>
 
       <main id="main" className="main" tabIndex={-1}>
-        {PREVIEW && <p className="preview-strip">Preview · demonstration data</p>}
+        {PREVIEW && (
+          <p className="preview-strip">
+            Preview environment. All records are fictional demonstration data in an isolated database.
+          </p>
+        )}
+        {pages && (
+          <nav className="sub-nav section-pages" aria-label={pages.label}>
+            {pages.links.map((link) => (
+              <Link key={link.to} to={link.to} aria-current={link.to === routePath ? 'page' : undefined}>
+                {link.label}
+              </Link>
+            ))}
+          </nav>
+        )}
         <Outlet />
-        <ThemeToggle value={theme} onChange={chooseTheme} className="theme-toggle--page" />
       </main>
 
-      <nav className="tabbar" aria-label="Sections">
-        {NAV.map((item) => (
-          <NavLink key={item.to} to={item.to} end={item.end} className="tabbar__link">
-            <Icon name={item.icon} size={20} />
-            <span aria-hidden="true">{item.short}</span>
-            <span className="visually-hidden">{item.label}</span>
-          </NavLink>
-        ))}
-      </nav>
+      <SectionNav className="tabbar" />
       <ScrollRestoration />
     </div>
   )

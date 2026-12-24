@@ -1,35 +1,21 @@
-import { useId } from 'react'
-import { THEME_CHOICES, type ThemeChoice } from './theme'
+import { parseThemeChoice, THEME_CHOICES, type ThemeChoice } from './theme'
 
 const LABELS: Record<ThemeChoice, string> = { system: 'System', light: 'Light', dark: 'Dark' }
 
-export function ThemeToggle({
-  value,
-  onChange,
-  className,
-}: {
-  value: ThemeChoice
-  onChange: (choice: ThemeChoice) => void
-  className: string
-}) {
-  // The shell renders one toggle per layout, so each needs its own radio group.
-  const name = useId()
+// A select, so the three choices fit in the header on a phone.
+export function ThemeToggle({ value, onChange }: { value: ThemeChoice; onChange: (choice: ThemeChoice) => void }) {
   return (
-    <fieldset className={`theme-toggle ${className}`}>
-      <legend className="visually-hidden">Theme</legend>
+    <select
+      className="theme-toggle"
+      aria-label="Theme"
+      value={value}
+      onChange={(event) => onChange(parseThemeChoice(event.target.value))}
+    >
       {THEME_CHOICES.map((choice) => (
-        <label key={choice} className="theme-toggle__option">
-          <input
-            type="radio"
-            className="visually-hidden"
-            name={name}
-            value={choice}
-            checked={value === choice}
-            onChange={() => onChange(choice)}
-          />
+        <option key={choice} value={choice}>
           {LABELS[choice]}
-        </label>
+        </option>
       ))}
-    </fieldset>
+    </select>
   )
 }
