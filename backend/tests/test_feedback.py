@@ -2,7 +2,7 @@
 import json
 
 from app.core.config import get_settings
-from app.feedback import router as fb
+from app.feedback import service as fb
 from tests.test_photos import png, jpeg
 from tests.test_photo_metadata import jpeg_with_metadata, GPS
 

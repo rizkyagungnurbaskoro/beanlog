@@ -14,6 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.account.export import ExportRefused, write_export
 from app.identity import service
+from app.identity.cookies import clear_cookies
 from app.identity.deps import CurrentPrincipal, IdentityDB, WorkspaceDB, presented_access_token
 from app.identity.models import UserAccount
 from app.ops import account_portability as portability
@@ -36,8 +37,6 @@ class DeleteAccountRequest(BaseModel):
 @router.delete("", status_code=204)
 def delete_account(data: DeleteAccountRequest, principal: CurrentPrincipal, db: IdentityDB) -> Response:
     """Re-authenticate, then permanently delete the account, its workspace data, photo files and sessions."""
-    from app.identity.router import _clear_cookies
-
     service.verify_current_password(db, principal, data.password, "password")
     if principal.access_token:
         email = service.normalise_email(principal.email)[1]
@@ -47,7 +46,7 @@ def delete_account(data: DeleteAccountRequest, principal: CurrentPrincipal, db: 
     db.rollback()
     portability.purge_account(db, principal.user_id, principal.workspace_id, email, principal.user_public_id)
     response = Response(status_code=204)
-    _clear_cookies(response)
+    clear_cookies(response)
     return response
 
 

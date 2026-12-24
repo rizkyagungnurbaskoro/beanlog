@@ -5,7 +5,7 @@ import pytest
 
 from app.account import export as export_module
 from app.account import router as account_router
-from app.feedback import router as feedback_router
+from app.feedback import service as feedback_service
 from tests.account_helpers import populate
 from tests.auth_helpers import PASSWORD, same_session_client
 
@@ -24,7 +24,7 @@ def test_an_account_deleted_during_the_feedback_scan_gets_no_export(api, monkeyp
     _send_feedback(api)
     if cap is not None:   # the caller's own feedback alone passes it
         monkeypatch.setattr(account_router, "MAX_EXPORT_JSON_BYTES", cap)
-    entries = feedback_router.iter_entries
+    entries = feedback_service.iter_entries
     deleted: list[int] = []
 
     def delete_midway():
@@ -36,7 +36,7 @@ def test_an_account_deleted_during_the_feedback_scan_gets_no_export(api, monkeyp
                     deleted[0] = response.status_code
             yield entry
 
-    monkeypatch.setattr(feedback_router, "iter_entries", delete_midway)
+    monkeypatch.setattr(feedback_service, "iter_entries", delete_midway)
     response = api.get(URL, params={"format": fmt})
     assert deleted == [204]
     assert response.status_code == 401 and response.json()["code"] == "session_invalid"
@@ -47,7 +47,7 @@ def test_an_account_deleted_during_the_feedback_scan_gets_no_export(api, monkeyp
 def test_the_identity_is_read_inside_the_snapshot(api, monkeypatch):
     _send_feedback(api)
     events: list[str] = []
-    entries = feedback_router.iter_entries
+    entries = feedback_service.iter_entries
     snapshot, account = export_module.read_snapshot, export_module._account
 
     def read_log():
@@ -65,7 +65,7 @@ def test_the_identity_is_read_inside_the_snapshot(api, monkeypatch):
         assert db.in_transaction()   # authenticating did not end the snapshot
         return result
 
-    monkeypatch.setattr(feedback_router, "iter_entries", read_log)
+    monkeypatch.setattr(feedback_service, "iter_entries", read_log)
     monkeypatch.setattr(export_module, "read_snapshot", open_snapshot)
     monkeypatch.setattr(export_module, "_account", read_account)
     document = api.get(URL).json()

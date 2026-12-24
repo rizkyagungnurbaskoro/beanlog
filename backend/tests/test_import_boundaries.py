@@ -118,9 +118,9 @@ KNOWN_EDGE_VIOLATIONS = {
     # The function-local workspace liveness check reads identity's membership model.
     ("app.db.ownership", "app.identity.models", True): frozenset({"WorkspaceMembership"}),
     # Account export currently includes entries from the feedback journal at module scope.
-    ("app.account.export", "app.feedback.router", False): frozenset({"feedback_dir", "iter_entries_of"}),
+    ("app.account.export", "app.feedback.service", False): frozenset({"feedback_dir", "iter_entries_of"}),
     # Identity's admin command lists feedback entries through a function-local import.
-    ("app.identity.admin", "app.feedback.router", True): frozenset({"feedback_dir", "printable", "read_entries"}),
+    ("app.identity.admin", "app.feedback.service", True): frozenset({"feedback_dir", "printable", "read_entries"}),
 }
 
 # Existing cross-package private imports, scoped to the exact source, target,

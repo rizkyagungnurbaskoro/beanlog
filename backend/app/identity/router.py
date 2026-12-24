@@ -13,6 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.core.config import get_settings
 from app.identity import service
+from app.identity.cookies import clear_cookies
 from app.identity.deps import ACCESS_COOKIE, REFRESH_COOKIE, CurrentPrincipal, IdentityDB, presented_access_token
 from app.identity.service import IssuedTokens, Principal
 
@@ -109,12 +110,6 @@ def _set_cookies(response: Response, issued: IssuedTokens) -> None:
     response.set_cookie(REFRESH_COOKIE, issued.refresh_token, max_age=max_age, path="/api/v1/auth", httponly=True, secure=secure, samesite="strict")
 
 
-def _clear_cookies(response: Response) -> None:
-    secure = get_settings().secure_cookies
-    response.delete_cookie(ACCESS_COOKIE, path="/api", httponly=True, secure=secure, samesite="strict")
-    response.delete_cookie(REFRESH_COOKIE, path="/api/v1/auth", httponly=True, secure=secure, samesite="strict")
-
-
 def _state_from(db: IdentityDB, principal: Principal) -> AuthState:
     from app.identity.models import AuthSession
 
@@ -165,7 +160,7 @@ def refresh(request: Request, response: Response, db: IdentityDB, data: Optional
     try:
         issued = service.refresh(db, token)
     except service.AuthError:
-        _clear_cookies(response)
+        clear_cookies(response)
         raise
     return _token_result(db, issued, response)
 
@@ -189,7 +184,7 @@ def logout(request: Request, db: IdentityDB, data: Optional[RefreshRequest] = No
         refresh_token = (data.refresh_token if data else None) or request.cookies.get(REFRESH_COOKIE)
         if refresh_token:
             service.logout_with_refresh(db, refresh_token)
-    _clear_cookies(response)
+    clear_cookies(response)
     return response
 
 
@@ -197,7 +192,7 @@ def logout(request: Request, db: IdentityDB, data: Optional[RefreshRequest] = No
 def logout_all(principal: CurrentPrincipal, db: IdentityDB) -> Response:
     service.logout_all(db, principal)
     response = Response(status_code=204)
-    _clear_cookies(response)
+    clear_cookies(response)
     return response
 
 
@@ -246,5 +241,5 @@ def redeem_recovery(data: RecoveryRedeem, request: Request, db: IdentityDB) -> R
     """Spend an operator-issued recovery token: new password, every session ended, lockout cleared."""
     service.redeem_recovery(db, token=data.token, new_password=data.new_password, client_addr=_client_addr(request))
     response = Response(status_code=204)
-    _clear_cookies(response)
+    clear_cookies(response)
     return response
