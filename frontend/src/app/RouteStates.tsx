@@ -1,11 +1,11 @@
 import { isRouteErrorResponse, Link, useRouteError } from 'react-router'
-import { EmptyState } from '../components/States'
+import { PageHeader } from '../components/Layout'
 
 export function NotFound() {
   return (
-    <EmptyState title="This page does not exist" action={<Link className="link" to="/">Go to the overview</Link>}>
+    <PageHeader eyebrow="Not found" title="This page does not exist" actions={<Link className="link" to="/">Go to the overview</Link>}>
       The address may be mistyped, or the record was removed.
-    </EmptyState>
+    </PageHeader>
   )
 }
 
@@ -14,9 +14,9 @@ export function RouteError() {
   const message = isRouteErrorResponse(error) ? `${error.status} ${error.statusText}` : 'An unexpected error occurred.'
   return (
     <main style={{ padding: 32 }}>
-      <EmptyState title="Something went wrong" action={<Link className="link" to="/">Back to the overview</Link>}>
+      <PageHeader eyebrow="Route error" title="Something went wrong" actions={<Link className="link" to="/">Back to the overview</Link>}>
         {message}
-      </EmptyState>
+      </PageHeader>
     </main>
   )
 }
