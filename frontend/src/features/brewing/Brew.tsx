@@ -1,6 +1,6 @@
 // Start a brew, run it (timer + steps), complete it (exactly-once deduction), review it.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import {
   brews, experiments, recipes, type Objective, type ObjectiveResult, type ReviewInput, type Session, type SessionComplete, type SessionResult,
@@ -21,6 +21,7 @@ import {
   INTENSITY_WORDS, METHOD_LABELS, OBJECTIVE_LABELS, RESULT_LABELS, SENSORY, durationInput, formatDuration, objectiveLabel,
   parseDuration, parseTemp, ratioText, type SensoryKey,
 } from './brewFormat'
+import { BagRest, BrewTimer, DraftMeta } from './BrewTimer'
 import { BrewTicket, EquipmentSelect, ParametersForm, SessionStatusMark, StepTimeline, StepsList, Verdict } from './parts'
 import { EMPTY_PARAMS, invalidateBrewing, paramsFromDraft, useEquipment, useParamDraft, validateParams, type Errors, useCoffeeOptions } from './params'
 import './brewing.css'
@@ -260,32 +261,13 @@ function useStopwatch() {
   }
 }
 
-function Timer({ session, onUse }: { session: Session; onUse: (seconds: number) => void }) {
+function Timer({ session, onUse, children }: { session: Session; onUse: (seconds: number) => void; children: ReactNode }) {
   const t = useStopwatch()
-  const steps = session.steps
-  let current = -1
-  steps.forEach((s, i) => { if (s.start_s !== null && s.start_s <= t.seconds) current = i })
-  if (current === -1 && steps.length && t.seconds > 0) current = 0
-  const target = session.planned_time_s
   return (
-    <section className="panel timer" aria-labelledby="timer-h">
-      <div className="panel__head"><h2 id="timer-h">Timer</h2><span className="muted">Optional — not needed to record a brew</span></div>
-      <div className="panel__body">
-        <p className="timer__clock num" role="timer" aria-live="off">{formatDuration(t.seconds)}</p>
-        <p className="muted num">{target === null ? 'No planned time' : `Planned ${formatDuration(target)}${t.seconds === 0 ? '' : t.seconds <= target ? ` · ${formatDuration(target - t.seconds)} to go` : ` · ${formatDuration(t.seconds - target)} over`}`}</p>
-        <div className="timer__buttons">
-          {t.running ? <Button onClick={t.pause}>Pause</Button> : <Button variant="primary" onClick={t.start}>{t.seconds ? 'Resume' : 'Start'}</Button>}
-          <Button variant="quiet" onClick={t.reset} disabled={t.seconds === 0 && !t.running}>Reset</Button>
-          <Button variant="quiet" onClick={() => onUse(t.seconds)} disabled={t.seconds === 0}>Use as brew time</Button>
-        </div>
-        {steps.length > 0 && (
-          <>
-            {current >= 0 && <p className="timer__now" aria-live="polite">Now: step {current + 1}</p>}
-            <StepsList steps={steps} current={current >= 0 ? current : undefined} />
-          </>
-        )}
-      </div>
-    </section>
+    <BrewTimer session={session} seconds={t.seconds} running={t.running}
+      onStart={t.start} onPause={t.pause} onReset={t.reset} onUse={() => onUse(t.seconds)}>
+      {children}
+    </BrewTimer>
   )
 }
 
@@ -331,7 +313,13 @@ function completionBody(a: ActualDraft): SessionComplete {
   }
 }
 
-function DraftWorkspace({ s, onCompleted }: { s: Session; onCompleted: (r: SessionResult) => void }) {
+function DraftWorkspace({ s, onCompleted, meta, below }: {
+  s: Session
+  onCompleted: (r: SessionResult) => void
+  meta: ReactNode
+  /** Sits between the timer and the form. */
+  below: ReactNode
+}) {
   const qc = useQueryClient()
   const navigate = useNavigate()
   const { notify } = useToast()
@@ -344,7 +332,7 @@ function DraftWorkspace({ s, onCompleted }: { s: Session; onCompleted: (r: Sessi
     (result) => {
       onCompleted(result)
       invalidateBrewing(qc)
-      notify(`Brew completed · ${formatGrams(result.session.deducted_mg)} deducted`)
+      notify(`Brew completed, ${formatGrams(result.session.deducted_mg)} deducted`)
     },
   )
   const saveDraft = useMutation({
@@ -376,14 +364,15 @@ function DraftWorkspace({ s, onCompleted }: { s: Session; onCompleted: (r: Sessi
   const err = (f: string, server = f) => errors[f] ?? fieldError(complete.error, server)
   return (
     <div className="brew-workspace">
-      <Timer session={s} onUse={(sec) => set({ time: durationInput(sec) })} />
+      <Timer session={s} onUse={(sec) => set({ time: durationInput(sec) })}>{meta}</Timer>
+      {below}
       <form className="panel" onSubmit={submit} noValidate aria-labelledby="actual-h">
         <div className="panel__head"><h2 id="actual-h">Actual brew</h2><span className="muted">Planned values are prefilled; change what differed.</span></div>
         <div className="panel__body">
           <Banner error={complete.error} />
           <div className="form-grid">
             <Field label="Coffee used" required unit="g" error={err('dose', 'dose_mg')}
-              hint={<>Planned {s.planned_dose_mg ? formatGrams(s.planned_dose_mg) : '—'} · bag has <span className="num">{formatGrams(s.bag.remaining_weight_mg)}</span></>}>
+              hint={<>Planned {s.planned_dose_mg ? formatGrams(s.planned_dose_mg) : '—'}, bag has <span className="num">{formatGrams(s.bag.remaining_weight_mg)}</span></>}>
               <input className="input num" inputMode="decimal" value={a.dose} onChange={(e) => set({ dose: e.target.value })} />
             </Field>
             <Field label="Water" unit="g" error={err('water', 'water_mg')} hint={ratioText(dose, parseGramsToMg(a.water)) ? `Ratio ${ratioText(dose, parseGramsToMg(a.water))}` : undefined}>
@@ -409,7 +398,7 @@ function DraftWorkspace({ s, onCompleted }: { s: Session; onCompleted: (r: Sessi
           <div className="form-actions">
             <Button variant="danger" onClick={() => discard.mutate()} pending={discard.isPending} disabled={complete.isPending}>Discard draft</Button>
             <Button onClick={() => saveDraft.mutate()} pending={saveDraft.isPending} disabled={complete.isPending}>Save draft</Button>
-            <Button type="submit" variant="primary" pending={complete.isPending}>{retryLabel(complete.error, `Complete brew · deduct ${dose ? formatGrams(dose) : ''}`)}</Button>
+            <Button type="submit" variant="primary" pending={complete.isPending}>{retryLabel(complete.error, dose ? `Complete brew and deduct ${formatGrams(dose)}` : 'Complete brew')}</Button>
           </div>
           {saveDraft.isError && <p className="field__error" role="alert">{errorMessage(saveDraft.error)}</p>}
         </div>
@@ -616,6 +605,20 @@ function NotesEditor({ s }: { s: Session }) {
   )
 }
 
+/** The bag this brew draws from, under the timer on a draft and under the record after. */
+export function BagContext({ s }: { s: Session }) {
+  return (
+    <section className="panel bag-context" aria-label="Bag">
+      <div className="panel__body">
+        <p className="bag-context__facts"><Link to={`/bags/${s.bag.id}`} className="link">Bag #{s.bag.id}</Link><Remaining bag={s.bag} />{s.roast_age_days !== null && <span className="muted num">Roasted {s.roast_age_days} days before this brew</span>}</p>
+        {s.status === 'draft'
+          ? <BagRest freshness={s.bag.freshness} roastDate={s.bag.roast_date} />
+          : <RestLine freshness={s.bag.freshness} roastDate={s.bag.roast_date} />}
+      </div>
+    </section>
+  )
+}
+
 export function SessionPage() {
   const id = Number(useParams().sessionId)
   const valid = Number.isInteger(id) && id > 0
@@ -629,12 +632,17 @@ export function SessionPage() {
   const s = session.data
   const g = (v: number | null) => (v === null ? '—' : formatGrams(v))
   const again = `/lab/brew?coffee=${s.coffee_id}&bag=${s.bag.id}${s.recipe_version_id ? `&version=${s.recipe_version_id}` : ''}`
+  const bag = <BagContext s={s} />
+  // A draft is the brew being run: the timer surface carries the title.
+  if (s.status === 'draft') {
+    return <DraftWorkspace key={s.updated_at} s={s} onCompleted={setConfirmed} meta={<DraftMeta s={s} />} below={<><StepTimeline steps={s.steps} />{bag}</>} />
+  }
   return (
     <>
       <PageHeader
         eyebrow={<>Brew #{s.id} · <SessionStatusMark s={s} /></>}
         title={s.coffee_name}
-        actions={s.status !== 'draft' && <ButtonLink to={again}>Brew again</ButtonLink>}
+        actions={<ButtonLink to={again}>Brew again</ButtonLink>}
       >
         {s.recipe_name ? <><Link to={`/lab/recipes/${s.recipe_id}`} className="link">{s.recipe_name}</Link> version {s.recipe_version_number}</> : `${METHOD_LABELS[s.method]} · manual brew`}
         {s.experiment_id && <> · experiment <Link to={`/lab/experiments/${s.experiment_id}`} className="link">{s.experiment_title}</Link> ({s.arm_label})</>}
@@ -643,17 +651,8 @@ export function SessionPage() {
       </PageHeader>
       <BrewTicket s={s} />
       <StepTimeline steps={s.steps} />
-      {s.status !== 'draft' && <Verdict review={s.review} />}
-      <section className="panel bag-context" aria-label="Bag">
-        <div className="panel__body">
-          <p><Link to={`/bags/${s.bag.id}`} className="link">Bag #{s.bag.id}</Link> · <Remaining bag={s.bag} />{s.roast_age_days !== null && <span className="muted num"> · roasted {s.roast_age_days} days before this brew</span>}</p>
-          <RestLine freshness={s.bag.freshness} roastDate={s.bag.roast_date} />
-        </div>
-      </section>
-      {s.status === 'draft' ? (
-        <DraftWorkspace key={s.updated_at} s={s} onCompleted={setConfirmed} />
-      ) : (
-        <>
+      <Verdict review={s.review} />
+      {bag}
           {confirmed?.session.id === s.id && <Confirmation result={confirmed} />}
           <section className="panel" aria-labelledby="pa-h">
             <div className="panel__head">
@@ -692,10 +691,8 @@ export function SessionPage() {
           {s.status === 'completed' ? <ReviewPanel key={s.review?.updated_at ?? 'new'} s={s} /> : s.review && (
             <section className="panel"><div className="panel__body"><p>Review kept: enjoyment {s.review.enjoyment ?? '—'}/10.</p></div></section>
           )}
-          {s.steps.length > 0 && (
-            <section className="panel" aria-labelledby="st-h"><div className="panel__head"><h2 id="st-h">Recipe steps</h2></div><div className="panel__body"><StepsList steps={s.steps} /></div></section>
-          )}
-        </>
+      {s.steps.length > 0 && (
+        <section className="panel" aria-labelledby="st-h"><div className="panel__head"><h2 id="st-h">Recipe steps</h2></div><div className="panel__body"><StepsList steps={s.steps} /></div></section>
       )}
       {dialog === 'dose' && <DoseDialog s={s} onClose={() => setDialog(null)} />}
       {dialog === 'void' && <VoidDialog s={s} onClose={() => setDialog(null)} />}
