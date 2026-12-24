@@ -88,6 +88,13 @@ An espresso header in both themes holds the wordmark, five sections (Shelf, Coff
 - The number is days since roast, `?` without a roast date.
 - Each bag is one link to `/bags/:id`. Extra bags scroll sideways inside the shelf, never the page.
 
+## Coffee page
+`features/library/` draws `/coffees/:id`.
+
+- The hero takes the flavour colour and its ink across the window, with the facts on a white paper label (both themes).
+- Under it, the latest four completed brews stand side by side, oldest first, with the bag beside them. Below 560 px each row's name sits above its values.
+- The headline claims a pattern only from three or more brews of one method, with the value recorded in all of them and moving one way (`brewComparison.ts`). A rating is joined to the grind ("as the grind got finer") only when both changed between the same brews. "Finer" and "coarser" are said only for click settings on one grinder. Otherwise it says what varied, or names the page plainly.
+
 ## Theme
 System (default), Light or Dark, chosen with `ThemeToggle`, a select in the app header at every width, and remembered on this device only, in `localStorage` under `beanlog.theme`. No account or API setting. System leaves `<html>` without `data-theme`, and the colours follow `prefers-color-scheme`; Light and Dark set `data-theme`, which forces the scheme. Define each themed colour once as `var(--theme-light, …) var(--theme-dark, …)`; do not add colours to the `prefers-color-scheme` block. `light-dark()` is not used, so browsers without it keep their colours. The logic is in `frontend/src/app/theme.ts`; `main.tsx` applies the stored choice before React renders.
 
