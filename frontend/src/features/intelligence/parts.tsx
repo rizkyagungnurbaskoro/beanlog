@@ -75,9 +75,11 @@ export function Section({ title, note, children, id }: { title: string; note?: R
 }
 
 export function Figures({ items }: { items: { label: string; value: ReactNode; hint?: string }[] }) {
+  const visible = items.filter((f) => f.value !== null && f.value !== undefined && (typeof f.value !== 'number' || Number.isFinite(f.value)))
+  if (visible.length === 0) return null
   return (
     <dl className="ix-figures">
-      {items.map((f) => (
+      {visible.map((f) => (
         <div key={f.label} className="ix-figure">
           <dd className="ix-figure__value num">{f.value}</dd>
           <dt className="ix-figure__label">{f.label}</dt>
@@ -171,7 +173,7 @@ export function TrendChart({ title, series, unit, domain }: { title: string; ser
   const px = (i: number) => (xs.length === 1 ? (L + W - R) / 2 : L + (i * (W - L - R)) / (xs.length - 1))
   const py = (v: number) => T + (1 - (v - lo) / (hi - lo || 1)) * (H - T - B)
   const dashes = ['', '6 4', '2 3']
-  const strokes = ['var(--color-accent)', 'var(--color-cherry)', 'var(--color-resting)']
+  const strokes = ['var(--color-crema-ink)', 'var(--color-accent)', 'var(--color-text-muted)']
   const summary = series.map((s) => `${s.name}: ${s.points.filter((p) => p.y !== null).length} points`).join('; ')
   return (
     <figure className="ix-chart">
