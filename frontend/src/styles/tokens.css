@@ -36,6 +36,18 @@
   --art-5: #dccfb5;
   --art-ink: #24251f;
 
+  /* Roast-led artwork fields and their contrast-safe ink */
+  --roast-light: #e3cfa6;
+  --roast-light-ink: #241a10;
+  --roast-medium-light: #d2ab72;
+  --roast-medium-light-ink: #241a10;
+  --roast-medium: #b98652;
+  --roast-medium-ink: #1f140c;
+  --roast-medium-dark: #7f5233;
+  --roast-medium-dark-ink: #f6ecdc;
+  --roast-dark: #4a2f20;
+  --roast-dark-ink: #f6ecdc;
+
   --font-sans: "Instrument Sans Variable", "Instrument Sans", ui-sans-serif, system-ui, sans-serif;
   --font-serif: "Source Serif 4 Variable", "Source Serif 4", ui-serif, Georgia, serif;
   --font-display: var(--font-serif);

@@ -52,15 +52,15 @@
   color: var(--color-text-muted);
 }
 .entry__roaster {
-  font-size: var(--text-xs);
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
+  font-size: 13px;
+  text-transform: none;
+  letter-spacing: normal;
   color: var(--color-text-muted);
   font-weight: 550;
   overflow-wrap: anywhere;
 }
 .entry__name {
-  font-size: var(--text-md);
+  font-size: 16px;
   font-weight: 600;
   overflow-wrap: anywhere;
 }
@@ -105,9 +105,6 @@
   }
   .entry__notes {
     display: none;
-  }
-  .entry__name {
-    font-size: var(--text-base);
   }
 }
 
