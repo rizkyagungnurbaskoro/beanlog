@@ -27,6 +27,15 @@ ALLOWED_PACKAGE_EDGES = {
     ("account", "identity"),
     ("account", "ops"),
     ("account", "photos"),
+    # assistant
+    # Settings (engine URL, token, turn limit) and the shared error types.
+    ("assistant", "core"),
+    # The signed-in principal, the workspace-bound session and the per-account budget.
+    ("assistant", "identity"),
+    # The read-only taste facts the explanation is built from.
+    ("assistant", "intelligence"),
+    # The shared bound for the coffee id path parameter.
+    ("assistant", "library"),
     # brewing
     ("brewing", "core"),
     ("brewing", "db"),

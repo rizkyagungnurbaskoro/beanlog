@@ -419,6 +419,41 @@ def test_database_pins_export_limit(migrated_db, requested):
                             (requested,)).fetchone()[0] for _ in range(4)] == [None, None, None, 901]
 
 
+def test_database_enforces_assistant_budget_limit(migrated_db):
+    with runtime() as con:
+        assert [con.execute("SELECT public.bl_budget('assistant_explain',repeat('b',64),true,2)")
+                .fetchone()[0] for _ in range(3)] == [None, None, 901]
+
+
+@pytest.mark.parametrize(("requested", "allowed"), [
+    (0, 1), (-7, 1), (None, 12), (1000, 1000), (5000, 1000), (2147483647, 1000),
+])
+def test_database_clamps_assistant_budget_limit(migrated_db, requested, allowed):
+    key = tokens.digest(uuid.uuid4().hex)
+    with runtime() as con:
+        results = [
+            con.execute("SELECT public.bl_budget('assistant_explain',%s,true,%s)", (key, requested)).fetchone()[0]
+            for _ in range(allowed + 1)
+        ]
+    assert results == [None] * allowed + [901]
+
+
+def test_database_rejects_unknown_budget_and_keeps_scopes_independent(migrated_db):
+    key = tokens.digest(uuid.uuid4().hex)
+    with runtime() as con:
+        with pytest.raises(psycopg.errors.RaiseException, match="unknown budget"), con.transaction():
+            con.execute("SELECT public.bl_budget('unknown_scope',%s,true,3)", (key,))
+
+        assert [con.execute("SELECT public.bl_budget('assistant_explain',%s,true,1)", (key,)).fetchone()[0]
+                for _ in range(2)] == [None, 901]
+        login_results = [con.execute("SELECT public.bl_budget('login_account',%s,true)", (key,)).fetchone()[0]
+                         for _ in range(6)]
+        assert login_results[:5] == [None] * 5
+        assert isinstance(login_results[5], int) and login_results[5] > 0
+        assert [con.execute("SELECT public.bl_budget('export_account',%s,true,2147483647)", (key,)).fetchone()[0]
+                for _ in range(4)] == [None, None, None, 901]
+
+
 def test_refresh_during_read_fails_loudly(api):
     make_coffee(api, "visible")
     with runtime() as con:

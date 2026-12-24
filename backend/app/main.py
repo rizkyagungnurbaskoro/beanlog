@@ -10,6 +10,7 @@ from fastapi.responses import JSONResponse
 from pydantic import ValidationError
 
 from app.account.router import router as account_router
+from app.assistant.router import router as assistant_router
 from app.brewing.router import router as brewing_router
 from app.core.config import APP_NAME, APP_VERSION, Settings, get_settings
 from app.core.hardening import SecurityHeadersMiddleware, scrub_privileged_environment, startup_problems
@@ -79,7 +80,7 @@ def create_app(settings: Optional[Settings] = None) -> FastAPI:
     application.add_middleware(SecurityHeadersMiddleware, hsts=bool(settings and settings.public_https))  # outermost
     for router in (
         identity_router, account_router, library_router, inventory_router, photos_router, brewing_router,
-        sensory_router, intelligence_router, sync_router, feedback_router,
+        sensory_router, intelligence_router, assistant_router, sync_router, feedback_router,
     ):
         application.include_router(router)
 

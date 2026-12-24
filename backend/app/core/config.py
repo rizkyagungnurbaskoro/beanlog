@@ -75,6 +75,11 @@ class Settings(BaseSettings):
     db_pool_timeout_s: float = Field(default=10.0, gt=0, le=120)
     db_statement_timeout_ms: int = Field(default=30_000, ge=100, le=600_000)
     db_lock_timeout_ms: int = Field(default=5_000, ge=100, le=600_000)
+    # Private AI engine (docs/ai/engine-contract-v1.md). Unset = the assistant endpoint answers 503.
+    ai_engine_url: Optional[str] = None
+    ai_engine_service_token: Optional[str] = Field(default=None, repr=False)  # a secret: never logged
+    # Engine turns one account may start per 15 minutes (a fixed window, like the data export budget).
+    ai_explain_limit: int = Field(default=12, ge=1, le=1000)
 
     @field_validator("public_base_url")
     @classmethod
@@ -88,6 +93,18 @@ class Settings(BaseSettings):
         if origin is None:
             raise ValueError("BEANLOG_PUBLIC_BASE_URL must be an origin such as https://beta.example.com")
         return origin
+
+    @field_validator("ai_engine_url")
+    @classmethod
+    def _validate_ai_engine_url(cls, value: Optional[str]) -> Optional[str]:
+        if value is None or not value.strip():
+            return None
+        url = urlsplit(value.strip())
+        loopback = url.hostname in ("localhost", "127.0.0.1", "::1")
+        if (url.scheme not in ("http", "https") or not url.hostname or url.username or url.password
+                or url.path not in ("", "/") or url.query or url.fragment or (url.scheme == "http" and not loopback)):
+            raise ValueError("BEANLOG_AI_ENGINE_URL must be an https origin (http only on loopback)")
+        return value.strip().rstrip("/")
 
     @property
     def public_https(self) -> bool:

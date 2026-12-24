@@ -22,6 +22,7 @@ from starlette.responses import FileResponse, JSONResponse, Response
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.core.config import get_settings, normalise_origin
+from app.core.errors import AppError
 
 CSRF_HEADER = "x-beanlog-csrf"
 UNSAFE = frozenset({"POST", "PUT", "PATCH", "DELETE"})
@@ -31,6 +32,22 @@ _FETCH_SITES_OK = frozenset({"same-origin", "none"})
 
 def _refuse(status: int, code: str, detail: str) -> JSONResponse:
     return JSONResponse(status_code=status, content={"detail": detail, "code": code}, headers={"Cache-Control": "no-store"})
+
+
+class CrossSiteRefused(AppError):
+    status_code = 403
+    code = "cross_site_request"
+
+    def __init__(self) -> None:
+        super().__init__("Cross-site requests are not allowed.")
+
+
+def refuse_cross_site(request: Request) -> None:
+    """For an expensive or budgeted GET, which the middleware does not cover: a page on another
+    origin must not be able to trigger it with the user's cookie. Native clients send no header."""
+    site = request.headers.get("sec-fetch-site")
+    if site is not None and site not in _FETCH_SITES_OK:
+        raise CrossSiteRefused()
 
 
 def _origin_ok(origin: "str | None", public_base_url: "str | None") -> bool:
