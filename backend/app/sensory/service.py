@@ -18,10 +18,9 @@ from app.brewing.service import ratio_text
 from app.core import clock
 from app.core.config import get_timezone
 from app.core.errors import ConflictError, DomainValidationError, NotFoundError, commit, guarded
+from app.core.validation import escape_like, field_error
 from app.db.session import write_transaction
-from app.inventory.ledger import field_error
 from app.library.models import Coffee, CoffeeTastingNote, Roaster
-from app.library.service import _escape_like
 from app.photos import storage
 from app.sensory.models import MAX_VISIT_PHOTOS, CuppingSession, Tasting, Visit, VisitPhoto
 from app.sensory.schemas import (
@@ -571,7 +570,7 @@ class VisitQuery:
 def list_visits(db: Session, query: VisitQuery) -> tuple[list[VisitRead], int]:
     stmt = select(Visit)
     for token in (query.q or "").split():
-        like = _escape_like(token)
+        like = escape_like(token)
         stmt = stmt.where(or_(*(c.ilike(like, escape="\\") for c in (Visit.venue_name, Visit.city, Visit.country, Visit.notes))))
     if query.kind:
         stmt = stmt.where(Visit.kind == query.kind)

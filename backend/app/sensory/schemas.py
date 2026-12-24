@@ -6,8 +6,9 @@ from typing import Annotated, Any, Literal, Optional
 from pydantic import Field, StrictBool, model_validator
 
 from app.brewing.schemas import DoseMg, Enjoyment, Grind, Id, Intensity, TempC, WaterMg, _reject_nulls
+from app.core.validation import ReadModel, RequestModel
 from app.inventory.schemas import Timestamp
-from app.library.schemas import LongText, Name, ReadModel, RequestModel, ShortText, TastingNotes, Website
+from app.library.schemas import LongText, Name, ShortText, TastingNotes, Website
 from app.sensory.models import CUPPING_STATUSES, MAX_STAGES, TASTING_CONTEXTS, VISIT_KINDS
 
 Context = Literal["home", "cafe", "roastery", "cupping", "event", "other"]
