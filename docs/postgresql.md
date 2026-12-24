@@ -71,6 +71,11 @@ Revision `c48ba6e2d709` keeps existing password and token formats and pairs with
 unchanged SQLite head `e7b2c9d4a186`. Like earlier PostgreSQL revisions, downgrade
 raises an error. Restore a pre-upgrade backup to a fresh database for rollback.
 
+PostgreSQL-only revision `d54ac7812e30` adds the `assistant_explain` scope to the
+database budget function. It applies the configured per-account limit (bounded to
+1–1000) and refuses the first use after that allowance in the same call. This
+function-only revision does not change the SQLite/PostgreSQL schema pair.
+
 ### Runtime access
 
 All ten identity tables have ENABLE and FORCE RLS. The internal policy admits

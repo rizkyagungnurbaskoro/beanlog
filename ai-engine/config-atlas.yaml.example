@@ -1,0 +1,9 @@
+provider:
+  id: mock
+  model: deterministic-fixture
+  request_timeout_ms: 20000
+limits:
+  max_concurrent_turns: 8
+  max_output_tokens: 600
+server:
+  listen_addr: 0.0.0.0:8090

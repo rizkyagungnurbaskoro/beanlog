@@ -13,6 +13,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.account.export import ExportRefused, write_export
+from app.core.http import refuse_cross_site
 from app.identity import service
 from app.identity.cookies import clear_cookies
 from app.identity.deps import CurrentPrincipal, IdentityDB, WorkspaceDB, presented_access_token
@@ -88,9 +89,7 @@ def export_account(
     format: str = Query(default="json", pattern="^(json|zip)$"),
 ) -> Response:
     """The caller's data as JSON, or as a zip with the photo files."""
-    site = request.headers.get("sec-fetch-site")   # a cross-site page must not be able to trigger a full export
-    if site is not None and site not in ("same-origin", "none"):
-        raise ExportRefused(403, "cross_site_request", "Cross-site requests are not allowed.")
+    refuse_cross_site(request)   # a cross-site page must not be able to trigger a full export
     service.charge_budget(identity, "export_account", str(principal.user_id), EXPORT_LIMIT)
     if not _slots.acquire(blocking=False):
         raise ExportRefused(503, "export_busy", "Other exports are running; try again in a minute.", 60)

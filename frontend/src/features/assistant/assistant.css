@@ -1,0 +1,21 @@
+/* Taste DNA explainer. Tokens only; mirrors the .ix-context strip on the coffee page. */
+.ai-explain { margin: 0 0 var(--space-6); padding: var(--space-4) var(--space-5); border: 1px solid var(--color-border); border-left: 3px solid var(--color-border-strong); background: var(--color-surface); display: grid; gap: var(--space-3); }
+.ai-explain__head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-4); }
+.ai-explain h2 { margin: 0; font-family: var(--font-serif); font-size: var(--text-lg); font-weight: 400; }
+.ai-explain h3 { margin: 0; font-size: var(--text-sm); font-weight: 600; }
+.ai-explain p, .ai-explain li { margin: 0; font-size: var(--text-sm); overflow-wrap: anywhere; }
+.ai-explain ul { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.ai-explain__hint, .ai-result__framing { color: var(--color-text-muted); }
+.ai-explain__error { padding: var(--space-3) var(--space-4); border: 1px solid var(--color-border-strong); display: grid; gap: var(--space-2); justify-items: start; }
+.ai-explain__dots { display: inline-block; width: 8px; height: 8px; margin-right: var(--space-2); border-radius: 50%; background: var(--color-accent); animation: ai-pulse 1.2s ease-in-out infinite; }
+@keyframes ai-pulse { 50% { opacity: 0.25; } }
+@media (prefers-reduced-motion: reduce) { .ai-explain__dots { animation: none; } }
+.ai-result { display: grid; gap: var(--space-4); }
+.ai-result article { display: grid; gap: var(--space-2); max-width: 62ch; padding-left: var(--space-3); border-left: 2px solid var(--color-accent); }
+.ai-result--tentative article { border-left: 2px dashed var(--color-resting); }
+.ai-result__text { font-size: var(--text-base) !important; }
+.ai-result__notice { padding: var(--space-2) var(--space-3); border: 1px dashed var(--color-resting); }
+.ai-result__lead { max-width: 62ch; padding: var(--space-3) var(--space-4); border: 1px dotted var(--color-border-strong); font-size: var(--text-base) !important; }
+.ai-result__basis, .ai-result__next { display: grid; gap: var(--space-2); }
+.ai-result__note { color: var(--color-text-muted); max-width: 62ch; }
+@media (max-width: 560px) { .ai-explain { padding: var(--space-3) var(--space-4); } .ai-explain ul { flex-direction: column; align-items: stretch; } }

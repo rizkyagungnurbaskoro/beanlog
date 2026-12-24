@@ -1,0 +1,26 @@
+{
+  "name": "beanlog-ai-engine",
+  "image": "beanlog-ai-engine@sha256:REPLACE_WITH_RELEASE_IMAGE_DIGEST",
+  "host_port": null,
+  "container_port": 8090,
+  "network": "beanlog-backend",
+  "public_ingress": false,
+  "memory_mb": 128,
+  "cpus": 0.5,
+  "pids_limit": 64,
+  "restart": "unless-stopped",
+  "env": {
+    "ENGINE_SERVICE_TOKEN_FILE": "/run/secrets/engine-service-token"
+  },
+  "volumes": [
+    {
+      "name": "beanlog-ai-engine-secrets",
+      "container_path": "/run/secrets",
+      "read_only": true
+    }
+  ],
+  "readiness": {
+    "path": "/health/ready",
+    "timeout_seconds": 30
+  }
+}
