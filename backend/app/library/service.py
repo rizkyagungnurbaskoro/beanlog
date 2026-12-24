@@ -269,18 +269,20 @@ def _coffee_select() -> Any:
 
 
 def _attach_inventory(db: Session, coffees: list[Coffee]) -> None:
-    """Set active_bag_count / remaining_weight_mg on each coffee with ONE grouped query.
+    """Set the bag count and purchased/remaining weights on each coffee with ONE query.
 
     Only lifecycle-active bags count (finished_at and cancelled_at both NULL).
     """
     ids = [c.id for c in coffees]
-    totals: dict[int, tuple[int, int]] = {}
+    totals: dict[int, tuple[int, int, int]] = {}
     if ids:
-        rows = db.execute(
+        # One row per bag first: the event join repeats a bag once per event, which
+        # would multiply its purchased weight if summed directly.
+        per_bag = (
             select(
                 CoffeeBag.coffee_id,
-                func.count(func.distinct(CoffeeBag.id)),
-                func.coalesce(func.sum(InventoryEvent.delta_mg), 0),
+                CoffeeBag.purchased_weight_mg.label("purchased"),
+                func.coalesce(func.sum(InventoryEvent.delta_mg), 0).label("remaining"),
             )
             .outerjoin(InventoryEvent, InventoryEvent.bag_id == CoffeeBag.id)
             .where(
@@ -288,11 +290,24 @@ def _attach_inventory(db: Session, coffees: list[Coffee]) -> None:
                 CoffeeBag.finished_at.is_(None),
                 CoffeeBag.cancelled_at.is_(None),
             )
-            .group_by(CoffeeBag.coffee_id)
+            .group_by(CoffeeBag.id)
+            .subquery()
+        )
+        rows = db.execute(
+            select(
+                per_bag.c.coffee_id,
+                func.count(),
+                func.sum(per_bag.c.remaining),
+                func.sum(per_bag.c.purchased),
+            ).group_by(per_bag.c.coffee_id)
         ).all()
-        totals = {cid: (int(n), int(total)) for cid, n, total in rows}
+        totals = {cid: (int(n), int(left), int(bought)) for cid, n, left, bought in rows}
     for coffee in coffees:
-        coffee.active_bag_count, coffee.remaining_weight_mg = totals.get(coffee.id, (0, 0))
+        (
+            coffee.active_bag_count,
+            coffee.remaining_weight_mg,
+            coffee.purchased_weight_mg,
+        ) = totals.get(coffee.id, (0, 0, 0))
     photos = primary_photos(db, ids)
     for coffee in coffees:
         coffee.primary_photo_id, coffee.photo_count = photos.get(coffee.id, (None, 0))

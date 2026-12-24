@@ -223,6 +223,51 @@ def test_coffee_list_statement_count_constant(api, migrated_db):
     assert small == large
 
 
+# --- purchased weight ----------------------------------------------------------------------
+
+
+def listed(api, cid):
+    r = api.get(C, params={"limit": 100})
+    assert r.status_code == 200
+    return next(c for c in r.json()["items"] if c["id"] == cid)
+
+
+def purchased(api, cid):
+    """The value from the single-coffee endpoint, checked against the list endpoint."""
+    value = coffee(api, cid)["purchased_weight_mg"]
+    assert listed(api, cid)["purchased_weight_mg"] == value
+    return value
+
+
+def test_purchased_weight_without_bags_is_zero(api):
+    assert purchased(api, make_coffee(api)["id"]) == 0
+
+
+def test_purchased_weight_counts_a_bag_once_despite_many_events(api):
+    cid = make_coffee(api)["id"]
+    b = mk_bag(api, cid)["bag"]["id"]
+    consume(api, b, 10_000)
+    consume(api, b, 15_000)
+    assert purchased(api, cid) == G250
+    assert coffee(api, cid)["remaining_weight_mg"] == G250 - 25_000
+
+
+def test_purchased_weight_sums_active_bags_only(api):
+    cid = make_coffee(api)["id"]
+    first = mk_bag(api, cid)["bag"]["id"]
+    mk_bag(api, cid, weight=100_000)
+    consume(api, first, 10_000)
+    assert purchased(api, cid) == G250 + 100_000
+
+    done = mk_bag(api, cid, weight=200_000)["bag"]["id"]
+    assert finish(api, done, disposition="consumed").status_code == 200
+    mistake = mk_bag(api, cid, weight=300_000)["bag"]["id"]
+    assert cancel(api, mistake).status_code == 200
+    assert purchased(api, cid) == G250 + 100_000
+    c = coffee(api, cid)
+    assert c["active_bag_count"] == 2 and c["remaining_weight_mg"] == G250 + 90_000
+
+
 # --- wishlist -------------------------------------------------------------------------------------------------
 
 
