@@ -5,20 +5,24 @@ import { ApiError, errorMessage } from '../../api/client'
 import { bags, coffees } from '../../api/endpoints'
 import type { Bag, Coffee } from '../../api/types'
 import { Button, ButtonLink } from '../../components/Button'
-import { CoffeeArtwork } from '../../components/CoffeeArtwork'
 import { Dialog } from '../../components/Dialog'
 import { Field } from '../../components/Field'
 import { FreshnessMark, LifecycleMark, PackagingText, Remaining, StockMeter } from '../../components/Inventory'
-import { PageHeader } from '../../components/Layout'
 import { EmptyState, ErrorState, LoadingRows } from '../../components/States'
 import { useToast } from '../../components/toast-context'
-import { altitude, catalogueNumber, formatDate, formatDateTime, formatGrams, formatMoney } from '../../lib/format'
+import { altitude, formatDate, formatDateTime, formatGrams, formatMoney } from '../../lib/format'
 import { invalidateCatalog } from '../../lib/hooks'
 import { CoffeeBrewingSection } from '../brewing/CoffeeBrewing'
 import { RegisterBagDialog } from '../inventory/BagDialogs'
 import { PhotoManager } from '../photos/PhotoManager'
 import { FavoriteButton } from './CoffeeCard'
 import './library.css'
+import './coffee-page.css'
+import { comparedQuery } from './brewComparison'
+import { BrewComparison } from './ComparedBrews'
+import { CoffeeBagPanel } from './CoffeeBagPanel'
+import { CoffeeHero } from './CoffeeHero'
+import { lab } from '../../api/brewing'
 import { CoffeeIntelCard } from '../intelligence/Contextual'
 import { TasteDnaExplainer } from '../assistant/TasteDnaExplainer'
 
@@ -70,7 +74,7 @@ function BagItem({ bag }: { bag: Bag }) {
     <li className="bag-item">
       <div className="bag-item__main">
         <Link to={`/bags/${bag.id}`} className="link-plain bag-item__title">
-          Bag #{bag.id} · roasted {formatDate(bag.roast_date)}
+          Bag #{bag.id}, roasted {formatDate(bag.roast_date)}
         </Link>
         <div className="bag-item__sub">
           {bag.status === 'active' ? <FreshnessMark freshness={bag.freshness} roastDate={bag.roast_date} /> : <LifecycleMark bag={bag} />}
@@ -184,6 +188,9 @@ export function CoffeeDetailPage() {
   const valid = Number.isInteger(id) && id > 0
   const coffee = useQuery({ queryKey: ['coffee', id], queryFn: () => coffees.get(id), enabled: valid })
   const bagList = useQuery({ queryKey: ['bags', { coffee: id }], queryFn: () => bags.list({ coffee_id: id, status: 'all', limit: 200 }), enabled: valid })
+  // Shared with the brewing section below, so both "Brew" actions start from the same recipe.
+  const brewing = useQuery({ queryKey: ['coffee-brewing', id], queryFn: () => lab.coffee(id), enabled: valid })
+  const compared = useQuery({ ...comparedQuery(id), enabled: valid })
   const [wishOpen, setWishOpen] = useState(false)
   const unwish = useMutation({
     mutationFn: () => coffees.update(id, { is_wishlisted: false }),
@@ -199,41 +206,41 @@ export function CoffeeDetailPage() {
   if (coffee.isError) return <ErrorState error={coffee.error} onRetry={() => void coffee.refetch()} />
   const c = coffee.data
   const allBags = bagList.data?.items ?? []
+  // The bag in use: the one last brewed from if it still has coffee, else the first that does.
+  const stocked = allBags.filter((b) => b.status === 'active' && b.remaining_weight_mg > 0)
+  const bag = stocked.find((b) => b.id === compared.data?.items[0]?.bag.id) ?? stocked[0]
+  const preferred = brewing.data?.preferred
+  const brewHref = !c.is_archived && c.remaining_weight_mg > 0
+    ? `/lab/brew?coffee=${c.id}${bag ? `&bag=${bag.id}` : ''}${preferred ? `&version=${preferred.version.id}` : ''}`
+    : null
 
   return (
-    <>
-      <PageHeader
-        eyebrow={<span className="num">{catalogueNumber(c.id)}{c.is_archived ? ' · Archived' : ''}</span>}
-        title={c.name}
+    <div className="coffee-page">
+      <CoffeeHero
+        coffee={c}
+        bag={bag}
         actions={
           <>
-            <FavoriteButton coffee={c} />
             {c.is_wishlisted ? (
               <Button pending={unwish.isPending} onClick={() => unwish.mutate()}>Remove from wishlist</Button>
             ) : (
               <Button onClick={() => setWishOpen(true)}>Add to wishlist</Button>
             )}
             <ButtonLink to={`/coffees/${c.id}/edit`}>Edit</ButtonLink>
+            <FavoriteButton coffee={c} />
           </>
         }
-      >
-        {c.roaster ? (
-          <Link to={`/roasters/${c.roaster.id}`} className="link">{c.roaster.name}</Link>
-        ) : (
-          'Roaster not recorded'
-        )}
-      </PageHeader>
+      />
 
-      <div className="record-page">
-        <aside className="record-aside">
-          <CoffeeArtwork coffee={c} scale={20} eager />
-          <dl className="quick-facts">
-            <div><dt>On hand</dt><dd className="num">{c.active_bag_count ? formatGrams(c.remaining_weight_mg) : '—'}</dd></div>
-            <div><dt>Enjoyment</dt><dd className="num">{c.enjoyment_rating ? `${c.enjoyment_rating} / 10` : '—'}</dd></div>
-            <div><dt>Buy again</dt><dd>{c.repurchase ? REPURCHASE[c.repurchase] : '—'}</dd></div>
-            <div><dt>Rest preference</dt><dd className="num">{c.default_rest_days === null ? '—' : `${c.default_rest_days} days`}</dd></div>
-          </dl>
-        </aside>
+      <div className="coffee-body">
+        <div className="compare-slot">
+          <BrewComparison coffeeId={c.id} brewHref={brewHref} />
+        </div>
+        {bag && (
+          <aside className="bag-slot">
+            <CoffeeBagPanel coffee={c} bag={bag} others={stocked.length - 1} />
+          </aside>
+        )}
 
         <div className="record-main">
           <CoffeeIntelCard coffeeId={c.id} />
@@ -256,30 +263,28 @@ export function CoffeeDetailPage() {
               <Item label="Cooperative">{c.cooperative}</Item>
               <Item label="Lot">{c.lot}</Item>
               <Item label="Variety">{c.variety}</Item>
-              <Item label="Process">{[c.process, c.process_detail].filter(Boolean).join(' · ')}</Item>
+              <Item label="Process">{[c.process, c.process_detail].filter(Boolean).join(', ')}</Item>
               <Item label="Altitude">{altitude(c.altitude_min_m, c.altitude_max_m)}</Item>
-              <Item label="Harvest">{[c.harvest_year, c.harvest_note].filter(Boolean).join(' · ')}</Item>
+              <Item label="Harvest">{[c.harvest_year, c.harvest_note].filter(Boolean).join(', ')}</Item>
               {c.is_blend && <Item label="Blend">{c.blend_description ?? 'Blend (components not recorded)'}</Item>}
             </dl>
           </section>
 
-          <section className="record-block" aria-labelledby="roaster-h">
-            <div className="record-block__head">
-              <h2 id="roaster-h" className="marker">From the roaster</h2>
-              <span className="muted" style={{ fontSize: 'var(--text-sm)' }}>Roast: {c.roast_level ?? 'not stated'}</span>
-            </div>
-            {c.tasting_notes.length > 0 ? (
-              <ul className="tasting-notes" aria-label="Roaster tasting notes">
-                {c.tasting_notes.map((n) => <li key={n.id}>{n.note}</li>)}
-              </ul>
-            ) : (
-              <p className="muted">No roaster tasting notes recorded.</p>
-            )}
-            {c.roaster_description && <blockquote className="prose">{c.roaster_description}</blockquote>}
-          </section>
+          {c.roaster_description && (
+            <section className="record-block" aria-labelledby="roaster-h">
+              <div className="record-block__head"><h2 id="roaster-h">From the roaster</h2></div>
+              <blockquote className="prose">{c.roaster_description}</blockquote>
+            </section>
+          )}
 
           <section className="record-block" aria-labelledby="yours-h">
             <div className="record-block__head"><h2 id="yours-h">Your notes</h2></div>
+            <dl className="quick-facts">
+              <div><dt>On hand</dt><dd className="num">{c.active_bag_count ? formatGrams(c.remaining_weight_mg) : 'None'}</dd></div>
+              <div><dt>Enjoyment</dt><dd className="num">{c.enjoyment_rating ? `${c.enjoyment_rating} of 10` : 'Not rated'}</dd></div>
+              <div><dt>Buy again</dt><dd>{c.repurchase ? REPURCHASE[c.repurchase] : 'Not decided'}</dd></div>
+              <div><dt>Rest preference</dt><dd className="num">{c.default_rest_days === null ? 'Not set' : `${c.default_rest_days} days`}</dd></div>
+            </dl>
             {c.personal_notes ? <p className="prose">{c.personal_notes}</p> : <p className="muted">Nothing written yet. <Link className="link" to={`/coffees/${c.id}/edit`}>Add your notes</Link></p>}
           </section>
 
@@ -299,6 +304,6 @@ export function CoffeeDetailPage() {
         </div>
       </div>
       <WishlistDialog key={String(wishOpen)} coffee={c} open={wishOpen} onClose={() => setWishOpen(false)} />
-    </>
+    </div>
   )
 }
