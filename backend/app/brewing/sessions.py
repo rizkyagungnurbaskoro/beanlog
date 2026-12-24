@@ -151,7 +151,7 @@ def session_reads(db: Session, sessions: list[BrewSession]) -> list[SessionRead]
     # Fetch only the requested arms, not every variant in each represented experiment.
     labelled = {
         (s.experiment_id, s.recipe_version_id) for s in sessions
-        if s.experiment_id and s.recipe_version_id
+        if s.experiment_id and s.recipe_version_id and s.experiment_id in experiments
         and experiments[s.experiment_id].baseline_version_id != s.recipe_version_id
     }  # fmt: skip
     for chunk in _chunks(labelled):
@@ -175,7 +175,7 @@ def session_reads(db: Session, sessions: list[BrewSession]) -> list[SessionRead]
         bag = bags[s.bag_id]
         version = versions[s.recipe_version_id] if s.recipe_version_id else None
         recipe = recipes[version.recipe_id] if version else None
-        experiment = experiments[s.experiment_id] if s.experiment_id else None
+        experiment = experiments.get(s.experiment_id) if s.experiment_id else None
         arm = None
         if experiment is not None and version is not None:
             if experiment.baseline_version_id == version.id:
