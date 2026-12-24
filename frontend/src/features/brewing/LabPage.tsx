@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
-import { Link } from 'react-router'
+import { Link, NavLink } from 'react-router'
 import { lab } from '../../api/brewing'
 import { ButtonLink } from '../../components/Button'
 import { PageHeader } from '../../components/Layout'
@@ -12,14 +12,14 @@ import { NextBrewStrip } from '../intelligence/Contextual'
 
 export function LabNav() {
   return (
-    <nav className="lab-nav" aria-label="Brewing Lab">
-      <Link to="/lab" className="link-plain">Lab</Link>
-      <Link to="/lab/brews" className="link-plain">History</Link>
-      <Link to="/lab/recipes" className="link-plain">Recipes</Link>
-      <Link to="/lab/experiments" className="link-plain">Experiments</Link>
-      <Link to="/lab/recommend" className="link-plain">Recommend</Link>
-      <Link to="/lab/equipment" className="link-plain">Equipment</Link>
-      <Link to="/lab/mobile" className="link-plain">Mobile &amp; import</Link>
+    <nav className="sub-nav" aria-label="Brewing Lab">
+      <NavLink to="/lab" end>Lab</NavLink>
+      <NavLink to="/lab/brews">History</NavLink>
+      <NavLink to="/lab/recipes">Recipes</NavLink>
+      <NavLink to="/lab/experiments">Experiments</NavLink>
+      <NavLink to="/lab/recommend">Recommend</NavLink>
+      <NavLink to="/lab/equipment">Equipment</NavLink>
+      <NavLink to="/lab/mobile">Mobile &amp; import</NavLink>
     </nav>
   )
 }

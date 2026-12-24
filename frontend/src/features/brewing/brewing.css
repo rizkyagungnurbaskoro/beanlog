@@ -1,17 +1,5 @@
 /* Brewing Lab — built on the existing tokens; no new colours or type scale. */
 
-.lab-nav {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1) var(--space-4);
-  margin-bottom: var(--space-5);
-  padding-bottom: var(--space-3);
-  border-bottom: 1px solid var(--color-border);
-  font-size: var(--text-sm);
-}
-.lab-nav a { color: var(--color-text-muted); }
-.lab-nav a:hover, .lab-nav a:focus-visible { color: var(--color-text); }
-
 .lab-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -160,35 +148,6 @@ tr.is-different th, tr.is-different td { background: var(--color-accent-soft); }
 
 /* review */
 .sensory { display: grid; gap: var(--space-2); margin: var(--space-4) 0 var(--space-5); }
-.sensory__row {
-  display: grid;
-  grid-template-columns: 7rem minmax(0, 1fr);
-  align-items: center;
-  gap: var(--space-3);
-  margin: 0;
-  padding: 0;
-  border: 0;
-}
-.sensory__row legend { float: left; padding: 0; font-size: var(--text-sm); }
-.scale { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); }
-.scale__opt { position: relative; }
-.scale__opt input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
-.scale__opt span.num {
-  display: grid;
-  place-items: center;
-  width: 36px;
-  height: 36px;
-  border: 1px solid var(--color-border-strong);
-  border-radius: var(--radius-sm);
-  background: var(--color-surface);
-}
-.scale__opt input:checked + span.num { border-color: var(--color-text); background: var(--color-text); color: var(--color-surface); }
-.scale__opt input:focus-visible + span.num { outline: 2px solid var(--color-focus); outline-offset: 2px; }
-.scale__clear { margin-left: var(--space-2); font-size: var(--text-sm); }
-.scale__clear:disabled { visibility: hidden; }
-@media (max-width: 480px) {
-  .sensory__row { grid-template-columns: minmax(0, 1fr); gap: var(--space-1); }
-}
 
 /* recommendations & experiments */
 .reasons { display: grid; gap: var(--space-2); margin: 0; padding-left: var(--space-5); }

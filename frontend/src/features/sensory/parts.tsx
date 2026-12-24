@@ -15,7 +15,7 @@ import { type Assessment, BALANCE_WORDS, CONTEXT_LABELS, DIMENSION_LABELS, entry
 
 export function SensoryNav() {
   return (
-    <nav className="sx-nav" aria-label="Sensory Journal">
+    <nav className="sub-nav" aria-label="Sensory Journal">
       <NavLink to="/journal" end>Journal</NavLink>
       <NavLink to="/journal/new">Add tasting</NavLink>
       <NavLink to="/journal/cupping">Cupping</NavLink>
@@ -26,7 +26,7 @@ export function SensoryNav() {
 }
 
 export function OriginTag({ origin }: { origin: Origin }) {
-  return <span className={`sx-origin sx-origin--${origin}`}>{ORIGIN_LABELS[origin]}</span>
+  return <span className={`status ${origin === 'brew' ? 'status--active' : 'status--neutral'}`}>{ORIGIN_LABELS[origin]}</span>
 }
 
 export function Notes({ notes, roaster = false, label }: { notes: string[]; roaster?: boolean; label: string }) {
@@ -85,17 +85,17 @@ export function ScalePicker({ name, label, value, onChange, min = 0, max = 5, wo
   const id = useId()
   const opts = Array.from({ length: max - min + 1 }, (_, i) => min + i)
   return (
-    <fieldset className="sx-scale">
+    <fieldset className="scale">
       <legend>{label}</legend>
-      <div className="sx-scale__opts" role="radiogroup" aria-label={label}>
+      <div className="scale__opts" role="radiogroup" aria-label={label}>
         {opts.map((n) => (
-          <label key={n} className="sx-scale__opt" title={words?.[n]}>
+          <label key={n} className="scale__opt" title={words?.[n]}>
             <input type="radio" name={`${id}-${name}`} checked={value === n} onChange={() => onChange(n)} />
             <span className="num">{n}</span>
             {words?.[n] && <span className="visually-hidden">{words[n]}</span>}
           </label>
         ))}
-        <button type="button" className="sx-scale__clear link" onClick={() => onChange(null)} disabled={value === null}>
+        <button type="button" className="scale__clear link" onClick={() => onChange(null)} disabled={value === null}>
           Clear<span className="visually-hidden"> {label}</span>
         </button>
       </div>
@@ -105,7 +105,7 @@ export function ScalePicker({ name, label, value, onChange, min = 0, max = 5, wo
 
 export function AssessmentFields({ v, set }: { v: Assessment; set: (patch: Partial<Assessment>) => void }) {
   return (
-    <div className="sx-scales">
+    <div className="scale-group">
       {INTENSITIES.map((k) => (
         <ScalePicker key={k} name={k} label={DIMENSION_LABELS[k]} value={v[k]} onChange={(n) => set({ [k]: n })} words={INTENSITY_WORDS} />
       ))}
