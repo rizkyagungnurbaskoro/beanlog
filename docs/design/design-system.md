@@ -76,8 +76,11 @@ One rule each in `tokens.css`, so feature stylesheets set only size and line hei
 ## Page header
 The shared `PageHeader` H1 is `--text-3xl` (2.5 rem) on desktop and `--text-2xl` (2 rem) below 860 px. Its optional eyebrow is `--text-xs`, muted, with 0.02 em tracking. Sentence case everywhere: no uppercase transforms or uppercase labels.
 
+## App shell
+An espresso header in both themes holds the wordmark, five sections (Shelf, Coffees, Brew, Taste, Insights), search, theme, account and Add coffee. Below 860 px the sections become a five-column bottom bar. Old URLs are unchanged; `frontend/src/app/sections.ts` maps each path to its section, which gets `aria-current` and a crema bar. Search, account and feedback pages belong to no section. The Shelf and Coffees list pages show a `.sub-nav` to their sibling pages.
+
 ## Theme
-System (default), Light or Dark, chosen with `ThemeToggle` in the app shell (the rail; after the page content below 860 px) and remembered on this device only, in `localStorage` under `beanlog.theme`. No account or API setting. System leaves `<html>` without `data-theme`, and the colours follow `prefers-color-scheme`; Light and Dark set `data-theme`, which forces the scheme. Define each themed colour once as `var(--theme-light, …) var(--theme-dark, …)`; do not add colours to the `prefers-color-scheme` block. `light-dark()` is not used, so browsers without it keep their colours. The logic is in `frontend/src/app/theme.ts`; `main.tsx` applies the stored choice before React renders.
+System (default), Light or Dark, chosen with `ThemeToggle`, a select in the app header at every width, and remembered on this device only, in `localStorage` under `beanlog.theme`. No account or API setting. System leaves `<html>` without `data-theme`, and the colours follow `prefers-color-scheme`; Light and Dark set `data-theme`, which forces the scheme. Define each themed colour once as `var(--theme-light, …) var(--theme-dark, …)`; do not add colours to the `prefers-color-scheme` block. `light-dark()` is not used, so browsers without it keep their colours. The logic is in `frontend/src/app/theme.ts`; `main.tsx` applies the stored choice before React renders.
 
 ## Components (`frontend/src/components/`)
 | Component | Variants / states |
