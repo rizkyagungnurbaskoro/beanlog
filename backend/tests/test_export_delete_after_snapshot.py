@@ -25,18 +25,27 @@ def _gone(response, api, deleted: list[int]) -> None:
     assert account_router._slots._value == account_router.MAX_CONCURRENT_EXPORTS
 
 
+def _delete_before_the_final_check(monkeypatch) -> list[int]:
+    """Delete on the way into the second authentication, the one after the snapshot. Nothing is released
+    here: on SQLite the deletion only commits (204) if production has closed the snapshot by then."""
+    authenticate = export_module._authenticate
+    calls: list[None] = []
+    deleted: list[int] = []
+
+    def delete_then_authenticate(*args):
+        calls.append(None)
+        if len(calls) == 2:
+            deleted.append(_delete())
+        return authenticate(*args)
+
+    monkeypatch.setattr(export_module, "_authenticate", delete_then_authenticate)
+    return deleted
+
+
 @pytest.mark.parametrize("fmt", FORMATS)
 def test_deleted_after_the_snapshot_closed(api, monkeypatch, fmt):
     populate(api, "after")
-    write = export_module._write_document
-    deleted: list[int] = []
-
-    def then_delete(target, db, *args, **kwargs):
-        write(target, db, *args, **kwargs)
-        db.rollback()
-        deleted.append(_delete())
-
-    monkeypatch.setattr(export_module, "_write_document", then_delete)
+    deleted = _delete_before_the_final_check(monkeypatch)
     _gone(api.get(URL, params={"format": fmt}), api, deleted)
 
 
@@ -65,18 +74,7 @@ def test_deleted_while_the_zip_copies_files(api, monkeypatch, cap):
 @pytest.mark.parametrize("fmt", FORMATS)
 def test_deleted_as_the_byte_cap_is_passed(api, monkeypatch, fmt):
     populate(api, "cap")
-    write = export_module._write_document
-    deleted: list[int] = []
-
-    def delete_when_refused(target, db, *args, **kwargs):
-        try:
-            write(target, db, *args, **kwargs)
-        except export_module.ExportRefused:
-            db.rollback()   # SQLite cannot commit a deletion while the snapshot is open
-            deleted.append(_delete())
-            raise
-
-    monkeypatch.setattr(export_module, "_write_document", delete_when_refused)
+    deleted = _delete_before_the_final_check(monkeypatch)
     monkeypatch.setattr(account_router, "MAX_EXPORT_JSON_BYTES", 1000)
     _gone(api.get(URL, params={"format": fmt}), api, deleted)
 
