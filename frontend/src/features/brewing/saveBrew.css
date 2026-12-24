@@ -1,0 +1,111 @@
+/* Save a brew: the form, and the bag it draws from. */
+.brew-workspace [hidden] { display: none; }
+.save-brew__timer { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-5); min-width: 0; }
+.save-brew { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 280px); gap: var(--space-9); align-items: start; }
+.save-brew form { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-5); max-width: 760px; }
+.save-brew :is(h2, p) { margin: 0; }
+.save-brew h2 {
+  font-family: var(--font-display);
+  font-size: var(--text-display-phone);
+  font-weight: 700;
+  font-stretch: 116%;
+  letter-spacing: -0.015em;
+  line-height: var(--leading-tight);
+  text-wrap: balance;
+}
+.save-brew__lead { margin-top: var(--space-2); color: var(--color-text-muted); overflow-wrap: anywhere; }
+.save-brew summary { min-height: var(--tap); padding-block: var(--space-3); cursor: pointer; font-weight: 600; }
+
+.save-brew__fields { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--space-3); align-items: start; }
+.save-brew__more { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-4); margin-top: var(--space-3); }
+.save-brew__wide { grid-column: 1 / -1; }
+.save-brew__pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-5); }
+.save-brew__note { color: var(--color-text-muted); font-size: var(--text-sm); }
+.save-brew__actions { display: flex; flex-wrap: wrap; gap: var(--space-3); }
+.not-saved .btn { min-height: var(--tap); }
+
+.save-scale { min-width: 0; margin: 0; padding: 0; border: 0; }
+.save-scale legend { margin-bottom: var(--space-2); padding: 0; font-weight: 600; }
+.save-scale__options { display: grid; gap: var(--space-1); }
+.save-scale--10 .save-scale__options { grid-template-columns: repeat(10, minmax(0, 1fr)); }
+.save-scale--5 .save-scale__options { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.save-scale label { position: relative; min-width: 0; cursor: pointer; }
+.save-scale input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
+.save-scale label span {
+  display: grid;
+  place-items: center;
+  min-height: var(--tap);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+.save-scale input:checked + span { border-color: var(--color-accent); background: var(--color-accent); color: var(--color-accent-ink); }
+.save-scale input:focus-visible + span { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+.save-scale__ends { display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); min-height: var(--tap); color: var(--color-text-muted); font-size: var(--text-sm); }
+.save-scale__ends button { min-height: var(--tap); }
+.save-scale__ends span:last-child { text-align: right; }
+
+.save-notes { display: grid; gap: var(--space-2); }
+.save-notes ul { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
+.save-notes li { min-width: 0; max-width: 100%; }
+.save-notes li button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--tap);
+  max-width: 100%;
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: var(--radius-sm);
+  font: inherit;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.save-bag { display: grid; gap: var(--space-3); min-width: 0; font-variant-numeric: tabular-nums; }
+.save-bag h3 { margin: 0; font-size: var(--text-lg); }
+.save-bag__stage { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-4); padding-bottom: var(--space-1); border-bottom: 2px solid var(--color-text); }
+.save-bag__figure { display: block; flex: none; }
+.save-bag__figure .coffee-bag__ghost { background: var(--bag-ghost-on-light); }
+.save-bag__figures { font-size: var(--text-2xl); line-height: 1; }
+.save-bag__sum { margin-top: var(--space-3) !important; color: var(--color-text-muted); font-size: var(--text-sm); }
+
+.not-saved { display: grid; gap: var(--space-5); justify-items: start; }
+.not-saved__band { justify-self: stretch; padding: var(--space-7); border-radius: var(--radius-md); background: var(--color-danger); color: var(--color-surface); }
+.not-saved__band h2 { margin: 0 0 var(--space-2); font-family: var(--font-display); font-size: var(--text-title); font-weight: 700; font-stretch: 116%; line-height: var(--leading-tight); }
+.not-saved__band h2:focus-visible { outline-color: currentColor; }
+.not-saved__band p { margin: 0; }
+.not-saved__summary { margin: 0; font-size: var(--text-xl); overflow-wrap: anywhere; }
+
+/* The shrink after a save. Without it the bag is simply drawn at its new height. */
+@media (prefers-reduced-motion: no-preference) {
+  .save-bag__figure--shrunk .coffee-bag__body { animation: bag-shrink 700ms cubic-bezier(0.22, 1, 0.36, 1) 200ms backwards; }
+}
+@keyframes bag-shrink {
+  from { height: var(--from-height); }
+}
+
+/* Beside the bag there is not room for full-size targets in two scales side by side, or in ten across. */
+@media (min-width: 860px) and (max-width: 1099px) {
+  .save-brew__pair { grid-template-columns: minmax(0, 1fr); }
+  .save-scale--10 .save-scale__options { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+}
+@media (max-width: 859px) {
+  .save-brew { grid-template-columns: minmax(0, 1fr); gap: var(--space-6); }
+  /* What is left is read before saving. */
+  .save-brew .save-bag { order: -1; }
+}
+@media (max-width: 600px) {
+  .save-brew h2 { font-size: var(--text-title); }
+  .save-brew__fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .save-brew__more, .save-brew__pair { grid-template-columns: minmax(0, 1fr); }
+  .save-scale--10 .save-scale__options { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .not-saved__band { padding: var(--space-5) var(--space-4); }
+}
+
+/* the recorded brew: the bag beside what it now holds */
+.confirmation__body { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-5); }
