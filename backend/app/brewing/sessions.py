@@ -523,6 +523,19 @@ def complete_session(db: Session, key: str, session_id: int, data: SessionComple
     )  # fmt: skip
 
 
+def record_completed_brew(
+    db: Session, create: SessionCreate, completion: SessionComplete, *, public_id: Optional[str] = None
+) -> BrewSession:
+    """Record a brew that already happened: create its session and complete it, writing its
+    one consumption event, inside the caller's write transaction.
+
+    Equipment counts as chosen when the brew happened, so an item archived since is accepted.
+    """
+    read = _create(db, create, public_id=public_id, equipment_snapshot=True)
+    _complete(db, read.id, completion)
+    return db.get(BrewSession, read.id)
+
+
 def _grant(db: Session, s: BrewSession) -> None:
     """Allow exactly one correction of this brew's consumption event (database-enforced)."""
     db.execute(

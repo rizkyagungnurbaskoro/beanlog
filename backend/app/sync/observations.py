@@ -2,7 +2,7 @@
 
 Every function here runs inside the caller's ``write_transaction`` (workspace lock), so
 the stock check and the deduction see the same ledger state: the existing brew service
-(``_create`` + ``_complete``) records exactly one consumption event, guarded by the
+(``record_completed_brew``) records exactly one consumption event, guarded by the
 permanent UNIQUE link ``brew_session.consumption_event_id`` and the ledger triggers.
 Nothing here relaxes a ledger or brewing constraint.
 
@@ -34,7 +34,7 @@ from sqlalchemy.orm import Session
 from app.brewing.models import BrewReview, BrewSession, Equipment, Recipe, RecipeVersion
 from app.brewing.schemas import DoseMg, Grind, ReviewIn, Seconds, SessionComplete, SessionCreate, TempC, WaterMg
 from app.library.schemas import LongText, TastingNotes
-from app.brewing.sessions import _complete, _create, put_review_in_transaction
+from app.brewing.sessions import put_review_in_transaction, record_completed_brew
 from app.core import clock
 from app.core.errors import ConflictError, DomainValidationError
 from app.inventory import ledger
@@ -172,11 +172,10 @@ def _session(db: Session, *, bag: CoffeeBag, version: Optional[RecipeVersion], t
         grinder_id=None if grinder is None else grinder.id, brewer_id=None if brewer is None else brewer.id,
         **{k: v for k, v in planned.items() if v is not None},
     )
-    read = _create(db, create, public_id=public_id, equipment_snapshot=True)
     actual = {k: v for k, v in dict(water_mg=water_mg, water_temp_c=water_temp_c, grind_setting=grind_setting,
                                     brew_time_s=brew_time_s, observations=observations).items() if v is not None}
-    _complete(db, read.id, SessionComplete(dose_mg=dose_mg, brewed_at=_iso(brewed_at), **actual))
-    return db.get(BrewSession, read.id)
+    completion = SessionComplete(dose_mg=dose_mg, brewed_at=_iso(brewed_at), **actual)
+    return record_completed_brew(db, create, completion, public_id=public_id)
 
 
 def _iso(value: datetime) -> str:
