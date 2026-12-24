@@ -173,7 +173,7 @@ export function TrendChart({ title, series, unit, domain }: { title: string; ser
   const px = (i: number) => (xs.length === 1 ? (L + W - R) / 2 : L + (i * (W - L - R)) / (xs.length - 1))
   const py = (v: number) => T + (1 - (v - lo) / (hi - lo || 1)) * (H - T - B)
   const dashes = ['', '6 4', '2 3']
-  const strokes = ['var(--color-crema-ink)', 'var(--color-accent)', 'var(--color-text-muted)']
+  const strokes = ['var(--color-crema-ink)', 'var(--color-text)', 'var(--color-text-muted)']
   const summary = series.map((s) => `${s.name}: ${s.points.filter((p) => p.y !== null).length} points`).join('; ')
   return (
     <figure className="ix-chart">

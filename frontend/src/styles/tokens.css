@@ -16,15 +16,15 @@
   --color-text-muted: var(--theme-light, #5a5b56) var(--theme-dark, #a5a69f);
   --color-border: var(--theme-light, #d9d7d0) var(--theme-dark, #33352f);
   --color-border-strong: var(--theme-light, #8a877f) var(--theme-dark, #6f7368);
-  --color-accent: var(--theme-light, #2f5d4f) var(--theme-dark, #7fb5a3);
-  --color-accent-ink: var(--theme-light, #ffffff) var(--theme-dark, #0f1a16);
-  --color-accent-soft: var(--theme-light, #dfe8e3) var(--theme-dark, #23332d);
+  --color-accent: var(--theme-light, #8a531f) var(--theme-dark, #d9a066);
+  --color-accent-ink: var(--theme-light, #ffffff) var(--theme-dark, #1f140c);
+  --color-accent-soft: var(--theme-light, #f2e6d8) var(--theme-dark, #35281d);
   --color-cherry: var(--theme-light, #8e2a24) var(--theme-dark, #e08a7f);
   --color-resting: var(--theme-light, #7d5800) var(--theme-dark, #e0b455);
   --color-ready: var(--theme-light, #2e6b4a) var(--theme-dark, #86c29e);
   --color-danger: var(--theme-light, #a12b2b) var(--theme-dark, #f08c84);
   --color-danger-soft: var(--theme-light, #f4e2df) var(--theme-dark, #3a2220);
-  --color-focus: var(--theme-light, #2f5d4f) var(--theme-dark, #7fb5a3);
+  --color-focus: var(--theme-light, #8a531f) var(--theme-dark, #d9a066);
   --color-overlay: var(--theme-light, rgb(27 28 26 / 0.42)) var(--theme-dark, rgb(0 0 0 / 0.6));
 
   /* Espresso hero surfaces and crema accents */
@@ -37,7 +37,7 @@
 
   /* Typographic artwork fields (muted, derived per coffee) */
   --art-1: var(--theme-light, #d8d2c4) var(--theme-dark, #3a362d);
-  --art-2: var(--theme-light, #c9d1c8) var(--theme-dark, #2f3a33);
+  --art-2: var(--theme-light, #d2c7cb) var(--theme-dark, #3a3035);
   --art-3: var(--theme-light, #d6c9c1) var(--theme-dark, #3d322c);
   --art-4: var(--theme-light, #cdd0d4) var(--theme-dark, #31353b);
   --art-5: var(--theme-light, #dccfb5) var(--theme-dark, #40382a);
@@ -109,6 +109,12 @@
   --theme-light: ;
   --theme-dark: initial;
   color-scheme: dark;
+}
+
+/* Espresso panels are dark in both themes: the light theme's focus colour is too
+   low in contrast there, so anything focused inside them takes the hero accent. */
+:is(.overview-hero, .brew-ticket, .auth-hero) {
+  --color-focus: var(--color-hero-accent);
 }
 
 /* The display face is for page titles and hero figures, at its only weight.

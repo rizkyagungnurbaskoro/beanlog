@@ -12,6 +12,16 @@
 - Shape: `--radius-sm` (3 px, inputs/buttons), `--radius-md` (6 px, panels). Borders 1 px. No elevation except dialogs (`--shadow-dialog`).
 - Motion: `--motion-fast` 120 ms; zero under `prefers-reduced-motion`.
 
+### Accent colour
+| Token | Light | Dark | Use |
+|---|---|---|---|
+| `--color-accent` | `#8a531f` | `#d9a066` | Primary buttons, links, active navigation |
+| `--color-accent-ink` | `#ffffff` | `#1f140c` | Text on an accent fill |
+| `--color-accent-soft` | `#f2e6d8` | `#35281d` | Selection, highlighted rows, info banners |
+| `--color-focus` | `#8a531f` | `#d9a066` | Focus ring on normal surfaces (inside the espresso panels `tokens.css` sets it to `--color-hero-accent`) |
+
+Green means Ready only (`--color-ready`).
+
 ### Hero and crema colour
 | Token | Light | Dark | Use |
 |---|---|---|---|

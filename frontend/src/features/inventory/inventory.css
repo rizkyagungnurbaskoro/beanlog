@@ -112,7 +112,7 @@
   color: var(--color-text);
 }
 .ledger .delta-pos {
-  color: var(--color-ready);
+  color: var(--color-accent);
 }
 .ledger .superseded {
   color: var(--color-text-muted);

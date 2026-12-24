@@ -261,7 +261,7 @@ export function BasisTag({ basis }: { basis: Basis }) {
 export function SessionStatusMark({ s }: { s: Pick<Session, 'status'> }) {
   if (s.status === 'draft') return <StatusMark kind="resting">Draft</StatusMark>
   if (s.status === 'voided') return <StatusMark kind="cancelled">Voided</StatusMark>
-  return <StatusMark kind="ready">Completed</StatusMark>
+  return <StatusMark kind="neutral">Completed</StatusMark>
 }
 
 export function SessionRow({ s, select }: { s: Session; select?: { checked: boolean; disabled: boolean; onChange: (v: boolean) => void } }) {
