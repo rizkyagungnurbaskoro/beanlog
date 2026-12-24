@@ -538,9 +538,9 @@ function ReviewPanel({ s }: { s: Session }) {
         )}
         <div className="sensory">
           {SENSORY.map((key: SensoryKey) => (
-            <fieldset key={key} className="sensory__row">
+            <fieldset key={key} className="scale">
               <legend>{key[0].toUpperCase() + key.slice(1)}</legend>
-              <div className="scale" role="radiogroup" aria-label={`${key} intensity`}>
+              <div className="scale__opts" role="radiogroup" aria-label={`${key} intensity`}>
                 {[0, 1, 2, 3, 4, 5].map((n) => (
                   <label key={n} className="scale__opt" title={INTENSITY_WORDS[n]}>
                     <input type="radio" name={key} checked={v[key] === n} onChange={() => set({ [key]: n })} />

@@ -47,4 +47,10 @@ The shared `PageHeader` uses `--font-display` for its H1 at `--text-3xl` (2.5 re
 | `Pagination` | previous/next + "21–40 of 63" |
 | `Toast` | polite live region; errors use assertive |
 
+### Shared feature CSS
+- `.sub-nav` is the Brewing Lab, Sensory Journal and Intelligence sub-navigation. `NavLink` supplies the active class and `aria-current="page"`; the active underline supplements, rather than replaces, the current-page text styling.
+- `.scale` and its `__opts`, `__opt` and `__clear` elements are shared by brew reviews and sensory assessments. Options have a padded 36 px minimum target, increasing to 40 px below 480 px.
+- `.figures` is the shared figure grid. Intelligence adds `.figures--intel` for its surface, spacing and responsive 10.5 rem columns; its existing `.ix-figure` content styles remain feature-specific.
+- Sensory origin labels use the rectangular `.status` mark (`active` for brew reviews, `neutral` otherwise), retaining explicit origin text. Rounded chips remain only for descriptor values and interactive suggestions.
+
 Every interactive element: visible `:focus-visible` ring (2 px accent, 2 px offset), ≥ 44 px target on touch layouts, keyboard operable.

@@ -9,7 +9,7 @@ import { monthLabel, PRESETS, type useRange } from './intelState'
 
 export function IntelNav() {
   return (
-    <nav className="ix-nav" aria-label="Intelligence">
+    <nav className="sub-nav" aria-label="Intelligence">
       <NavLink to="/intelligence" end>Overview</NavLink>
       <NavLink to="/intelligence/taste">Taste DNA</NavLink>
       <NavLink to="/intelligence/recommendations">Recommendations</NavLink>
@@ -78,7 +78,7 @@ export function Figures({ items }: { items: { label: string; value: ReactNode; h
   const visible = items.filter((f) => f.value !== null && f.value !== undefined && (typeof f.value !== 'number' || Number.isFinite(f.value)))
   if (visible.length === 0) return null
   return (
-    <dl className="ix-figures">
+    <dl className="figures figures--intel">
       {visible.map((f) => (
         <div key={f.label} className="ix-figure">
           <dd className="ix-figure__value num">{f.value}</dd>

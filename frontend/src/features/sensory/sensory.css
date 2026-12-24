@@ -1,18 +1,5 @@
 /* Sensory Journal & Exploration (Phase 5). Editorial, restrained; tokens only. */
 
-.sx-nav {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1) var(--space-4);
-  margin-bottom: var(--space-5);
-  padding-bottom: var(--space-3);
-  border-bottom: 1px solid var(--color-border);
-  font-size: var(--text-sm);
-}
-.sx-nav a { color: var(--color-text-muted); text-decoration: none; }
-.sx-nav a:hover, .sx-nav a:focus-visible { color: var(--color-text); }
-.sx-nav a.active { color: var(--color-text); box-shadow: inset 0 -2px 0 var(--color-accent); }
-
 .sx-layout { display: grid; grid-template-columns: minmax(0, 1fr) 18rem; gap: var(--space-7); align-items: start; }
 @media (max-width: 1099px) { .sx-layout { grid-template-columns: minmax(0, 1fr); } }
 
@@ -47,18 +34,6 @@
   .sx-entry__score { grid-column: 2; text-align: left; }
   .sx-entry__score strong { display: inline; font-size: var(--text-base); }
 }
-
-.sx-origin {
-  display: inline-block;
-  padding: 1px 7px;
-  border: 1px solid var(--color-border-strong);
-  border-radius: 999px;
-  font-size: var(--text-xs);
-  letter-spacing: 0.02em;
-  color: var(--color-text-muted);
-  vertical-align: 2px;
-}
-.sx-origin--brew { border-color: var(--color-accent); color: var(--color-accent); }
 
 /* descriptors */
 .sx-notes { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
@@ -106,31 +81,8 @@
 .sx-profile__scale { display: grid; grid-template-columns: 6.5rem minmax(0, 1fr) 6.5rem; gap: var(--space-3); font-size: var(--text-xs); color: var(--color-text-muted); }
 .sx-profile__scale span:nth-child(2) { display: flex; justify-content: space-between; }
 
-/* scale picker (shared look with the brew review) */
-.sx-scales { display: grid; gap: var(--space-2); }
-.sx-scale { display: grid; grid-template-columns: 7rem minmax(0, 1fr); align-items: center; gap: var(--space-3); margin: 0; padding: 0; border: 0; }
-.sx-scale legend { float: left; padding: 0; font-size: var(--text-sm); }
-.sx-scale__opts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); }
-.sx-scale__opt { position: relative; }
-.sx-scale__opt input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
-.sx-scale__opt span.num {
-  display: grid;
-  place-items: center;
-  min-width: 36px;
-  height: 36px;
-  padding: 0 4px;
-  border: 1px solid var(--color-border-strong);
-  border-radius: var(--radius-sm);
-  background: var(--color-surface);
-}
-.sx-scale__opt input:checked + span.num { border-color: var(--color-text); background: var(--color-text); color: var(--color-surface); }
-.sx-scale__opt input:focus-visible + span.num { outline: 2px solid var(--color-focus); outline-offset: 2px; }
-.sx-scale__clear { margin-left: var(--space-2); font-size: var(--text-sm); }
-.sx-scale__clear:disabled { visibility: hidden; }
-@media (max-width: 480px) {
-  .sx-scale { grid-template-columns: minmax(0, 1fr); gap: var(--space-1); }
-  .sx-scale__opt span.num { min-width: 40px; height: 40px; }
-}
+/* scale picker layout; the control itself is shared with the brew review */
+.scale-group { display: grid; gap: var(--space-2); }
 
 /* detail */
 .sx-detail { display: grid; gap: var(--space-6); max-width: 46rem; }
