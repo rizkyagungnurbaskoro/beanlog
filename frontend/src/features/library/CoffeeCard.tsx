@@ -3,7 +3,7 @@ import type { Coffee } from '../../api/types'
 import { CoffeeArtwork } from '../../components/CoffeeArtwork'
 import { Icon } from '../../components/Layout'
 import { catalogueNumber, formatGrams, origin } from '../../lib/format'
-import { stockLine, useFavoriteToggle } from './coffeeHelpers'
+import { LOW_STOCK_FRACTION, stockFraction, stockLine, useFavoriteToggle } from './coffeeHelpers'
 import './library.css'
 
 export function FavoriteButton({ coffee }: { coffee: Coffee }) {
@@ -29,6 +29,8 @@ function processLine(c: Coffee): string | null {
 
 export function CoffeeCard({ coffee }: { coffee: Coffee }) {
   const inStock = coffee.remaining_weight_mg > 0
+  const stock = stockFraction(coffee)
+  const lowStock = stock !== null && stock > 0 && stock <= LOW_STOCK_FRACTION
   return (
     <article className={`entry${coffee.is_archived ? ' entry--archived' : ''}`}>
       <Link to={`/coffees/${coffee.id}`} className="entry__media" tabIndex={-1} aria-hidden="true">
@@ -60,6 +62,11 @@ export function CoffeeCard({ coffee }: { coffee: Coffee }) {
             <span className="visually-hidden">Roaster tasting notes: </span>
             {coffee.tasting_notes.slice(0, 4).map((n) => n.note).join(', ')}
           </p>
+        )}
+        {stock !== null && (
+          <div className="entry__meter" data-low={lowStock} aria-hidden="true">
+            <div className="entry__meter-fill" style={{ width: `${stock * 100}%` }} />
+          </div>
         )}
         <p className={`entry__stock num${inStock ? ' entry__stock--in' : ''}`}>
           {coffee.is_archived ? 'Archived · ' : ''}
