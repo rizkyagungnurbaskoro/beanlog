@@ -14,7 +14,7 @@ export function BagRow({ bag, action }: { bag: Bag; action?: React.ReactNode }) 
       <div className="bag-row__main">
         <p className="bag-row__roaster">{bag.coffee.roaster_name ?? 'Roaster not recorded'}</p>
         <Link to={`/bags/${bag.id}`} className="link-plain bag-row__name">
-          {bag.coffee.name} <span className="muted num">· bag #{bag.id}</span>
+          {bag.coffee.name} <span className="muted num">bag #{bag.id}</span>
         </Link>
         <p className="bag-row__meta">
           {bag.status === 'active' ? <FreshnessMark freshness={bag.freshness} roastDate={bag.roast_date} /> : <LifecycleMark bag={bag} />}

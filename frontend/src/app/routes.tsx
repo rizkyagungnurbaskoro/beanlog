@@ -5,12 +5,13 @@ import { CoffeeDetailPage } from '../features/library/CoffeeDetailPage'
 import { EditCoffeePage } from '../features/library/EditCoffeePage'
 import { LibraryPage } from '../features/library/LibraryPage'
 import { RegisterCoffeePage } from '../features/library/RegisterCoffeePage'
-import { OverviewPage } from '../features/overview/OverviewPage'
 import { RoasterDetailPage } from '../features/roasters/RoasterDetailPage'
 import { RoasterFormPage } from '../features/roasters/RoasterFormPage'
 import { RoastersPage } from '../features/roasters/RoastersPage'
 import { SearchPage } from '../features/search/SearchPage'
 import { WishlistPage } from '../features/wishlist/WishlistPage'
+import { NextSteps } from '../features/shelf/NextSteps'
+import { ShelfPage } from '../features/shelf/ShelfPage'
 import { AccountPage } from '../auth/AccountPage'
 import { FeedbackPage } from '../features/feedback/FeedbackPage'
 import { AppShell } from './AppShell'
@@ -22,12 +23,12 @@ export const routes: RouteObject[] = [
     element: <AppShell />,
     errorElement: <RouteError />,
     children: [
-      { path: '/', element: <OverviewPage /> },
+      { path: '/', element: <ShelfPage><NextSteps /></ShelfPage> },
       { path: '/library', element: <LibraryPage /> },
       { path: '/library/new', element: <RegisterCoffeePage /> },
       { path: '/coffees/:coffeeId', element: <CoffeeDetailPage /> },
       { path: '/coffees/:coffeeId/edit', element: <EditCoffeePage /> },
-      { path: '/inventory', element: <InventoryPage /> },
+      { path: '/inventory', element: <ShelfPage><InventoryPage /></ShelfPage> },
       { path: '/bags/:bagId', element: <BagDetailPage /> },
       { path: '/roasters', element: <RoastersPage /> },
       { path: '/roasters/new', element: <RoasterFormPage /> },

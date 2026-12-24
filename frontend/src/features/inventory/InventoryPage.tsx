@@ -4,12 +4,13 @@ import { Link, useSearchParams } from 'react-router'
 import { bags, type BagQuery } from '../../api/endpoints'
 import type { Bag, BagSort, BagStatusFilter } from '../../api/types'
 import { Button } from '../../components/Button'
-import { PageHeader, Pagination } from '../../components/Layout'
+import { Pagination } from '../../components/Layout'
 import { EmptyState, ErrorState, LoadingRows } from '../../components/States'
 import { formatGrams } from '../../lib/format'
 import { LedgerDialog } from './BagDialogs'
 import { BagRow } from './BagRow'
 import { StockStrip } from '../intelligence/Contextual'
+import './inventory.css'
 
 const PAGE = 30
 const TABS: { value: BagStatusFilter; label: string }[] = [
@@ -39,8 +40,8 @@ export function InventoryPage() {
     limit: PAGE,
     offset,
   }
-  const list = useQuery({ queryKey: ['bags', query], queryFn: () => bags.list(query), placeholderData: keepPreviousData })
-  const summary = useQuery({ queryKey: ['summary'], queryFn: bags.summary })
+  const list = useQuery({ queryKey: ['bags', query], queryFn: () => bags.list(query), placeholderData: keepPreviousData, networkMode: 'always' })
+  const summary = useQuery({ queryKey: ['summary'], queryFn: bags.summary, networkMode: 'always' })
   const [using, setUsing] = useState<Bag | null>(null)
 
   function update(changes: Record<string, string | null>) {
@@ -55,16 +56,15 @@ export function InventoryPage() {
 
   const s = summary.data
   return (
-    <>
-      <PageHeader eyebrow="Inventory" title="Bags on the shelf">
-        {s ? (
-          <span className="num">
+    <section className="bag-records" aria-labelledby="bag-records-h">
+      <header className="bag-records__head">
+        <h2 id="bag-records-h">All bags</h2>
+        {s && (
+          <p className="muted num">
             {formatGrams(s.remaining_weight_mg)} across {s.active_bag_count} active {s.active_bag_count === 1 ? 'bag' : 'bags'}.
-          </span>
-        ) : (
-          'Physical bags you bought, and what is left in each.'
+          </p>
         )}
-      </PageHeader>
+      </header>
       <StockStrip />
 
       <div className="filters__meta" style={{ marginBottom: 20 }}>
@@ -100,7 +100,7 @@ export function InventoryPage() {
       ) : list.data.items.length === 0 ? (
         <EmptyState
           title={status === 'active' ? 'No active bags' : `No ${status === 'all' ? '' : status} bags`}
-          action={status === 'active' ? <Link className="link" to="/library">Register a bag from a coffee in the library</Link> : undefined}
+          action={status === 'active' ? <Link className="link bag-records__register" to="/library">Register a bag from a coffee in the library</Link> : undefined}
         >
           {status === 'active'
             ? 'Bags are registered from a coffee’s page, so each purchase stays linked to what it is.'
@@ -129,6 +129,6 @@ export function InventoryPage() {
         </div>
       )}
       {using && <LedgerDialog op="consume" bag={using} onClose={() => setUsing(null)} />}
-    </>
+    </section>
   )
 }

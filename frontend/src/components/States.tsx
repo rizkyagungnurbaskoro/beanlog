@@ -27,6 +27,21 @@ export function ErrorState({ error, onRetry, title }: { error: unknown; onRetry?
   )
 }
 
+/** Saved data whose refresh failed. It stays on screen, so the retry is offered whatever went wrong. */
+export function StaleNotice({ title, error, onRetry }: { title: string; error: unknown; onRetry: () => void }) {
+  return (
+    <div className="stale-notice" role="alert">
+      <p>
+        <strong>{title}.</strong>{' '}
+        {error instanceof ApiError && error.kind === 'not_found'
+          ? 'The server can’t find it any more. Try again, or reload the page.'
+          : errorMessage(error)}
+      </p>
+      <Button onClick={onRetry}>Try again</Button>
+    </div>
+  )
+}
+
 export function Skeleton({ height = 16, width = '100%' }: { height?: number | string; width?: number | string }) {
   return <div className="skeleton" style={{ height, width }} aria-hidden="true" />
 }

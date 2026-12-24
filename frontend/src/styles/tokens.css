@@ -175,7 +175,7 @@
 
 /* Espresso panels are dark in both themes: the light theme's focus colour is too
    low in contrast there, so anything focused inside them takes the hero accent. */
-:is(.overview-hero, .brew-ticket, .brew-stage, .auth-hero, .site-header, .tabbar) {
+:is(.shelf-band, .brew-ticket, .brew-stage, .auth-hero, .site-header, .tabbar) {
   --color-focus: var(--color-hero-accent);
 }
 

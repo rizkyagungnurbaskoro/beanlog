@@ -22,11 +22,16 @@
   min-width: 0;
 }
 .bag-row__roaster {
+  /* A saved roaster name can be one very long word. */
+  min-width: 0;
+  overflow-wrap: anywhere;
   font-size: var(--text-xs);
   color: var(--color-text-muted);
   font-weight: 550;
 }
 .bag-row__name {
+  min-height: var(--tap);
+  padding-block: var(--space-3);
   font-weight: 600;
   overflow-wrap: anywhere;
 }
@@ -60,7 +65,39 @@
   }
 }
 
+.bag-records__head {
+  display: grid;
+  gap: var(--space-2);
+  margin-bottom: var(--space-5);
+}
+.bag-records {
+  margin-top: var(--space-8);
+}
+.bag-records__head h2 {
+  font-size: var(--text-2xl);
+  font-stretch: 116%;
+  font-weight: 700;
+}
+:is(.bag-records, .bag-page) :is(.btn, .input, .select, .segmented button) {
+  min-height: var(--tap);
+}
+
+.bag-records__register {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--tap);
+}
+
 /* bag detail */
+/* A saved roaster name can be one very long word. */
+.bag-page__coffee {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--tap);
+}
 .bag-hero {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;

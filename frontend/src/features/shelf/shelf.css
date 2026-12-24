@@ -1,0 +1,354 @@
+.shelf-page {
+  min-width: 0;
+}
+
+/* Espresso from edge to edge: the shadow paints past the content column without
+   adding any scroll width, and the clip keeps it from spreading up or down. */
+.shelf-band,
+.section-pages:has(~ .shelf-page .shelf-band) {
+  --color-focus: var(--color-hero-accent);
+  background: var(--color-hero);
+  color: var(--color-hero-ink);
+  box-shadow: 0 0 0 100vmax var(--color-hero);
+  clip-path: inset(0 -100vmax);
+}
+.shelf-band {
+  margin-bottom: var(--space-8);
+  padding: var(--space-7) 0 var(--space-5);
+}
+.main > div:first-child > .shelf-band:first-child {
+  margin-top: calc(-1 * var(--space-8));
+}
+.section-pages:has(~ .shelf-page .shelf-band) {
+  margin: 0;
+  padding: var(--space-2) 0 0;
+  border-bottom-color: var(--color-hero-line);
+}
+.section-pages:first-child:has(~ .shelf-page .shelf-band) {
+  margin-top: calc(-1 * var(--space-8));
+}
+.section-pages:has(~ .shelf-page .shelf-band) a {
+  color: var(--color-hero-muted);
+}
+.section-pages:has(~ .shelf-page .shelf-band) a:is(:hover, :focus-visible, [aria-current]) {
+  color: var(--color-hero-ink);
+}
+.section-pages:has(~ .shelf-page .shelf-band) a[aria-current] {
+  box-shadow: inset 0 -2px 0 var(--color-hero-accent);
+}
+
+.shelf-band__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-4) var(--space-8);
+}
+.shelf-band__title {
+  font-stretch: 116%;
+  font-weight: 700;
+  max-width: 16em;
+  font-size: 3.375rem;
+  line-height: 1.05;
+  overflow-wrap: anywhere;
+}
+.shelf-band__lede {
+  max-width: 40ch;
+  color: var(--color-hero-muted);
+}
+.shelf-band__title + .shelf-band__lede {
+  margin-top: var(--space-3);
+}
+.shelf-band__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-4);
+  margin-top: var(--space-5);
+}
+.shelf-band__actions .btn {
+  min-height: var(--tap);
+}
+.shelf-band .btn--primary {
+  background: var(--color-hero-accent);
+  color: var(--color-hero-accent-ink);
+}
+.shelf-band .btn--primary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--color-hero-accent) 82%, var(--color-hero-ink));
+}
+.shelf-band__link {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--tap);
+  color: var(--color-hero-accent);
+}
+
+/* ---------- the shelf itself ---------- */
+.shelf {
+  position: relative;
+  margin-top: var(--space-7);
+}
+.shelf__board {
+  position: absolute;
+  top: calc(var(--space-2) + var(--shelf-height));
+  right: 0;
+  left: 0;
+  height: var(--space-2);
+  background: var(--shelf-board);
+  box-shadow: 0 0 0 100vmax var(--shelf-board);
+  clip-path: inset(0 -100vmax);
+}
+.shelf__scroll {
+  position: relative;
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  padding: var(--space-2) 0 var(--space-3);
+}
+.shelf__list {
+  display: flex;
+  width: max-content;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.shelf__item {
+  display: flex;
+  width: calc(max(var(--shelf-bag-width), 96px) + var(--space-2));
+}
+.shelf__link {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 100%;
+  padding: 0 var(--space-1);
+  text-decoration: none;
+}
+.shelf__link:focus-visible {
+  outline-offset: -2px;
+}
+.shelf__stand {
+  display: flex;
+  align-items: flex-end;
+  height: var(--shelf-height);
+  margin-bottom: var(--space-5);
+}
+.shelf__caption {
+  display: grid;
+  gap: var(--space-1);
+  align-self: stretch;
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+.shelf__name {
+  font-weight: 700;
+}
+.shelf__stock {
+  color: var(--color-hero-muted);
+}
+.shelf__stock--low {
+  color: var(--color-low-stock);
+}
+.shelf__link:is(:hover, [aria-current]) .shelf__name {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.shelf__link[aria-current] .shelf__name {
+  color: var(--color-hero-accent);
+}
+
+/* ---------- loading, empty and failed ---------- */
+.shelf-blank {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: var(--space-3);
+  margin-top: var(--space-7);
+  overflow: hidden;
+  border-bottom: var(--space-2) solid var(--shelf-board);
+}
+.shelf-blank__bag {
+  width: 102px;
+  min-width: 0;
+  background: var(--bag-ghost);
+  clip-path: polygon(3% 0, 97% 0, 100% 12%, 98% 100%, 2% 100%, 0 12%);
+}
+.shelf-blank--empty .shelf-blank__bag {
+  border: 2px dashed var(--color-hero-edge);
+  background: none;
+  clip-path: none;
+}
+.shelf-blank--empty .shelf-blank__bag:nth-child(2) {
+  border-color: var(--color-hero-accent);
+}
+.shelf-failed {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-4);
+  margin-bottom: var(--space-8);
+}
+.shelf-failed h1 {
+  font-size: 3.375rem;
+  line-height: 1.05;
+}
+.shelf-failed h2 {
+  font-size: var(--text-lg);
+}
+.shelf-failed p {
+  max-width: 65ch;
+  color: var(--color-text-muted);
+}
+.shelf-failed .btn {
+  min-height: var(--tap);
+}
+.shelf-failed__bag {
+  width: 72px;
+  height: 112px;
+  margin-top: var(--space-7);
+  border: 2px dashed var(--color-border-strong);
+  border-radius: var(--radius-md);
+}
+
+/* ---------- under the shelf ---------- */
+.next-steps {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+  gap: var(--space-9);
+}
+.next-brew {
+  overflow-wrap: anywhere;
+  display: grid;
+  align-content: start;
+  gap: var(--space-3);
+  min-width: 0;
+}
+.next-brew h2 {
+  font-size: var(--text-2xl);
+  font-stretch: 116%;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+.next-brew > p {
+  max-width: 65ch;
+}
+.next-brew__recipe {
+  font-size: var(--text-lg);
+}
+/* Weights sit on their level of the chart, times under it. */
+/* The chart is sized in rem, so it grows with its labels at larger text sizes and they keep
+   the same room between them (see CHART in pour.ts). Then it scrolls within itself. */
+.pour {
+  overflow-x: auto;
+  padding: 2rem 0;
+  font-size: var(--text-sm);
+}
+.pour__plot {
+  position: relative;
+  min-width: 20rem;
+  height: 6rem;
+  border-bottom: 2px solid var(--color-text);
+}
+.pour-chart {
+  display: block;
+  width: 100%;
+  height: 100%;
+  fill: var(--color-hero-accent);
+}
+.pour__weight,
+.pour__time {
+  position: absolute;
+  line-height: 1.25rem;
+  white-space: nowrap;
+}
+.pour__weight {
+  padding: 0 var(--space-1);
+  background: var(--color-bg);
+  font-weight: 700;
+}
+.pour__time {
+  top: calc(100% + var(--space-1));
+  color: var(--color-text-muted);
+}
+/* A second row, for a time that would run into one in the first. */
+.pour__time--low {
+  top: calc(100% + var(--space-1) + 1.25rem);
+}
+.pour:has(.pour__time--low) {
+  padding-bottom: 3.25rem;
+}
+.pour__weight--end,
+.pour__time--end {
+  transform: translateX(-100%);
+}
+.pour-steps {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-1);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+/* Saved instructions can hold one very long word. */
+.pour-steps li {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.next-brew__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-5);
+  margin-top: var(--space-2);
+}
+.next-steps .btn {
+  min-height: var(--tap);
+}
+.next-brew__more,
+.decisions__action {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--tap);
+  font-weight: 600;
+}
+.decisions {
+  min-width: 0;
+}
+.decisions h2 {
+  margin-bottom: var(--space-3);
+  font-size: var(--text-lg);
+}
+.decisions ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.decisions li {
+  display: flex;
+  gap: var(--space-3);
+  padding: var(--space-4) 0 var(--space-2);
+  border-top: 1px solid var(--color-border);
+  overflow-wrap: anywhere;
+}
+.decisions h3 {
+  font-size: var(--text-base);
+}
+.decisions__swatch {
+  flex: none;
+  width: var(--space-4);
+  height: var(--space-6);
+}
+
+@media (max-width: 859px) {
+  .main > div:first-child > .shelf-band:first-child,
+  .section-pages:first-child:has(~ .shelf-page .shelf-band) {
+    margin-top: calc(-1 * var(--space-5));
+  }
+  .shelf-band {
+    padding-top: var(--space-5);
+  }
+  .shelf-band__title,
+  .shelf-failed h1 {
+    font-size: 2.125rem;
+  }
+}

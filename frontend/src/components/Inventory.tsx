@@ -34,7 +34,7 @@ export function RestLine({ freshness, roastDate }: { freshness: Freshness; roast
     <div className="restline" data-state={state}>
       <div className="restline__text">
         <FreshnessMark freshness={freshness} roastDate={roastDate} />
-        <span>{detail}</span>
+        <span>{detail.replaceAll(' · ', ', ')}</span>
       </div>
       {showLine && (
         <div className="restline__track" aria-hidden="true">

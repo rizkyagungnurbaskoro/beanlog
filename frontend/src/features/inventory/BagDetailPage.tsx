@@ -1,14 +1,18 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { Link, useParams } from 'react-router'
+import { ApiError } from '../../api/client'
 import { bags, coffees } from '../../api/endpoints'
 import type { Bag, EventType, InventoryEvent } from '../../api/types'
 import { Button } from '../../components/Button'
+import { DialogNotice } from '../../components/dialog-notice'
 import { LifecycleMark, PackagingText, RestLine, StockMeter } from '../../components/Inventory'
 import { PageHeader, Pagination } from '../../components/Layout'
-import { EmptyState, ErrorState, LoadingRows } from '../../components/States'
+import { EmptyState, ErrorState, LoadingRows, StaleNotice } from '../../components/States'
 import { formatDate, formatDateTime, formatDelta, formatGrams, formatMoney, formatShortDateTime } from '../../lib/format'
+import { bagQuery } from './bagQueries'
 import { CorrectionDialog, EditBagDialog, LedgerDialog, type LedgerOp } from './BagDialogs'
+import { Shelf, ShelfFailed, ShelfLoading } from '../shelf/Shelf'
 import './inventory.css'
 
 const EVENT_LABEL: Record<EventType, string> = {
@@ -51,6 +55,7 @@ function Ledger({ bag, onCorrect }: { bag: Bag; onCorrect: (e: InventoryEvent) =
     queryKey: ['events', bag.id, { offset, type }],
     queryFn: () => bags.events(bag.id, { limit: PAGE, offset, event_type: type || undefined }),
     placeholderData: keepPreviousData,
+    networkMode: 'always',
   })
   return (
     <section className="record-block" aria-labelledby="ledger-h">
@@ -121,34 +126,31 @@ function Ledger({ bag, onCorrect }: { bag: Bag; onCorrect: (e: InventoryEvent) =
   )
 }
 
-export function BagDetailPage() {
-  const id = Number(useParams().bagId)
-  const bag = useQuery({ queryKey: ['bag', id], queryFn: () => bags.get(id), enabled: Number.isInteger(id) && id > 0 })
+/**
+ * One bag's record and everything done to it. Keyed by bag id, so a dialog's draft and the
+ * ledger's page and filter never carry over to the next bag.
+ */
+function BagRecord({ bag: b, stale }: { bag: Bag; stale: ReactNode }) {
   const coffee = useQuery({
-    queryKey: ['coffee', bag.data?.coffee.id],
-    queryFn: () => coffees.get(bag.data!.coffee.id),
-    enabled: bag.isSuccess,
+    queryKey: ['coffee', b.coffee.id],
+    queryFn: () => coffees.get(b.coffee.id),
+    networkMode: 'always',
   })
   const [op, setOp] = useState<LedgerOp | null>(null)
   const [editing, setEditing] = useState(false)
   const [correcting, setCorrecting] = useState<InventoryEvent | null>(null)
-
-  if (!Number.isInteger(id) || id <= 0) return <EmptyState title="This bag does not exist" />
-  if (bag.isPending) return <LoadingRows rows={4} label="Loading bag" />
-  if (bag.isError) return <ErrorState error={bag.error} onRetry={() => void bag.refetch()} />
-
-  const b = bag.data
   const active = b.status === 'active'
   const sealed = b.opening_state === 'unopened'
   const onlyPurchase = active && sealed && b.remaining_weight_mg === b.purchased_weight_mg
 
   return (
-    <div className="stack" style={{ gap: 28 }}>
-      <PageHeader
-        eyebrow={<><Link to={`/coffees/${b.coffee.id}`} className="link-plain">{b.coffee.roaster_name ? `${b.coffee.roaster_name} · ` : ''}{b.coffee.name}</Link></>}
-        title={`Bag #${b.id}`}
-      >
+    <div className="stack bag-page" style={{ gap: 28 }}>
+      {stale}
+      <PageHeader title={`${b.coffee.name}, bag #${b.id}`}>
         <span className="bag-row__meta" style={{ display: 'flex' }}>
+          <Link to={`/coffees/${b.coffee.id}`} className="link bag-page__coffee">
+            {b.coffee.roaster_name ? `Coffee from ${b.coffee.roaster_name}` : 'About this coffee'}
+          </Link>
           <LifecycleMark bag={b} />
           <PackagingText bag={b} />
         </span>
@@ -197,9 +199,37 @@ export function BagDetailPage() {
 
       <Ledger bag={b} onCorrect={setCorrecting} />
 
-      <LedgerDialog op={op} bag={b} onClose={() => setOp(null)} />
-      {editing && <EditBagDialog bag={b} coffeeRestDays={coffee.data?.default_rest_days ?? null} open onClose={() => setEditing(false)} />}
-      {correcting && <CorrectionDialog bag={b} event={correcting} onClose={() => setCorrecting(null)} />}
+      <DialogNotice.Provider value={stale}>
+        <LedgerDialog op={op} bag={b} onClose={() => setOp(null)} />
+        {editing && <EditBagDialog bag={b} coffeeRestDays={coffee.data?.default_rest_days ?? null} open onClose={() => setEditing(false)} />}
+        {correcting && <CorrectionDialog bag={b} event={correcting} onClose={() => setCorrecting(null)} />}
+      </DialogNotice.Provider>
+    </div>
+  )
+}
+
+export function BagDetailPage() {
+  const id = Number(useParams().bagId)
+  const bag = useQuery({ ...bagQuery(id), enabled: Number.isInteger(id) && id > 0 })
+
+  if (!Number.isInteger(id) || id <= 0) return <EmptyState title="This bag does not exist" />
+  if (bag.isPending) return <ShelfLoading heading />
+  // Only with nothing to show: a failed refresh must not close a dialog someone is typing in.
+  if (!bag.data) {
+    return bag.error instanceof ApiError && bag.error.kind === 'not_found'
+      ? <ErrorState error={bag.error} />
+      : <ShelfFailed error={bag.error} retry={() => void bag.refetch()} heading />
+  }
+
+  const b = bag.data
+  const stale = bag.isError && (
+    <StaleNotice error={bag.error} onRetry={() => void bag.refetch()} title="This bag didn’t refresh, so it may be out of date" />
+  )
+
+  return (
+    <div>
+      <Shelf currentId={b.id} />
+      <BagRecord key={b.id} bag={b} stale={stale} />
     </div>
   )
 }

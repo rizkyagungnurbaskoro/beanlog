@@ -1,4 +1,5 @@
-import { useEffect, useId, useRef, type ReactNode } from 'react'
+import { useContext, useEffect, useId, useRef, type ReactNode } from 'react'
+import { DialogNotice } from './dialog-notice'
 
 interface DialogProps {
   open: boolean
@@ -16,6 +17,7 @@ interface DialogProps {
 export function Dialog({ open, title, description, onClose, busy = false, size, children }: DialogProps) {
   const ref = useRef<HTMLDialogElement>(null)
   const titleId = useId()
+  const notice = useContext(DialogNotice)
 
   useEffect(() => {
     const node = ref.current
@@ -48,6 +50,7 @@ export function Dialog({ open, title, description, onClose, busy = false, size, 
             <h2 id={titleId}>{title}</h2>
             {description && <p>{description}</p>}
           </div>
+          {notice}
           {children}
         </div>
       )}
