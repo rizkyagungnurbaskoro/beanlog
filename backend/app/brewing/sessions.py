@@ -17,10 +17,10 @@ Inventory policy (ADR-7)
 import json
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any, Iterator, Optional
+from typing import Any, Iterator, Optional, TypeVar
 
 from fastapi.responses import Response
-from sqlalchemy import func, insert, or_, select
+from sqlalchemy import func, insert, or_, select, tuple_
 from sqlalchemy.orm import Session
 
 from app.brewing.models import (
@@ -100,11 +100,14 @@ def _roast_age(brewed_at: datetime, roast_date: Any) -> Optional[int]:
     return (clock.to_local_date(brewed_at) - roast_date).days
 
 
-# Keeps an IN list well under SQLite's bound-parameter limit (32766).
+# Keeps an IN list well under SQLite's bound-parameter limit (32766). This is also the limit
+# of the constant query count in ``session_reads``: up to _IN_CHUNK ids or id pairs per lookup
+# it is one query each, and every further _IN_CHUNK brews add one each for bags, reviews and deductions.
 _IN_CHUNK = 10_000
+_T = TypeVar("_T")
 
 
-def _chunks(ids: set[int]) -> Iterator[list[int]]:
+def _chunks(ids: set[_T]) -> Iterator[list[_T]]:
     ordered = sorted(ids)
     for start in range(0, len(ordered), _IN_CHUNK):
         yield ordered[start : start + _IN_CHUNK]
@@ -134,8 +137,8 @@ def session_read(db: Session, s: BrewSession) -> SessionRead:
 
 
 def session_reads(db: Session, sessions: list[BrewSession]) -> list[SessionRead]:
-    """Read models for ``sessions``, in the same order, loading every related row in bulk
-    so the number of queries does not grow with the number of sessions."""
+    """Read models for ``sessions``, in the same order, loading every related row in bulk:
+    the number of queries is constant up to ``_IN_CHUNK`` sessions (see above)."""
     coffees = _by_id(db, Coffee, {s.coffee_id for s in sessions})
     bags: dict[int, BagRead] = {}
     for chunk in _chunks({s.bag_id for s in sessions}):
@@ -144,8 +147,18 @@ def session_reads(db: Session, sessions: list[BrewSession]) -> list[SessionRead]
     recipes = _by_id(db, Recipe, {v.recipe_id for v in versions.values()})
     experiments = _by_id(db, BrewExperiment, {s.experiment_id for s in sessions if s.experiment_id})
     arm_labels: dict[tuple[int, int], str] = {}
-    for chunk in _chunks(set(experiments)):
-        for v in db.scalars(select(ExperimentVariant).where(ExperimentVariant.experiment_id.in_(chunk))):
+    # Baseline brews are labelled without their experiment's variants, so don't load them for those.
+    # Fetch only the requested arms, not every variant in each represented experiment.
+    labelled = {
+        (s.experiment_id, s.recipe_version_id) for s in sessions
+        if s.experiment_id and s.recipe_version_id
+        and experiments[s.experiment_id].baseline_version_id != s.recipe_version_id
+    }  # fmt: skip
+    for chunk in _chunks(labelled):
+        stmt = select(ExperimentVariant).where(
+            tuple_(ExperimentVariant.experiment_id, ExperimentVariant.recipe_version_id).in_(chunk)
+        )
+        for v in db.scalars(stmt):
             arm_labels[(v.experiment_id, v.recipe_version_id)] = v.label
     reviews: dict[int, BrewReview] = {}
     for chunk in _chunks({s.id for s in sessions}):
@@ -508,6 +521,19 @@ def complete_session(db: Session, key: str, session_id: int, data: SessionComple
         db, key=key, operation="brew.complete", path={"session_id": session_id}, body=data,
         status_code=200, handler=lambda: _complete(db, session_id, data),
     )  # fmt: skip
+
+
+def record_completed_brew(
+    db: Session, create: SessionCreate, completion: SessionComplete, *, public_id: Optional[str] = None
+) -> BrewSession:
+    """Record a brew that already happened: create its session and complete it, writing its
+    one consumption event, inside the caller's write transaction.
+
+    Equipment counts as chosen when the brew happened, so an item archived since is accepted.
+    """
+    read = _create(db, create, public_id=public_id, equipment_snapshot=True)
+    _complete(db, read.id, completion)
+    return db.get(BrewSession, read.id)
 
 
 def _grant(db: Session, s: BrewSession) -> None:

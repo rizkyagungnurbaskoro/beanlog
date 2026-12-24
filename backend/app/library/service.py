@@ -21,6 +21,7 @@ from app.core.errors import (
     commit,
     guarded,
 )
+from app.core.validation import escape_like as _escape_like
 from app.inventory.models import CoffeeBag, InventoryEvent
 from app.library.models import Coffee, CoffeeTastingNote, Roaster
 from app.photos.service import primary_photos, storage_keys_for_coffee
@@ -58,11 +59,6 @@ def _apply_columns(obj: Any, fields: dict[str, Any]) -> bool:
             setattr(obj, key, value)
             changed = True
     return changed
-
-
-def _escape_like(token: str) -> str:
-    escaped = token.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-    return f"%{escaped}%"
 
 
 def _split_q(q: Optional[str]) -> list[str]:

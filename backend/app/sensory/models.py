@@ -26,10 +26,10 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.brewing.models import INTENSITY_MAX, MAX_DOSE_MG, MAX_WATER_MG, _in, _opt_text
 from app.core.clock import utcnow
+from app.core.validation import flag, int_range, not_blank
 from app.db.base import Base
 from app.db.ownership import HasPublicId, WorkspaceOwned
 from app.db.types import IdInteger, IntFlag, UTCDateTime
-from app.library.models import _flag, _int_range, _not_blank
 from app.photos.models import CONTENT_TYPES, MAX_DIMENSION, MAX_PHOTO_BYTES, STORAGE_KEY_GLOB
 
 TASTING_CONTEXTS = ("home", "cafe", "roastery", "cupping", "event", "other")
@@ -52,11 +52,11 @@ class Visit(WorkspaceOwned, HasPublicId, Base):
 
     __tablename__ = "visit"
     __table_args__ = (
-        CheckConstraint(_not_blank("venue_name"), name="venue_name_not_blank"),
+        CheckConstraint(not_blank("venue_name"), name="venue_name_not_blank"),
         CheckConstraint(_in("kind", VISIT_KINDS), name="kind_values"),
-        CheckConstraint(_int_range("enjoyment", 1, 10), name="enjoyment_range"),
-        CheckConstraint(f"would_return IS NULL OR ({_flag('would_return')})", name="would_return_flag"),
-        CheckConstraint(_flag("is_favorite"), name="is_favorite_flag"),
+        CheckConstraint(int_range("enjoyment", 1, 10), name="enjoyment_range"),
+        CheckConstraint(f"would_return IS NULL OR ({flag('would_return')})", name="would_return_flag"),
+        CheckConstraint(flag("is_favorite"), name="is_favorite_flag"),
         *(CheckConstraint(_opt_text(c), name=f"{c}_not_blank") for c in ("city", "country", "address", "website", "notes")),
         Index("ix_visit_visited_on", "visited_on"),
         {"sqlite_autoincrement": True},
@@ -88,14 +88,14 @@ class CuppingSession(WorkspaceOwned, HasPublicId, Base):
 
     __tablename__ = "cupping_session"
     __table_args__ = (
-        CheckConstraint(_not_blank("title"), name="title_not_blank"),
+        CheckConstraint(not_blank("title"), name="title_not_blank"),
         CheckConstraint(_in("status", CUPPING_STATUSES), name="status_values"),
         CheckConstraint("(status='completed') = (completed_at IS NOT NULL)", name="completed_at_status"),
-        CheckConstraint(_flag("blind"), name="blind_flag"),
+        CheckConstraint(flag("blind"), name="blind_flag"),
         CheckConstraint("revealed_at IS NULL OR blind = 1", name="revealed_needs_blind"),
         CheckConstraint(f"dose_mg IS NULL OR (typeof(dose_mg)='integer' AND dose_mg BETWEEN 1 AND {MAX_DOSE_MG})", name="dose_range"),
         CheckConstraint(f"water_mg IS NULL OR (typeof(water_mg)='integer' AND water_mg BETWEEN 1 AND {MAX_WATER_MG})", name="water_range"),
-        CheckConstraint(_int_range("water_temp_c", 0, 100), name="water_temp_range"),
+        CheckConstraint(int_range("water_temp_c", 0, 100), name="water_temp_range"),
         *(CheckConstraint(_opt_text(c), name=f"{c}_not_blank") for c in ("location", "purpose", "notes", "grind_setting", "prep_notes", "conclusion")),
         Index("ix_cupping_session_held_at", "held_at"),
         {"sqlite_autoincrement": True},
@@ -129,17 +129,17 @@ class Tasting(WorkspaceOwned, HasPublicId, Base):
     __tablename__ = "tasting"
     __table_args__ = (
         CheckConstraint(_in("context", TASTING_CONTEXTS), name="context_values"),
-        *(CheckConstraint(_int_range(c, 0, INTENSITY_MAX), name=f"{c}_range") for c in INTENSITY_FIELDS),
-        CheckConstraint(_int_range("balance", 1, 5), name="balance_range"),
-        CheckConstraint(_int_range("enjoyment", 1, 10), name="enjoyment_range"),
+        *(CheckConstraint(int_range(c, 0, INTENSITY_MAX), name=f"{c}_range") for c in INTENSITY_FIELDS),
+        CheckConstraint(int_range("balance", 1, 5), name="balance_range"),
+        CheckConstraint(int_range("enjoyment", 1, 10), name="enjoyment_range"),
         CheckConstraint(_json_array("observed_notes"), name="observed_notes_json"),
         CheckConstraint(_json_array("stages"), name="stages_json"),
         CheckConstraint(f"json_array_length(stages) <= {MAX_STAGES}", name="stages_count"),
-        CheckConstraint(f"would_repeat IS NULL OR ({_flag('would_repeat')})", name="would_repeat_flag"),
-        CheckConstraint(f"would_buy IS NULL OR ({_flag('would_buy')})", name="would_buy_flag"),
-        CheckConstraint(_flag("purchased"), name="purchased_flag"),
-        CheckConstraint(_flag("time_known"), name="time_known_flag"),
-        CheckConstraint(_flag("is_preferred"), name="is_preferred_flag"),
+        CheckConstraint(f"would_repeat IS NULL OR ({flag('would_repeat')})", name="would_repeat_flag"),
+        CheckConstraint(f"would_buy IS NULL OR ({flag('would_buy')})", name="would_buy_flag"),
+        CheckConstraint(flag("purchased"), name="purchased_flag"),
+        CheckConstraint(flag("time_known"), name="time_known_flag"),
+        CheckConstraint(flag("is_preferred"), name="is_preferred_flag"),
         CheckConstraint(
             "(cupping_session_id IS NULL) = (sample_label IS NULL)"
             " AND (cupping_session_id IS NULL OR context='cupping')"

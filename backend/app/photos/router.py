@@ -14,9 +14,9 @@ from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 from starlette.requests import ClientDisconnect
 
+from app.core.validation import MAX_ID, single_line
 from app.identity.deps import WorkspaceDB
 from app.core.http import private_file
-from app.library.schemas import MAX_ID, _single_line
 from app.photos import service, storage
 from app.photos.models import MAX_PHOTOS_PER_COFFEE
 from app.photos.schemas import PhotoKind, PhotoList, PhotoRead, PhotoUpdate
@@ -43,7 +43,7 @@ async def upload_photo(
             meta = service.UploadMeta(
                 kind=kind,
                 bag_id=bag_id,
-                caption=_single_line(caption),  # invisible-only text becomes None, as in PATCH
+                caption=single_line(caption),  # invisible-only text becomes None, as in PATCH
                 original_filename=upload.original_filename,
                 make_primary=primary,
                 info=upload.info,

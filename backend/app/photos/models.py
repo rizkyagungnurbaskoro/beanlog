@@ -12,10 +12,10 @@ from sqlalchemy import CheckConstraint, ForeignKey, Index, Integer, String, Uniq
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.clock import utcnow
+from app.core.validation import flag, not_blank
 from app.db.base import Base
 from app.db.ownership import HasPublicId, WorkspaceOwned
 from app.db.types import IdInteger, UTCDateTime
-from app.library.models import _flag, _not_blank
 
 MAX_PHOTO_BYTES = 10 * 1024 * 1024
 MAX_PHOTOS_PER_COFFEE = 10
@@ -52,11 +52,11 @@ class CoffeePhoto(WorkspaceOwned, HasPublicId, Base):
             "typeof(sha256)='text' AND length(sha256)=64 AND sha256 NOT GLOB '*[^0-9a-f]*'",
             name="sha256_format",
         ),
-        CheckConstraint(_flag("is_primary"), name="is_primary_flag"),
+        CheckConstraint(flag("is_primary"), name="is_primary_flag"),
         CheckConstraint("typeof(position)='integer' AND position >= 0", name="position_range"),
-        CheckConstraint(f"caption IS NULL OR ({_not_blank('caption')})", name="caption_not_blank"),
+        CheckConstraint(f"caption IS NULL OR ({not_blank('caption')})", name="caption_not_blank"),
         CheckConstraint(
-            f"original_filename IS NULL OR ({_not_blank('original_filename')})",
+            f"original_filename IS NULL OR ({not_blank('original_filename')})",
             name="original_filename_not_blank",
         ),
         UniqueConstraint("storage_key", name="uq_coffee_photo_storage_key"),

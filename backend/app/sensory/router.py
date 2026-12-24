@@ -10,9 +10,9 @@ from pydantic import Field
 from sqlalchemy.orm import Session
 from starlette.requests import ClientDisconnect
 
+from app.core.validation import MAX_ID, Page, single_line
 from app.identity.deps import WorkspaceDB
 from app.core.http import private_file
-from app.library.schemas import MAX_ID, Page, _single_line
 from app.photos import storage
 from app.photos.upload import receive_image
 from app.sensory import journal, service
@@ -253,7 +253,7 @@ async def upload_visit_photo(
 ) -> VisitPhotoRead:  # fmt: skip
     try:
         async with receive_image(request, filename) as upload:
-            photo = await run_in_threadpool(service.create_visit_photo, db, visit_id, upload, _single_line(caption))
+            photo = await run_in_threadpool(service.create_visit_photo, db, visit_id, upload, single_line(caption))
             return VisitPhotoRead.model_validate(photo)
     except ClientDisconnect:
         return Response(status_code=400)  # type: ignore[return-value]

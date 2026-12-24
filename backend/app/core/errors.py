@@ -4,6 +4,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 import logging
 import re
+import sys
 from typing import Any, Optional
 
 from fastapi import FastAPI, Request
@@ -95,6 +96,84 @@ def sqlstate(exc: BaseException) -> Optional[str]:
     return getattr(getattr(exc, "orig", None), "sqlstate", None)
 
 
+def error_summary(exc: BaseException) -> str:
+    """What the log may say about an exception: its type and SQLSTATE. Never the message or
+    traceback, which can carry SQL values, tokens or other personal data."""
+    state = sqlstate(exc)
+    name = type(exc).__name__
+    return name if state is None else f"{name} sqlstate={state}"
+
+
+class _RedactTraceback(logging.Filter):
+    """For a server that logs tracebacks itself: keep a fixed label and the error summary."""
+
+    def __init__(self, label: str) -> None:
+        super().__init__()
+        self.label = label
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if record.exc_info and record.exc_info[1] is not None:
+            record.msg = f"{self.label}: %s"
+            record.args = (error_summary(record.exc_info[1]),)
+            record.exc_info = record.exc_text = None
+        return True
+
+
+_DEVICE_SESSION_ID = re.compile(r"(/auth/sessions/).+")
+
+
+def _redact_path(path: object) -> str:
+    """A logged request path without its query string or device session id."""
+    return _DEVICE_SESSION_ID.sub(r"\1{session_public_id}", str(path).split("?", 1)[0])
+
+
+class _RedactAccessPath(logging.Filter):
+    """uvicorn's access line carries the raw query string (search terms and other private values)
+    and the concrete path, which for device sessions holds the session id."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        args = record.args
+        if isinstance(args, tuple) and len(args) == 5:  # client, method, path?query, http version, status
+            record.args = (*args[:2], _redact_path(args[2]), *args[3:])
+        return True
+
+
+class _RedactLifespanFailure(logging.Filter):
+    """Starlette formats a startup or shutdown failure into a string, message included, and uvicorn
+    logs that string. It does so inside Starlette's ``except`` block, so the exception is still current."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if not record.exc_info and "Traceback (most recent call last)" in str(record.msg):
+            exc = sys.exc_info()[1]
+            record.msg = "Application lifespan failed: %s"
+            record.args = (error_summary(exc) if exc is not None else "unknown",)
+        return True
+
+
+class _RedactWebSocketPath(logging.Filter):
+    """uvicorn logs each upgrade's outcome, with path and query, to ``uvicorn.error``, not the access log."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        args = record.args
+        if '"WebSocket %s"' in str(record.msg) and isinstance(args, tuple) and len(args) >= 2:
+            record.args = (args[0], _redact_path(args[1]), *args[2:])
+        return True
+
+
+_websocket_log_filter = _RedactWebSocketPath()
+_server_log_filter = _RedactTraceback("Exception in ASGI application")
+_access_log_filter = _RedactAccessPath()
+_lifespan_log_filter = _RedactLifespanFailure()
+
+
+def route_template(request: Request) -> str:
+    """The matched route's template, never the concrete path (it holds client-chosen values)."""
+    # FastAPI keeps an included router's prefix on the effective context, not on ``route``.
+    context = request.scope.get("fastapi", {}).get("effective_route_context")
+    route = context if context is not None else request.scope.get("route")
+    return getattr(route, "path", None) or "(unmatched route)"
+
+
 def is_lock_error(exc: BaseException) -> bool:
     """SQLite's write-lock timeout, or a PostgreSQL lock/serialisation/timeout failure.
     Other OperationalErrors (I/O, connection loss) are not lock errors."""
@@ -142,9 +221,9 @@ def guarded(session: Session) -> Iterator[None]:
             raise ConflictError(
                 "integrity_conflict", "The change conflicts with existing data."
             ) from exc
-        token = _INVENTORY_TOKEN.search(message)
-        if token is not None:
-            logger.error("Inventory invariant violated: %s", token.group(0), exc_info=True)
+        # The token only classifies the failure. No driver text is logged: it can quote request values.
+        if _INVENTORY_TOKEN.search(message) is not None:
+            logger.error("Inventory invariant violated: %s", error_summary(exc))
         raise
     except DBAPIError as exc:
         session.rollback()
@@ -223,15 +302,16 @@ def _database_error_response(request: Request, exc: DBAPIError) -> JSONResponse:
     connections return 503 with Retry-After. Unrecognised errors stay a 500."""
     if sqlstate(exc) == "PBL01":
         return _app_error_response(request, WorkspaceGoneError())
+    state = sqlstate(exc)
+    summary = f"{type(exc).__name__} sqlstate={state or 'none'}"  # the field is always present
     if is_lock_error(exc):
-        state = sqlstate(exc)
         if state == "57014":  # a slow statement, not contention: keep it visible in the logs
-            logger.error("Statement timeout (sqlstate=57014) on %s %s", request.method, request.url.path)
+            logger.error("Statement timeout: %s on %s %s", summary, request.method, route_template(request))
         else:
-            logger.warning("Database busy (sqlstate=%s)", state)
+            logger.warning("Database busy: %s on %s %s", summary, request.method, route_template(request))
         return _app_error_response(request, DatabaseBusyError())
     if is_connection_error(exc):
-        logger.error("Database unavailable (%s)", type(exc.orig).__name__ if exc.orig is not None else "unknown")
+        logger.error("Database unavailable: %s on %s %s", summary, request.method, route_template(request))
         return _app_error_response(request, DatabaseUnavailableError())
     raise exc
 
@@ -244,8 +324,8 @@ def _pool_timeout_response(request: Request, exc: PoolTimeoutError) -> JSONRespo
 
 def _unhandled_response(request: Request, exc: Exception) -> JSONResponse:
     """Any exception no handler claimed: a fixed body, never the message, type or traceback.
-    The details go to the server log (type and route only; request bodies and query strings may hold secrets)."""
-    logger.error("Unhandled %s on %s %s", type(exc).__name__, request.method, request.url.path, exc_info=exc)
+    The server log gets the type, SQLSTATE and route only: messages, request bodies and query strings may hold secrets."""
+    logger.error("Unhandled %s on %s %s", error_summary(exc), request.method, route_template(request))
     return JSONResponse(
         status_code=500,
         content={"detail": "Internal server error.", "code": "internal_error"},
@@ -254,6 +334,10 @@ def _unhandled_response(request: Request, exc: Exception) -> JSONResponse:
 
 
 def register_exception_handlers(app: FastAPI) -> None:
+    logging.getLogger("uvicorn.error").addFilter(_server_log_filter)
+    logging.getLogger("uvicorn.error").addFilter(_websocket_log_filter)
+    logging.getLogger("uvicorn.error").addFilter(_lifespan_log_filter)
+    logging.getLogger("uvicorn.access").addFilter(_access_log_filter)
     app.add_exception_handler(Exception, _unhandled_response)
     app.add_exception_handler(AppError, _app_error_response)  # type: ignore[arg-type]
     app.add_exception_handler(DBAPIError, _database_error_response)  # type: ignore[arg-type]

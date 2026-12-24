@@ -22,11 +22,10 @@ from sqlalchemy import and_, case, exists, func, literal, null, or_, select, uni
 from sqlalchemy.orm import Session
 
 from app.brewing.models import BrewReview, BrewSession, Recipe, RecipeVersion
+from app.core.validation import escape_like, field_error
 from app.db.types import json_array_values
 from app.core.errors import DomainValidationError, NotFoundError
-from app.inventory.ledger import field_error
 from app.library.models import Coffee, CoffeeTastingNote, Roaster
-from app.library.service import _escape_like
 from app.sensory.models import CuppingSession, Tasting, Visit
 from app.sensory.schemas import (
     CoffeeSensory,
@@ -176,7 +175,7 @@ def journal_rows(query: JournalQuery):
         je = json_array_values(u.c.observed_notes).table_valued("value")
         stmt = stmt.where(exists(select(1).select_from(je).where(func.lower(je.c.value) == query.note.strip().lower())))
     for token in (query.q or "").split():
-        like = _escape_like(token)
+        like = escape_like(token)
         venue = select(Visit.venue_name).where(Visit.id == u.c.visit_id).scalar_subquery()
         stmt = stmt.where(or_(*(c.ilike(like, escape="\\") for c in (
             u.c.coffee_label, u.c.roaster_label, u.c.notes, u.c.observed_notes, u.c.sample_label, venue,
