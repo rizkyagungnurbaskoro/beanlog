@@ -32,10 +32,7 @@ function Shell({ title, lede, children, foot }: { title: string; lede?: string; 
   return (
     <main className="auth-page" id="main">
       <div className="auth-card">
-        <p className="wordmark" aria-hidden="true">
-          <span className="wordmark__name">BeanLog</span>
-          <span className="wordmark__sub">Coffee archive</span>
-        </p>
+        <p className="auth-card__eyebrow">BeanLog · coffee archive</p>
         <h1 className="auth-card__title">{title}</h1>
         {lede && <p className="auth-card__lede">{lede}</p>}
         {children}
