@@ -168,10 +168,74 @@ function fieldsFromBag(bag: Bag): BagFields {
   }
 }
 
+/** A field as it would be saved, so "07" days is 7 and "12" is the same price as "12.00". */
+function saved(values: BagFields, field: keyof BagFields) {
+  if (field === 'price') return values.price.trim() ? Number(values.price) : null
+  return bagInputFrom(values)[field === 'weight' ? 'purchased_weight_mg' : field] ?? null
+}
+
+const FIELD_NAMES: Record<keyof BagFields, string> = {
+  weight: 'bag weight', purchased_on: 'purchase date', roast_date: 'roast date', opened_on: 'opening date',
+  rest_days: 'rest days', price: 'price', currency: 'currency', notes: 'bag notes',
+}
+
+type Edit = { from: string; to: string }
+type Edits = Partial<Record<keyof BagFields, Edit>>
+
 export function EditBagDialog({ bag, coffeeRestDays, open, onClose }: { bag: Bag; coffeeRestDays: number | null; open: boolean; onClose: () => void }) {
   const qc = useQueryClient()
   const { notify } = useToast()
-  const [values, setValues] = useState(() => fieldsFromBag(bag))
+  // Only what was changed is kept and sent: every other field follows the bag as it refreshes,
+  // so saving cannot put an older value back over a change made elsewhere. `from` is what the
+  // bag held when the field was typed in.
+  const [edits, setEdits] = useState<Edits>({})
+  const [synced, setSynced] = useState(bag)
+  // Drafts a refresh could not keep, listed until the field is typed in again.
+  const [dropped, setDropped] = useState<Edits>({})
+  const current = fieldsFromBag(bag)
+  const same = (field: keyof BagFields, a: string, b: string) =>
+    saved({ ...current, [field]: a }, field) === saved({ ...current, [field]: b }, field)
+  // Price and currency are one value: an amount keeps the currency it was typed against.
+  const groupOf = (field: keyof BagFields): (keyof BagFields)[] =>
+    field === 'price' || field === 'currency' ? ['price', 'currency'] : [field]
+  // When another change moves a value being edited, the refreshed value wins. The draft is
+  // dropped for good, so a later refresh cannot bring it back.
+  if (synced !== bag) {
+    setSynced(bag)
+    const moved = (Object.keys(edits) as (keyof BagFields)[]).filter((field) =>
+      groupOf(field).some((f) => !same(f, edits[f]!.from, current[f])))
+    if (moved.length > 0) {
+      setEdits(Object.fromEntries(Object.entries(edits).filter(([field]) => !moved.includes(field as keyof BagFields))))
+      setDropped({ ...dropped, ...Object.fromEntries(moved.map((field) => [field, edits[field]!])) })
+    }
+  }
+  const values = { ...current }
+  /** The fields whose typed value would save as something new. */
+  const changed = new Set<string>()
+  for (const field of Object.keys(edits) as (keyof BagFields)[]) {
+    values[field] = edits[field]!.to
+    if (!same(field, edits[field]!.to, current[field])) for (const f of groupOf(field)) changed.add(f)
+  }
+  /** What was typed and then not applied, in words: only fields the user changed and the bag does not now hold. */
+  const unapplied = (Object.keys(dropped) as (keyof BagFields)[])
+    .filter((field) => !same(field, dropped[field]!.to, dropped[field]!.from) && !same(field, dropped[field]!.to, current[field]))
+    .map((field) => {
+      const typed = dropped[field]!.to || 'empty'
+      return `${FIELD_NAMES[field]} ${field === 'price' ? `${typed} ${dropped.currency?.to ?? ''}`.trim() : typed}`
+    })
+  function set(patch: Partial<BagFields>) {
+    const touched = (Object.keys(patch) as (keyof BagFields)[]).flatMap(groupOf)
+    setDropped((previous) => Object.fromEntries(Object.entries(previous).filter(([field]) => !touched.includes(field as keyof BagFields))))
+    setEdits((previous) => {
+      const next = { ...previous }
+      for (const [field, typed] of Object.entries(patch) as [keyof BagFields, string][]) {
+        const group = groupOf(field)
+        for (const f of group) next[f] = { from: current[f], to: f === field ? typed : (previous[f]?.to ?? current[f]) }
+        if (group.every((f) => next[f]!.to === current[f])) for (const f of group) delete next[f]
+      }
+      return next
+    })
+  }
   const [errors, setErrors] = useState<Errors>({})
   const save = useMutation({
     mutationFn: (input: BagInput) => bags.update(bag.id, input),
@@ -187,20 +251,27 @@ export function EditBagDialog({ bag, coffeeRestDays, open, onClose }: { bag: Bag
     if (bag.opened_on && !values.opened_on) e.opened_on = 'An opening date can be corrected but not removed.'
     setErrors(e)
     if (hasErrors(e)) return
-    save.mutate(bagInputFrom(values))
+    if (changed.size === 0) return onClose()
+    save.mutate(Object.fromEntries(Object.entries(bagInputFrom(values)).filter(([field]) => changed.has(field))))
   }
   return (
     <Dialog open={open} title="Edit bag details" description="Weights are changed through the ledger, not here." onClose={() => !save.isPending && onClose()} busy={save.isPending}>
       <form onSubmit={submit} noValidate className="stack" style={{ gap: 16 }}>
         <BagFieldsForm
           v={values}
-          set={(p) => setValues((v) => ({ ...v, ...p }))}
+          set={set}
           errors={errors}
           server={save.error}
           coffeeRestDays={coffeeRestDays}
           requireWeight={false}
           lockOpened={bag.opened_on !== null}
         />
+        {unapplied.length > 0 && (
+          <p className="form-banner form-banner--warn" role="alert" style={{ overflowWrap: 'anywhere' }}>
+            This bag was changed elsewhere, so what you typed was not applied: {unapplied.join(', ')}. The form shows
+            the saved values. Enter yours again if it still applies.
+          </p>
+        )}
         <ErrorBanner error={save.error} />
         <Actions pending={save.isPending} error={save.error} submit="Save details" onCancel={onClose} />
       </form>

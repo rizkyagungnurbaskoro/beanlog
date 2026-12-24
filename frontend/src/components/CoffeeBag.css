@@ -1,0 +1,96 @@
+.coffee-bag {
+  position: relative;
+  display: block;
+  flex: none;
+}
+.coffee-bag__ghost,
+.coffee-bag__skin {
+  position: absolute;
+  inset: 0;
+  clip-path: polygon(3% 0, 97% 0, 100% 12%, 98% 100%, 2% 100%, 0 12%);
+}
+.coffee-bag__ghost {
+  background: var(--bag-ghost);
+}
+.coffee-bag__body {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  display: block;
+}
+/* Darker side folds. */
+.coffee-bag__skin {
+  --fold: color-mix(in srgb, var(--color-hero) 16%, transparent);
+  top: 14px;
+  background-image: linear-gradient(90deg, var(--fold) 9%, transparent 9% 91%, var(--fold) 91%);
+}
+.coffee-bag__top {
+  position: absolute;
+  top: 0;
+  right: 3%;
+  left: 3%;
+  height: 12px;
+}
+/* The rolled-down top above the tie. */
+.coffee-bag__body--opened .coffee-bag__top {
+  background-image: linear-gradient(
+    color-mix(in srgb, var(--color-hero) 24%, transparent),
+    color-mix(in srgb, var(--color-hero) 24%, transparent)
+  );
+}
+.coffee-bag__body--opened .coffee-bag__top::after {
+  content: "";
+  position: absolute;
+  top: 9px;
+  right: -6px;
+  left: -6px;
+  z-index: 1;
+  height: 6px;
+  border-radius: var(--radius-sm);
+  background: var(--bag-tie);
+}
+.coffee-bag__body--sealed .coffee-bag__top {
+  background-image: repeating-linear-gradient(
+    to bottom,
+    transparent 0 2px,
+    color-mix(in srgb, var(--color-hero) 28%, transparent) 2px 3px
+  );
+}
+.coffee-bag__valve {
+  position: absolute;
+  top: 28px;
+  left: 50%;
+  width: 10px;
+  height: 10px;
+  border: 1.5px solid color-mix(in srgb, var(--color-hero) 50%, transparent);
+  border-radius: 50%;
+  transform: translateX(-50%);
+}
+.coffee-bag__number {
+  position: absolute;
+  bottom: 6px;
+  left: 14%;
+  right: 14%;
+  display: grid;
+  place-items: center;
+  height: 40px;
+  background: var(--color-hero-ink);
+  color: var(--color-hero);
+  font-size: 2rem;
+  line-height: 1;
+}
+/* A nearly empty bag has no room for the valve or the full label. */
+.coffee-bag__body--low .coffee-bag__valve {
+  display: none;
+}
+.coffee-bag__body--low .coffee-bag__number {
+  bottom: 3px;
+  height: 22px;
+  font-size: var(--text-lg);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .coffee-bag__body {
+    transition: height 400ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+}

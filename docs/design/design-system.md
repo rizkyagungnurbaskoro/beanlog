@@ -53,7 +53,7 @@ The dark `--color-text-muted` was not read back from Figma. The dark `--color-bo
 | `--color-crema-ink` | `#8a531f` | `#d9a066` | Accent text on normal surfaces |
 
 ### Shelf and flavour colour
-Added for the shelf screens; not used yet.
+Used by the shelf (`/`, `/inventory` and a bag's own page).
 
 - Shelf objects: `--shelf-board`, `--bag-tie`, `--bag-ghost` (full size of an opened bag, on espresso), `--bag-ghost-on-light`.
 - Flavour family of the first tasting note, each with a `-ink` label colour: `--flavour-floral|citrus|orchard|berry|dried|sugar|cocoa|spice|none`. Colour is never the only cue: write the note next to it.
@@ -78,6 +78,15 @@ The shared `PageHeader` H1 is `--text-3xl` (2.5 rem) on desktop and `--text-2xl`
 
 ## App shell
 An espresso header in both themes holds the wordmark, five sections (Shelf, Coffees, Brew, Taste, Insights), search, theme, account and Add coffee. Below 860 px the sections become a five-column bottom bar. Old URLs are unchanged; `frontend/src/app/sections.ts` maps each path to its section, which gets `aria-current` and a crema bar. Search, account and feedback pages belong to no section. The Shelf and Coffees list pages show a `.sub-nav` to their sibling pages.
+
+## The shelf
+`features/shelf/` draws coffee in stock; `components/CoffeeBag` is the shared bag.
+
+- A bag's height is `full × (0.24 + 0.76 × left / bought)`, the ratio held to 0..1; without a purchased weight it is drawn full. Full height and width come from the bag size (100 g 160×80 to 1000 g 370×120 px, interpolated between).
+- An opened bag has a tie and a `--bag-ghost` shape of its full size behind it; a sealed one has a crimped top. This follows the bag's opening state from the API, not the weight left: a sealed bag after a negative stock adjustment is drawn shorter but stays sealed.
+- Colour is the flavour family of the coffee's first tasting note (`flavourFamily.ts`); unknown or missing notes use `--flavour-none`. The note is written under the bag.
+- The number is days since roast, `?` without a roast date.
+- Each bag is one link to `/bags/:id`. Extra bags scroll sideways inside the shelf, never the page.
 
 ## Theme
 System (default), Light or Dark, chosen with `ThemeToggle`, a select in the app header at every width, and remembered on this device only, in `localStorage` under `beanlog.theme`. No account or API setting. System leaves `<html>` without `data-theme`, and the colours follow `prefers-color-scheme`; Light and Dark set `data-theme`, which forces the scheme. Define each themed colour once as `var(--theme-light, …) var(--theme-dark, …)`; do not add colours to the `prefers-color-scheme` block. `light-dark()` is not used, so browsers without it keep their colours. The logic is in `frontend/src/app/theme.ts`; `main.tsx` applies the stored choice before React renders.
