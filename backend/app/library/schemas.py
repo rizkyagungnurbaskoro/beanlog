@@ -293,6 +293,7 @@ class CoffeeRead(ReadModel):
     # Lifecycle-active bags only (not finished, not cancelled), attached by the service.
     active_bag_count: int = 0
     remaining_weight_mg: int = 0
+    purchased_weight_mg: int = 0
     # Display photo (Phase 3D), attached by the service; null when the coffee has none.
     primary_photo_id: Optional[int] = None
     photo_count: int = 0
