@@ -20,9 +20,7 @@
   margin: 0;
   font-family: var(--font-display);
   font-size: var(--text-xl);
-  font-weight: 500;
   line-height: var(--leading-tight);
-  letter-spacing: -0.025em;
 }
 .auth-hero__tagline {
   display: none;
@@ -82,8 +80,6 @@
   margin: 0;
   font-family: var(--font-display);
   font-size: var(--text-3xl);
-  font-weight: 500;
-  letter-spacing: -0.025em;
   overflow-wrap: anywhere;
 }
 @media (max-width: 859px) {
@@ -157,7 +153,7 @@
 
 /* One-time codes: wrap at any character so the whole code is visible. */
 .auth-code {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--font-sans);
   font-size: var(--text-sm);
   overflow-wrap: anywhere;
   word-break: break-all;

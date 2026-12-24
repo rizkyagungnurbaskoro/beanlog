@@ -15,9 +15,8 @@ package version.
 | cookie-es | 3.1.1 | MIT | Copyright (c) Pooya Parsa; Copyright (c) 2012-2014 Roman Shtylman |
 | @tanstack/react-query | 5.107.1 | MIT | Copyright (c) 2021-present Tanner Linsley |
 | @tanstack/query-core | 5.107.1 | MIT | Copyright (c) 2021-present Tanner Linsley |
-| @fontsource-variable/instrument-sans | 5.3.0 | SIL Open Font License 1.1 | The Instrument Sans Project Authors |
-| @fontsource-variable/source-serif-4 | 5.3.1 | SIL Open Font License 1.1 | Adobe, with Reserved Font Name "Source" |
+| @fontsource-variable/archivo | 5.3.1 | SIL Open Font License 1.1 | Copyright 2020 The Archivo Project Authors |
 
 The MIT components are distributed under the MIT License; their copyright and permission notices are in
-`licenses/<component>.MIT.txt`. The two fonts are distributed under the SIL Open Font License 1.1; their full
-texts are in `licenses/<component>.OFL.txt`.
+`licenses/<component>.MIT.txt`. The font is distributed under the SIL Open Font License 1.1; its full
+text is in `licenses/archivo.OFL.txt`.

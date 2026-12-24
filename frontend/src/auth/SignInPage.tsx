@@ -50,7 +50,7 @@ function Shell({ title, lede, children, foot }: { title: string; lede?: string; 
   )
 }
 
-/** Invite and recovery codes are ~50 characters: a wrapping, monospace box shows all of one. */
+/** Invite and recovery codes are ~50 characters: a wrapping box shows all of one. */
 type CodeInputProps = Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, 'value' | 'onChange'> & {
   value: string
   onChange: (next: string) => void

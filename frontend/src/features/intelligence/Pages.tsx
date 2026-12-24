@@ -362,7 +362,7 @@ export function SpendingPage() {
               {d.by_currency.length === 0 ? <Sparse>No purchase in this period has a price, so there is nothing to total.</Sparse> : (
                 <Section title="Totals by currency">
                   <ul className="ix-cards">{d.by_currency.map((c) => (
-                    <li key={c.currency} className="ix-card"><h3 className="num">{c.total.display} <span>{c.currency}</span></h3>
+                    <li key={c.currency} className="ix-card"><h3 className="figure-type">{c.total.display} <span>{c.currency}</span></h3>
                       <p className="ix-card__meta">{plural(c.purchases, 'priced purchase')} · {kg(c.weight_mg)} · {c.cost_per_gram ?? '—'} {c.currency} per gram</p></li>
                   ))}</ul>
                 </Section>
@@ -377,7 +377,7 @@ export function SpendingPage() {
               <Section title="Estimated bean cost per brew" note={d.brew_cost_method}>
                 {d.brew_cost.by_currency.length === 0 ? <Sparse>No brew in this period came from a priced bag.</Sparse> : (
                   <ul className="ix-cards">{d.brew_cost.by_currency.map((c) => (
-                    <li key={c.currency} className="ix-card"><h3 className="num">{c.average.display} <span>{c.currency} per brew</span></h3>
+                    <li key={c.currency} className="ix-card"><h3 className="figure-type">{c.average.display} <span>{c.currency} per brew</span></h3>
                       <p className="ix-card__meta">{plural(c.brews, 'brew')} · {money(c.total)} of beans in total</p></li>
                   ))}</ul>
                 )}
