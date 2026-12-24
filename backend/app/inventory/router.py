@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, Path, Query
 from fastapi.responses import Response
 from sqlalchemy.orm import Session
 
+from app.core.validation import MAX_ID, Page
 from app.identity.deps import WorkspaceDB
 from app.inventory import service
 from app.inventory.idempotency import idempotency_key
@@ -31,7 +32,6 @@ from app.inventory.schemas import (
     InventorySummary,
     StatusFilter,
 )
-from app.library.schemas import MAX_ID, Page
 
 router = APIRouter(prefix="/api/v1")
 

@@ -3,22 +3,24 @@
 Validator messages are constants and never echo submitted input.
 """
 
-import unicodedata
 from datetime import datetime
-from typing import Annotated, Any, Generic, Literal, Optional, TypeVar
+from typing import Annotated, Any, Literal, Optional
 from urllib.parse import urlparse
 
 from pydantic import (
     BaseModel,
     BeforeValidator,
-    ConfigDict,
     Field,
     StrictBool,
     StringConstraints,
     field_validator,
 )
 
-MAX_ID = 2**63 - 1
+from app.core.validation import MAX_ID, Page, ReadModel, RequestModel
+from app.core.validation import collapse as _collapse
+from app.core.validation import has_content as _has_content
+from app.core.validation import single_line as _single_line
+
 MAX_SHORT = 200
 MAX_WEBSITE = 500
 MAX_LONG = 5000
@@ -31,29 +33,6 @@ NULL_MSG = "This field cannot be null."
 URL_MSG = "Must be an http or https URL."
 NOTE_TOO_LONG_MSG = f"Each tasting note must be at most {MAX_NOTE} characters."
 TOO_MANY_NOTES_MSG = f"At most {MAX_NOTES} tasting notes are allowed."
-
-
-# Characters that render as nothing: controls, format characters (zero-width space,
-# joiners, direction marks, BOM), separators, surrogates and unassigned code points.
-# Text made ONLY of these has no meaningful content; text that merely contains some
-# (e.g. a ZWNJ inside a Persian name) is left untouched.
-_INVISIBLE_CATEGORIES = frozenset({"Cc", "Cf", "Zs", "Zl", "Zp", "Cs", "Cn"})
-
-
-def _has_content(value: str) -> bool:
-    return any(unicodedata.category(ch) not in _INVISIBLE_CATEGORIES for ch in value)
-
-
-def _collapse(value: str) -> str:
-    collapsed = " ".join(value.split())
-    return collapsed if _has_content(collapsed) else ""
-
-
-def _single_line(value: Any) -> Any:
-    """Collapse whitespace; blank becomes None. Non-strings are left for pydantic."""
-    if not isinstance(value, str):
-        return value
-    return _collapse(value) or None
 
 
 def _single_line_required(value: Any) -> Any:
@@ -142,14 +121,6 @@ RoasterSort = Literal[
     "name", "-name", "created_at", "-created_at", "updated_at", "-updated_at"
 ]
 StatusFilter = Literal["active", "archived", "all"]
-
-
-class RequestModel(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-
-class ReadModel(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
 
 
 # --- Roaster ---------------------------------------------------------------
@@ -338,13 +309,3 @@ class CoffeeFacets(BaseModel):
 
 class CoffeeWriteResult(CoffeeRead):
     warnings: list[ResponseWarning] = []
-
-
-T = TypeVar("T")
-
-
-class Page(BaseModel, Generic[T]):
-    items: list[T]
-    total: int
-    limit: int
-    offset: int

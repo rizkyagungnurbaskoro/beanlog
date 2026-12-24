@@ -12,33 +12,12 @@ from sqlalchemy import CheckConstraint, ForeignKey, Integer, String, Text, Uniqu
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.clock import utcnow
+from app.core.validation import flag as _flag
+from app.core.validation import int_range as _int_range
+from app.core.validation import not_blank as _not_blank
 from app.db.base import Base
 from app.db.ownership import HasPublicId, WorkspaceOwned
 from app.db.types import IdInteger, UTCDateTime
-
-
-def _int_range(col: str, low: int, high: int) -> str:
-    return f"{col} IS NULL OR (typeof({col})='integer' AND {col} BETWEEN {low} AND {high})"
-
-
-def _flag(col: str) -> str:
-    return f"typeof({col})='integer' AND {col} IN (0,1)"
-
-
-# Code points trimmed by the not-blank CHECK (SQLite trim() alone strips only spaces):
-# ASCII whitespace, NEL, NBSP, Ogham space mark, U+2000-U+200F (spaces, zero-width
-# characters, direction marks), line/paragraph separators, narrow NBSP, medium
-# mathematical space, word joiner, ideographic space, BOM. The API rejects more
-# (any text made only of control/format/separator characters); this is a backstop.
-_BLANK_CODEPOINTS = (
-    9, 10, 11, 12, 13, 32, 133, 160, 5760, *range(8192, 8208),
-    8232, 8233, 8239, 8287, 8288, 12288, 65279,
-)
-_BLANK_CHARS = ",".join(str(c) for c in _BLANK_CODEPOINTS)
-
-
-def _not_blank(col: str) -> str:
-    return f"typeof({col})='text' AND length(trim({col}, char({_BLANK_CHARS})))>0"
 
 
 class Roaster(WorkspaceOwned, HasPublicId, Base):

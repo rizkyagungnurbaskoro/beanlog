@@ -14,16 +14,13 @@ from sqlalchemy.orm import Session
 
 from app.core import clock
 from app.core.errors import ConflictError, DomainValidationError, NotFoundError
+from app.core.validation import field_error
 from app.db.session import require_write
 from app.inventory.models import MAX_WEIGHT_MG, CoffeeBag, InventoryEvent
 
 MAX_FUTURE = timedelta(days=1)
 _CORRECTABLE = ("consumption", "discard", "adjustment")
 _DISPOSITION_EVENT = {"consumed": "consumption", "discarded": "discard", "adjusted": "adjustment"}
-
-
-def field_error(field: str, code: str, message: str) -> dict[str, str]:
-    return {"in": "body", "field": field, "code": code, "message": message}
 
 
 def bag_remaining_mg(db: Session, bag_id: int) -> int:

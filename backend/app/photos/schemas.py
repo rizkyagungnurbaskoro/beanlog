@@ -5,7 +5,8 @@ from typing import Any, Literal, Optional
 
 from pydantic import Field, StrictBool, computed_field, field_validator
 
-from app.library.schemas import MAX_ID, ReadModel, RequestModel, ShortText
+from app.core.validation import MAX_ID, ReadModel, RequestModel
+from app.library.schemas import ShortText
 
 PhotoKind = Literal["package", "label", "other"]
 PRIMARY_FALSE_MSG = "Choose another photo as primary instead of unsetting this one."

@@ -24,10 +24,10 @@ from sqlalchemy import (
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.clock import utcnow
+from app.core.validation import int_range, not_blank
 from app.db.base import Base
 from app.db.ownership import HasPublicId, WorkspaceOwned
 from app.db.types import IdInteger, UTCDateTime
-from app.library.models import _int_range, _not_blank
 
 MAX_WEIGHT_MG = 50_000_000  # 50 kg: per event, per purchase and per bag balance
 MAX_PRICE_MINOR = 10**13
@@ -59,8 +59,8 @@ class CoffeeBag(WorkspaceOwned, HasPublicId, Base):
         CheckConstraint(_date_text("purchased_on"), name="purchased_on_date"),
         CheckConstraint(_date_text("roast_date"), name="roast_date_date"),
         CheckConstraint(_date_text("opened_on"), name="opened_on_date"),
-        CheckConstraint(_int_range("rest_days", 0, 365), name="rest_days_range"),
-        CheckConstraint(_int_range("price_minor", 0, MAX_PRICE_MINOR), name="price_minor_range"),
+        CheckConstraint(int_range("rest_days", 0, 365), name="rest_days_range"),
+        CheckConstraint(int_range("price_minor", 0, MAX_PRICE_MINOR), name="price_minor_range"),
         CheckConstraint(
             "currency IS NULL OR (typeof(currency)='text' AND length(currency)=3 "
             "AND currency GLOB '[A-Z][A-Z][A-Z]')",
@@ -69,7 +69,7 @@ class CoffeeBag(WorkspaceOwned, HasPublicId, Base):
         CheckConstraint(
             "(price_minor IS NULL) = (currency IS NULL)", name="price_currency_pair"
         ),
-        CheckConstraint(f"notes IS NULL OR ({_not_blank('notes')})", name="notes_not_blank"),
+        CheckConstraint(f"notes IS NULL OR ({not_blank('notes')})", name="notes_not_blank"),
         CheckConstraint(
             "opened_on IS NULL OR roast_date IS NULL OR opened_on >= roast_date",
             name="opened_after_roast",
@@ -123,7 +123,7 @@ class InventoryEvent(WorkspaceOwned, HasPublicId, Base):
             name="correction_link",
         ),
         CheckConstraint(
-            f"event_type NOT IN ('adjustment','correction') OR ({_not_blank('reason')})",
+            f"event_type NOT IN ('adjustment','correction') OR ({not_blank('reason')})",
             name="reason_required",
         ),
         CheckConstraint("reason IS NULL OR typeof(reason)='text'", name="reason_text"),

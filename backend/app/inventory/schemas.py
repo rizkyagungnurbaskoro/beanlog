@@ -14,12 +14,11 @@ from pydantic import (
     field_validator,
 )
 
+from app.core.validation import ReadModel, RequestModel
 from app.inventory.freshness import BagStatus, OpeningState, RestSource
 from app.inventory.models import EVENT_TYPES, MAX_WEIGHT_MG
 from app.library.schemas import (
     LongText,
-    ReadModel,
-    RequestModel,
     ResponseWarning,
     _long_text,
 )
