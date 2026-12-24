@@ -1,0 +1,289 @@
+.coffees__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-4) var(--space-7);
+  margin-bottom: var(--space-6);
+}
+.coffees__head h1 {
+  flex: 1 1 18rem;
+  font-size: var(--text-3xl);
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+.coffees__search {
+  flex: 0 1 22rem;
+}
+.coffees__search .input,
+.coffees__fields .select {
+  min-height: var(--tap);
+}
+
+.coffees__hint {
+  margin-bottom: var(--space-2);
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+}
+.flavour-strip {
+  display: flex;
+  flex-wrap: wrap;
+}
+.flavour-strip button {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+  flex-basis: 5.5rem;
+  min-height: var(--tap);
+  padding: var(--space-2);
+  border: 0;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+.flavour-strip strong {
+  font-size: var(--text-xl);
+  line-height: 1;
+}
+.flavour-strip button[aria-pressed="true"] {
+  box-shadow: inset 0 0 0 2px currentColor, inset 0 0 0 5px var(--color-bg);
+}
+.flavour-strip button:focus-visible {
+  position: relative;
+  z-index: 1;
+}
+
+.coffees__chips {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-5);
+  margin-top: var(--space-2);
+}
+.coffees__chips > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.coffees__chips button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--tap);
+  padding: 0 var(--space-3);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+.coffees__chips button[aria-pressed="true"] {
+  border-color: var(--color-accent);
+  background: var(--color-accent);
+  color: var(--color-accent-ink);
+}
+
+.process-mark {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke-width: 1.5;
+}
+.process-mark__ring {
+  fill: var(--color-surface);
+  stroke: var(--color-text-muted);
+}
+.process-mark__bean {
+  stroke: var(--color-text);
+}
+.process-mark--natural .process-mark__ring {
+  fill: var(--flavour-dried);
+  stroke: var(--flavour-dried);
+}
+.process-mark--anaerobic .process-mark__ring {
+  fill: color-mix(in srgb, var(--flavour-berry) 55%, var(--color-hero));
+  stroke: var(--flavour-berry);
+}
+.process-mark--honey .process-mark__ring {
+  fill: var(--flavour-citrus);
+  stroke: var(--flavour-sugar);
+}
+.process-mark--natural .process-mark__bean,
+.process-mark--anaerobic .process-mark__bean {
+  stroke: var(--flavour-dried-ink);
+}
+.process-mark--honey .process-mark__bean {
+  stroke: var(--flavour-citrus-ink);
+}
+.process-mark--hulled .process-mark__ring {
+  stroke-dasharray: 3 2;
+}
+.process-mark--unknown .process-mark__ring {
+  stroke-dasharray: 1 3;
+}
+
+.coffees__more {
+  margin: var(--space-3) 0 var(--space-5);
+  font-size: var(--text-sm);
+}
+.coffees__more summary {
+  width: fit-content;
+  min-height: var(--tap);
+  align-content: center;
+  cursor: pointer;
+}
+.coffees__fields {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-3) var(--space-5);
+}
+.coffees__fields .check {
+  min-height: var(--tap);
+}
+
+.coffees__group + .coffees__group {
+  margin-top: var(--space-6);
+}
+.coffees__group h2 {
+  font-size: var(--text-md);
+  padding-bottom: var(--space-2);
+  border-bottom: 2px solid var(--color-text);
+}
+.coffees__lines {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.coffee-line {
+  position: relative;
+  display: grid;
+  grid-template-columns: 28px minmax(0, 2.4fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 0.8fr) minmax(5.5rem, 0.6fr);
+  grid-template-areas: "bag main process roast score left";
+  align-items: center;
+  gap: var(--space-1) var(--space-4);
+  min-height: var(--tap);
+  padding: var(--space-2) var(--space-1);
+  border-bottom: 1px solid var(--color-border);
+  font-size: var(--text-sm);
+}
+.coffee-line:hover {
+  background: var(--color-accent-soft);
+}
+/* The muted ink is not checked against the hover tint. */
+.coffee-line:hover :is(p, .muted) {
+  color: var(--color-text);
+}
+.coffee-line__bag {
+  grid-area: bag;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  height: 32px;
+}
+.coffee-line__bag span {
+  width: 18px;
+  border-radius: 2px;
+}
+.coffee-line__gone {
+  height: 22px;
+  border: 1px dashed var(--color-border-strong);
+}
+.coffee-line__main {
+  grid-area: main;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.coffee-line__main h3 {
+  font-size: var(--text-base);
+}
+.coffee-line__main p {
+  color: var(--color-text-muted);
+}
+.coffee-line__link::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+.coffee-line__link:focus-visible {
+  outline: none;
+}
+.coffee-line__link:focus-visible::after {
+  outline: 2px solid var(--color-focus);
+  outline-offset: -2px;
+}
+.coffee-line__process,
+.coffee-line__roast {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.coffee-line__process {
+  grid-area: process;
+}
+.coffee-line__roast {
+  grid-area: roast;
+}
+.coffee-line__swatch {
+  flex: none;
+  width: 20px;
+  height: 10px;
+}
+.coffee-line__swatch--unknown {
+  border: 1px dashed var(--color-border-strong);
+}
+.coffee-line__score {
+  grid-area: score;
+}
+.coffee-line__score strong {
+  font-size: var(--text-lg);
+}
+.coffee-line__left {
+  grid-area: left;
+  text-align: right;
+  font-weight: 600;
+}
+
+@media (max-width: 700px) {
+  .coffee-line {
+    grid-template-columns: 28px repeat(3, minmax(0, 1fr));
+    grid-template-areas:
+      "bag main main left"
+      ". process roast score";
+  }
+}
+
+.coffees__nothing {
+  display: grid;
+  gap: var(--space-5);
+  margin-bottom: var(--space-5);
+  color: var(--color-text-muted);
+}
+.coffees__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+.coffees__actions .btn {
+  min-height: var(--tap);
+}
+.coffees__actions .btn--quiet {
+  color: var(--color-accent);
+}
+.coffees__ghosts {
+  display: flex;
+  gap: var(--space-3);
+}
+.coffees__ghosts span {
+  width: 42px;
+  height: 72px;
+  border: 1px dashed var(--color-border-strong);
+  border-radius: var(--radius-sm);
+}

@@ -124,15 +124,6 @@
   }
 }
 
-.row--archived td {
-  color: var(--color-text-muted);
-}
-.row__name {
-  font-weight: 600;
-}
-.row__sub {
-  font-size: var(--text-xs);
-}
 @media (max-width: 700px) {
   .hide-sm {
     display: none;
