@@ -41,7 +41,7 @@
 .sx-entry__notes { margin-top: var(--space-2); }
 .sx-entry__score { text-align: right; font-size: var(--text-sm); color: var(--color-text-muted); white-space: nowrap; }
 .sx-entry__score strong { display: block; font-size: var(--text-xl); font-weight: 500; color: var(--color-text); }
-.sx-entry.is-archived { opacity: 0.65; }
+.sx-entry.is-archived { color: var(--color-text-muted); }
 @media (max-width: 560px) {
   .sx-entry { grid-template-columns: 3rem minmax(0, 1fr); }
   .sx-entry__score { grid-column: 2; text-align: left; }
