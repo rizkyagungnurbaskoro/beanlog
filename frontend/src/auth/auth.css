@@ -1,10 +1,61 @@
-/* Sign-in: the archive's quiet paper surface, one column, no decoration. */
+/* Authentication errors stay centered; only the sign-in shell uses the hero split. */
 .auth-page {
   min-height: 100dvh;
   display: grid;
   place-items: center;
   padding: var(--space-7) var(--space-4);
   background: var(--color-bg);
+}
+.auth-page--split {
+  grid-template-rows: auto 1fr;
+  place-items: stretch;
+  padding: 0;
+}
+.auth-hero {
+  padding: var(--space-4);
+  background: var(--color-hero);
+  color: var(--color-hero-ink);
+}
+.auth-hero__wordmark {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--text-xl);
+  font-weight: 500;
+  line-height: var(--leading-tight);
+  letter-spacing: -0.025em;
+}
+.auth-hero__tagline {
+  display: none;
+  margin: 0;
+  color: var(--color-hero-muted);
+}
+.auth-form-panel {
+  display: grid;
+  place-items: center;
+  padding: var(--space-7) var(--space-4);
+}
+@media (min-width: 900px) {
+  .auth-page--split {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: minmax(0, 1fr);
+  }
+  .auth-hero {
+    min-height: 100dvh;
+    display: flex;
+    align-items: center;
+    padding: var(--space-9);
+  }
+  .auth-hero__wordmark {
+    font-size: clamp(var(--text-3xl), 6vw, 5rem);
+  }
+  .auth-hero__tagline {
+    display: block;
+    margin-top: var(--space-4);
+    font-size: var(--text-lg);
+  }
+  .auth-form-panel {
+    min-width: 0;
+  }
 }
 .auth-loading {
   min-height: 100dvh;

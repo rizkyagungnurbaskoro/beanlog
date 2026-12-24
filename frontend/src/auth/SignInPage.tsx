@@ -30,13 +30,21 @@ function recoveryMessage(error: unknown): string {
 
 function Shell({ title, lede, children, foot }: { title: string; lede?: string; children: ReactNode; foot?: ReactNode }) {
   return (
-    <main className="auth-page" id="main">
-      <div className="auth-card">
-        <p className="auth-card__eyebrow">BeanLog · coffee archive</p>
-        <h1 className="auth-card__title">{title}</h1>
-        {lede && <p className="auth-card__lede">{lede}</p>}
-        {children}
-        {foot && <div className="auth-card__foot">{foot}</div>}
+    <main className="auth-page auth-page--split" id="main">
+      <div className="auth-hero" aria-hidden="true">
+        <div>
+          <p className="auth-hero__wordmark">BeanLog</p>
+          <p className="auth-hero__tagline">A private coffee archive</p>
+        </div>
+      </div>
+      <div className="auth-form-panel">
+        <div className="auth-card">
+          <p className="auth-card__eyebrow">BeanLog · coffee archive</p>
+          <h1 className="auth-card__title">{title}</h1>
+          {lede && <p className="auth-card__lede">{lede}</p>}
+          {children}
+          {foot && <div className="auth-card__foot">{foot}</div>}
+        </div>
       </div>
     </main>
   )
