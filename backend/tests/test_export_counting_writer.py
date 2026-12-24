@@ -14,7 +14,7 @@ from sqlalchemy import event
 from app.account import export as export_module
 from app.account import router as account_router
 from app.db.session import get_engine
-from app.feedback import router as feedback_router
+from app.feedback import service as feedback_service
 from app.ops import account_portability as portability
 from app.photos import storage
 from tests import dbraw
@@ -179,11 +179,11 @@ def test_the_zip_cap_is_exact_on_the_file_size(api, monkeypatch):
 @pytest.mark.parametrize("fmt", ["json", "zip"])
 def test_a_huge_shared_log_refuses_nobody_else(api, monkeypatch, fmt):
     _send_feedback(api, "mine")
-    log = feedback_router.feedback_dir() / "feedback.jsonl"
+    log = feedback_service.feedback_dir() / "feedback.jsonl"
     other = json.dumps({"id": "0" * 16, "user": "someone-else", "message": "x" * 4000}).encode() + b"\n"
     with log.open("ab") as out:
         out.write(other * (account_router.MAX_EXPORT_JSON_BYTES // len(other) + 1))
-        out.write(b"y" * (feedback_router.MAX_LINE_BYTES * 2) + b"\n")   # not an entry, and overlong
+        out.write(b"y" * (feedback_service.MAX_LINE_BYTES * 2) + b"\n")   # not an entry, and overlong
     _send_feedback(api, "mine, after all that")
     assert log.stat().st_size > account_router.MAX_EXPORT_JSON_BYTES   # larger than a whole export may be
     document = json.loads(_json_of(api.get(URL, params={"format": fmt}), fmt))
@@ -200,9 +200,9 @@ def test_own_feedback_counts_toward_the_cap(api, monkeypatch, fmt):
 
 def test_entries_appended_while_the_log_is_read_are_capped(api, monkeypatch):
     _send_feedback(api, "first")
-    log = feedback_router.feedback_dir() / "feedback.jsonl"
+    log = feedback_service.feedback_dir() / "feedback.jsonl"
     line = log.read_bytes()
-    entries = feedback_router.iter_entries
+    entries = feedback_service.iter_entries
     seen: list[int] = []
 
     def growing():
@@ -213,7 +213,7 @@ def test_entries_appended_while_the_log_is_read_are_capped(api, monkeypatch):
                     out.write(line)
             yield entry
 
-    monkeypatch.setattr(feedback_router, "iter_entries", growing)
+    monkeypatch.setattr(feedback_service, "iter_entries", growing)
     monkeypatch.setattr(account_router, "MAX_EXPORT_JSON_BYTES", 3000)
     _refused(api.get(URL))
     assert len(seen) < 50
@@ -223,7 +223,7 @@ def test_entries_appended_while_the_log_is_read_are_capped(api, monkeypatch):
 def test_the_log_is_opened_once_and_read_before_the_snapshot(api, monkeypatch, fmt):
     _send_feedback(api, "read me first")
     events: list[str] = []
-    entries, snapshot = feedback_router.iter_entries, export_module.read_snapshot
+    entries, snapshot = feedback_service.iter_entries, export_module.read_snapshot
 
     def read_log():
         events.append("log opened")
@@ -234,7 +234,7 @@ def test_the_log_is_opened_once_and_read_before_the_snapshot(api, monkeypatch, f
         events.append("snapshot")
         snapshot(db)
 
-    monkeypatch.setattr(feedback_router, "iter_entries", read_log)
+    monkeypatch.setattr(feedback_service, "iter_entries", read_log)
     monkeypatch.setattr(export_module, "read_snapshot", open_snapshot)
     assert api.get(URL, params={"format": fmt}).status_code == 200
     assert events == ["log opened", "log read", "snapshot"]

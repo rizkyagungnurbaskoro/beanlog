@@ -14,7 +14,6 @@ import io
 import json
 import shutil
 import tempfile
-import time
 import zipfile
 from collections.abc import Iterable, Iterator
 from pathlib import Path
@@ -25,12 +24,11 @@ from sqlalchemy.orm import Session
 from app.core import clock
 from app.core.errors import AppError
 from app.db.session import read_snapshot
-from app.feedback.router import feedback_dir, iter_entries_of
+from app.feedback.service import feedback_dir, iter_entries_of
 from app.identity import service
 from app.identity.models import UserAccount, Workspace
 from app.identity.service import Principal
 from app.ops import account_portability as portability
-from app.photos import storage
 
 CHUNK = 1 << 16
 
@@ -245,20 +243,7 @@ def _write_document(
     if format == "json":
         _write_json(target, document, json_limit)
         return
-    with zipfile.ZipFile(_CappedFile(target, zip_limit), "w", zipfile.ZIP_DEFLATED) as archive:
-        info = zipfile.ZipInfo("export.json", date_time=time.localtime()[:6])
-        info.compress_type = zipfile.ZIP_DEFLATED
-        info.external_attr = 0o600 << 16
-        with archive.open(info, "w") as entry:
-            _write_json(entry, document, json_limit)
-        db.rollback()   # release the snapshot before copying files
-        for key in photo_keys:
-            try:
-                path = storage.path_for_key(key)
-            except ValueError:
-                continue
-            # a missing file stays listed in the manifest
-            _copy_into(archive, path, f"photos/{key}", missing=(OSError,))
-        for name in screenshots:
-            # removed meanwhile (feedback purge)
-            _copy_into(archive, feedback_dir() / name, f"feedback/{name}", missing=(FileNotFoundError,))
+    portability.write_zip(
+        _CappedFile(target, zip_limit), db, photo_keys, feedback_dir, screenshots,
+        write_json=lambda entry: _write_json(entry, document, json_limit), copy_into=_copy_into,
+    )

@@ -25,12 +25,14 @@ import json
 import re
 import shutil
 import stat
+import time
+import zipfile
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from decimal import Decimal
 from itertools import chain
 from pathlib import Path
-from typing import Any, Iterator, Optional
+from typing import Any, BinaryIO, Callable, Iterator, Optional
 
 from sqlalchemy import delete, select, text, update
 from sqlalchemy.exc import DBAPIError
@@ -172,7 +174,7 @@ def export_document(
     user_public_id: Optional[str] = None,
 ) -> tuple[dict, dict[str, int]]:
     """The ``beanlog-export-v1`` document and its row counts (feedback sent by the account included)."""
-    from app.feedback.router import entries_of
+    from app.feedback.service import entries_of
 
     tables, photos = collect_export(db, workspace_id)
     workspace = db.get(Workspace, workspace_id)
@@ -188,6 +190,31 @@ def export_document(
     return document, {name: len(rows) for name, rows in tables.items()}
 
 
+def write_zip(
+    target: BinaryIO, db: Session, photo_keys: list[str], feedback_dir: Callable[[], Path], screenshots: list[str],
+    *, write_json: Callable[[BinaryIO], None], copy_into: Callable[..., None],
+) -> None:
+    """The account export as a zip: ``export.json``, then the photo and screenshot files. ``photo_keys`` and
+    ``screenshots`` are filled while ``write_json`` runs. The caller owns the size caps."""
+    with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as archive:
+        info = zipfile.ZipInfo("export.json", date_time=time.localtime()[:6])
+        info.compress_type = zipfile.ZIP_DEFLATED
+        info.external_attr = 0o600 << 16
+        with archive.open(info, "w") as entry:
+            write_json(entry)
+        db.rollback()   # release the snapshot before copying files
+        for key in photo_keys:
+            try:
+                path = storage.path_for_key(key)
+            except ValueError:
+                continue
+            # a missing file stays listed in the manifest
+            copy_into(archive, path, f"photos/{key}", missing=(OSError,))
+        for name in screenshots:
+            # removed meanwhile (feedback purge)
+            copy_into(archive, feedback_dir() / name, f"feedback/{name}", missing=(FileNotFoundError,))
+
+
 def export_account(db: Session, email: str, out_dir: Path) -> ExportResult:
     """Write ``export.json`` and ``photos/`` to a new directory (mode 700). Read-only."""
     mark_system(db)   # operator session: reads one workspace by explicit id
@@ -201,7 +228,7 @@ def export_account(db: Session, email: str, out_dir: Path) -> ExportResult:
         user_public_id=user.public_id,
     )
     if document["feedback"]:
-        from app.feedback.router import feedback_dir
+        from app.feedback.service import feedback_dir
 
         (out_dir / "feedback").mkdir(mode=0o700)
         for entry in document["feedback"]:
@@ -264,7 +291,7 @@ def purge_account(
     else:
         photo_keys = _purge_postgresql(db, user_id, workspace_id, result)
     if user_public_id:   # the account's feedback and screenshots go with it
-        from app.feedback.router import purge_user
+        from app.feedback.service import purge_user
 
         try:
             result.rows["feedback"] = purge_user(user_public_id)
