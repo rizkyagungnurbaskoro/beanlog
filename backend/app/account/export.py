@@ -165,9 +165,11 @@ def _authenticate(db: Session, principal: Principal, access_token: str) -> Princ
 
 def _confirm(db: Session, principal: Principal, access_token: str) -> None:
     """Check the account as it is now: a snapshot cannot see a sign-out, token refresh or deletion that
-    happened after it began, so any open one is ended first."""
+    happened after it began, so any open one is ended first. The check's own transaction is ended too:
+    the file is delivered without holding a database connection."""
     db.rollback()
     _authenticate(db, principal, access_token)
+    db.rollback()
 
 
 def _account(db: Session, principal: Principal, access_token: str) -> dict:
@@ -186,7 +188,9 @@ def write_export(
     used yet. ``json_limit`` caps the JSON text in both formats, ``zip_limit`` the zip file.
 
     The account is checked once more when everything has been written, and before an export is refused
-    for its size: one that is gone by then is answered with 401, never with the export or its size."""
+    for its size: one that is gone by then is answered with 401, never with the export or its size.
+    That check is the decision point: a deletion that commits after it, before the response starts, is not
+    detected. Closing that gap would mean holding deletion back until delivery begins."""
     screenshots: list[str] = []
 
     def feedback() -> Iterator[dict]:
