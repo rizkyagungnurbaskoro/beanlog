@@ -20,6 +20,14 @@
   --color-focus: #2f5d4f;
   --color-overlay: rgb(27 28 26 / 0.42);
 
+  /* Espresso hero surfaces and crema accents */
+  --color-hero: #231a14;
+  --color-hero-ink: #f3ece0;
+  --color-hero-muted: #cbbda9;
+  --color-hero-accent: #d9a066;
+  --color-crema: #c0813f;
+  --color-crema-ink: #8a531f;
+
   /* Typographic artwork fields (muted, derived per coffee) */
   --art-1: #d8d2c4;
   --art-2: #c9d1c8;
@@ -84,6 +92,9 @@
     --color-danger-soft: #3a2220;
     --color-focus: #7fb5a3;
     --color-overlay: rgb(0 0 0 / 0.6);
+    --color-hero: #2a2019;
+    --color-crema: #d9a066;
+    --color-crema-ink: #d9a066;
     --art-1: #3a362d;
     --art-2: #2f3a33;
     --art-3: #3d322c;

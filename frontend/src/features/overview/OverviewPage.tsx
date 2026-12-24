@@ -4,20 +4,20 @@ import { bags, coffees } from '../../api/endpoints'
 import type { Bag } from '../../api/types'
 import { ButtonLink } from '../../components/Button'
 import { CoffeeArtwork } from '../../components/CoffeeArtwork'
-import { PageHeader } from '../../components/Layout'
-import { EmptyState, ErrorState, Skeleton } from '../../components/States'
+import { EmptyState, ErrorState } from '../../components/States'
 import { formatDate, formatGrams, plural, todayISO } from '../../lib/format'
 import { BagRow } from '../inventory/BagRow'
 import './overview.css'
 
-function Figure({ value, label, to }: { value: string; label: string; to?: string }) {
-  const inner = (
-    <>
-      <span className="figure__value num">{value}</span>
-      <span className="figure__label">{label}</span>
-    </>
+function Figure({ value, label, to }: { value: string; label: string; to: string }) {
+  return (
+    <div className="figure">
+      <Link to={to} className="link-plain figure__link">
+        <span className="figure__value num">{value}</span>
+        <span className="figure__label">{label}</span>
+      </Link>
+    </div>
   )
-  return <div className="figure">{to ? <Link to={to} className="link-plain figure__link">{inner}</Link> : inner}</div>
 }
 
 function BagSection({ title, bags: list, empty, more }: { title: string; bags: Bag[]; empty: string; more?: { to: string; label: string } }) {
@@ -44,15 +44,40 @@ export function OverviewPage() {
 
   return (
     <>
-      <PageHeader eyebrow={formatDate(todayISO())} title="Overview">
-        What is on the shelf, what is still resting, and what is running low.
-      </PageHeader>
+      <header className="overview-hero">
+        <div className="overview-hero__intro">
+          <p className="overview-hero__eyebrow">{formatDate(todayISO())}</p>
+          <h1>On the shelf</h1>
+          <p className="overview-hero__lede">What is on the shelf, what is still resting, and what is running low.</p>
+        </div>
+        {!failed && (loading || (total !== 0 && s)) ? (
+          <div className="overview-hero__data">
+            {loading ? (
+              <div className="figures" aria-busy="true">
+                {Array.from({ length: 3 }, (_, i) => <span key={i} className="overview-hero__loading-block" aria-hidden="true" />)}
+              </div>
+            ) : s ? (
+              <>
+                <div className="figures">
+                  {typeof total === 'number' && Number.isFinite(total) && <Figure value={String(total)} label={total === 1 ? 'coffee in the library' : 'coffees in the library'} to="/library" />}
+                  {Number.isFinite(s.active_bag_count) && <Figure value={String(s.active_bag_count)} label={s.active_bag_count === 1 ? 'active bag' : 'active bags'} to="/inventory" />}
+                  {Number.isFinite(s.remaining_weight_mg) && <Figure value={formatGrams(s.remaining_weight_mg)} label="on hand" to="/inventory" />}
+                </div>
+                {Number.isFinite(s.resting_bag_count) && (
+                  <p className="overview-hero__resting">
+                    <span className="overview-hero__resting-line" aria-hidden="true" />
+                    {plural(s.resting_bag_count, 'bag')} still resting
+                  </p>
+                )}
+              </>
+            ) : null}
+          </div>
+        ) : null}
+      </header>
 
       {failed ? (
         <ErrorState error={failed} onRetry={() => { void summary.refetch(); void collection.refetch() }} />
-      ) : loading ? (
-        <div className="figures" aria-busy="true">{Array.from({ length: 4 }, (_, i) => <Skeleton key={i} height={74} />)}</div>
-      ) : total === 0 ? (
+      ) : loading ? null : total === 0 ? (
         <EmptyState
           title="Your coffee archive starts here"
           action={<ButtonLink to="/library/new" variant="primary">Register your first coffee</ButtonLink>}
@@ -61,12 +86,6 @@ export function OverviewPage() {
         </EmptyState>
       ) : s ? (
         <div className="stack overview">
-          <div className="figures">
-            <Figure value={String(total ?? 0)} label={total === 1 ? 'coffee in the library' : 'coffees in the library'} to="/library" />
-            <Figure value={String(s.active_bag_count)} label={s.active_bag_count === 1 ? 'active bag' : 'active bags'} to="/inventory" />
-            <Figure value={formatGrams(s.remaining_weight_mg)} label="on hand" to="/inventory" />
-            <Figure value={String(s.resting_bag_count)} label={s.resting_bag_count === 1 ? 'bag still resting' : 'bags still resting'} />
-          </div>
           {(s.unknown_freshness_count > 0 || s.ready_bag_count > 0) && (
             <p className="muted overview__note">
               {s.ready_bag_count > 0 && <>{plural(s.ready_bag_count, 'bag')} past your resting preference. </>}
