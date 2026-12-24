@@ -8,7 +8,7 @@ import { StatusMark } from '../../components/Inventory'
 import { formatGrams, formatShortDateTime, parseGramsToMg } from '../../lib/format'
 import { fieldError } from '../../lib/hooks'
 import {
-  BASIS_LABELS, METHOD_LABELS, STEP_LABELS, formatDuration, objectiveLabel, ratioText,
+  BASIS_LABELS, METHOD_LABELS, STEP_LABELS, formatDuration, objectiveLabel, ratioText, stepClock, ticketName, ticketParams, timedSteps,
 } from './brewFormat'
 import { useEquipment, type Errors, type ParamDraft, type StepDraft } from './params'
 
@@ -176,6 +176,81 @@ export function StepsList({ steps, current }: { steps: (Step & { position?: numb
         </li>
       ))}
     </ol>
+  )
+}
+
+/** Hero band: what was brewed and the parameters the record really has. */
+export function BrewTicket({ s }: { s: Session }) {
+  const params = ticketParams(s)
+  return (
+    <section className="brew-ticket" aria-labelledby="ticket-h">
+      <h2 id="ticket-h" className="brew-ticket__name">{ticketName(s)}</h2>
+      {params.length > 0 && (
+        <dl className="brew-ticket__params num">
+          {params.map((p) => (
+            <div key={p.label}>
+              <dt>{p.label}</dt>
+              <dd>{p.value}{p.planned && <span className="brew-ticket__planned"> planned</span>}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+    </section>
+  )
+}
+
+/** Static picture of the timed steps; the hidden list is its text alternative. */
+export function StepTimeline({ steps }: { steps: Step[] }) {
+  const timed = timedSteps(steps)
+  if (timed.length === 0) return null
+  const water = (mg: number | null) => (mg === null ? null : `to ${formatGrams(mg)}`)
+  return (
+    <div className="step-timeline">
+      {/* tabIndex -1: some browsers make any scrolling box a tab stop, and this one is hidden from screen readers */}
+      <ol className="step-timeline__track" aria-hidden="true" tabIndex={-1}>
+        {timed.map((s, i) => (
+          <li key={i}>
+            <span className="step-timeline__time num">{stepClock(s.start_s)}</span>
+            <span className="step-timeline__kind">{STEP_LABELS[s.kind]}</span>
+            {s.water_target_mg !== null && <span className="muted num">{water(s.water_target_mg)}</span>}
+          </li>
+        ))}
+      </ol>
+      <ol className="visually-hidden" aria-label="Step timeline">
+        {timed.map((s, i) => (
+          <li key={i}>
+            {[`At ${stepClock(s.start_s)}`, STEP_LABELS[s.kind], water(s.water_target_mg), s.instruction].filter(Boolean).join(', ')}
+          </li>
+        ))}
+      </ol>
+    </div>
+  )
+}
+
+/** The rating and tasting notes of a reviewed brew. No rating means no numeral. */
+export function Verdict({ review }: { review: Session['review'] }) {
+  if (!review) return null
+  // Enjoyment (1–10) and the phone's 1–5 rating are separate scales; never converted.
+  const rating = review.enjoyment !== null
+    ? { value: review.enjoyment, max: 10, label: 'Enjoyment' }
+    : review.rating_5 !== null ? { value: review.rating_5, max: 5, label: 'Brew Bench rating' } : null
+  const tasted = review.observed_notes.join(', ')
+  if (!rating && !tasted && !review.notes) return null
+  return (
+    <section className="panel brew-verdict" aria-labelledby="verdict-h">
+      <div className="panel__head"><h2 id="verdict-h">Verdict</h2></div>
+      <div className="panel__body">
+        {rating && (
+          <p className="brew-verdict__rating">
+            <span className="visually-hidden">{rating.label} {rating.value} out of {rating.max}</span>
+            <span className="brew-verdict__numeral num" aria-hidden="true">{rating.value}</span>
+            <span className="muted num" aria-hidden="true">/{rating.max} · {rating.label}</span>
+          </p>
+        )}
+        {tasted && <p className="brew-verdict__notes">{tasted}</p>}
+        {review.notes && <p className="brew-verdict__notes">{review.notes}</p>}
+      </div>
+    </section>
   )
 }
 

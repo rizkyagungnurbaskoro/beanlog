@@ -21,7 +21,7 @@ import {
   INTENSITY_WORDS, METHOD_LABELS, OBJECTIVE_LABELS, RESULT_LABELS, SENSORY, durationInput, formatDuration, objectiveLabel,
   parseDuration, parseTemp, ratioText, type SensoryKey,
 } from './brewFormat'
-import { EquipmentSelect, ParametersForm, SessionStatusMark, StepsList } from './parts'
+import { BrewTicket, EquipmentSelect, ParametersForm, SessionStatusMark, StepTimeline, StepsList, Verdict } from './parts'
 import { EMPTY_PARAMS, invalidateBrewing, paramsFromDraft, useEquipment, useParamDraft, validateParams, type Errors, useCoffeeOptions } from './params'
 import './brewing.css'
 
@@ -641,6 +641,9 @@ export function SessionPage() {
         {s.objective && <> · aiming for {objectiveLabel(s.objective, s.objective_text)}</>}
         {' · '}{formatDateTime(s.brewed_at)}
       </PageHeader>
+      <BrewTicket s={s} />
+      <StepTimeline steps={s.steps} />
+      {s.status !== 'draft' && <Verdict review={s.review} />}
       <section className="panel bag-context" aria-label="Bag">
         <div className="panel__body">
           <p><Link to={`/bags/${s.bag.id}`} className="link">Bag #{s.bag.id}</Link> · <Remaining bag={s.bag} />{s.roast_age_days !== null && <span className="muted num"> · roasted {s.roast_age_days} days before this brew</span>}</p>

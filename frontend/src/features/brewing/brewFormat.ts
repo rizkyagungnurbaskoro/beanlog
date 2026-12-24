@@ -1,5 +1,6 @@
 // Brewing display/parse helpers. Exact: integer mg, whole °C, integer seconds; no floats.
-import type { Basis, Category, Method, Objective, ObjectiveResult, StepKind } from '../../api/brewing'
+import type { Basis, Category, Method, Objective, ObjectiveResult, Session, Step, StepKind } from '../../api/brewing'
+import { formatGrams } from '../../lib/format'
 
 export const METHOD_LABELS: Record<Method, string> = {
   pour_over: 'Pour-over', immersion: 'Immersion', aeropress: 'AeroPress',
@@ -85,4 +86,45 @@ export function durationInput(seconds: number | null | undefined): string {
 export const VARIABLE_LABELS: Record<string, string> = {
   dose_mg: 'dose', water_mg: 'water', water_temp_c: 'temperature', grind_setting: 'grind setting', target_time_s: 'target time',
   brewer_id: 'brewer', grinder_id: 'grinder', filter_id: 'filter', water_note: 'water', steps: 'pouring steps',
+}
+
+/** The recipe's name; a manual brew is told apart by its coffee and number. */
+export function ticketName(s: Session): string {
+  return s.recipe_name ?? `${s.coffee_name} · manual brew #${s.id}`
+}
+
+/**
+ * Values for the brew ticket line. Saved actual values come first; a draft fills the gaps from
+ * the plan and marks those. A missing value is left out. 0 °C is real; a zero weight or time is not.
+ */
+export function ticketParams(s: Session): { label: string; value: string; planned: boolean }[] {
+  const draft = s.status === 'draft'
+  const pick = <T,>(actual: T | null, plan: T | null) =>
+    actual === null && draft ? { v: plan, planned: true } : { v: actual, planned: false }
+  const weight = (mg: number) => (mg ? formatGrams(mg) : null)
+  const item = <T,>(label: string, { v, planned }: { v: T | null; planned: boolean }, format: (v: T) => string | null) => {
+    const value = v === null ? null : format(v)
+    return value ? [{ label, value, planned }] : []
+  }
+  // A planned ratio describes only the planned weights.
+  const planRatio = s.dose_mg === null && s.water_mg === null ? s.planned_ratio : null
+  return [
+    ...item('Dose', pick(s.dose_mg, s.planned_dose_mg), weight),
+    ...item('Water', pick(s.water_mg, s.planned_water_mg), weight),
+    ...item('Ratio', pick(s.ratio, planRatio), (r) => r),
+    ...item('Temperature', pick(s.water_temp_c, s.planned_temp_c), (c) => `${c} °C`),
+    ...item('Time', pick(s.brew_time_s, s.planned_time_s), (sec) => (sec ? stepClock(sec) : null)),
+  ]
+}
+
+/** A step offset to the second: "3:05", or "1:00:59" from one hour. */
+export function stepClock(seconds: number): string {
+  if (seconds < 3600) return formatDuration(seconds)
+  const two = (n: number) => String(n).padStart(2, '0')
+  return `${Math.floor(seconds / 3600)}:${two(Math.floor((seconds % 3600) / 60))}:${two(seconds % 60)}`
+}
+
+/** Only steps with a recorded start time can be placed on a timeline; recorded order is kept. */
+export function timedSteps<T extends Step>(steps: T[]): (T & { start_s: number })[] {
+  return steps.filter((s): s is T & { start_s: number } => s.start_s !== null)
 }
