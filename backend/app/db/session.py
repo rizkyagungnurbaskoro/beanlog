@@ -14,8 +14,9 @@ from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import NullPool, Pool
 
 from app.core.config import ConfigError, get_settings
+from app.db import log_redaction  # noqa: F401  (covers the database libraries' loggers)
 from app.db.ownership import SYSTEM_KEY, WORKSPACE_KEY, bound_workspace, check_statement, require_live_workspace
-from app.core.errors import DatabaseBusyError, LedgerTransactionError, is_lock_error
+from app.core.errors import DatabaseBusyError, LedgerTransactionError, error_summary, is_lock_error
 
 logger = logging.getLogger(__name__)
 
@@ -75,7 +76,8 @@ def _create_sqlite_engine(
     if poolclass is not None:
         kwargs["poolclass"] = poolclass
     engine = create_engine(
-        url, connect_args={"check_same_thread": False, "timeout": busy_timeout_s}, **kwargs
+        url, connect_args={"check_same_thread": False, "timeout": busy_timeout_s},
+        hide_parameters=True, **kwargs
     )
 
     @event.listens_for(engine, "connect")
@@ -246,8 +248,8 @@ def check_database() -> bool:
     try:
         with get_session_factory()() as session:
             session.execute(text("SELECT 1"))
-    except (SQLAlchemyError, OSError, ConfigError, ValidationError):
-        logger.exception("Database readiness check failed")
+    except (SQLAlchemyError, OSError, ConfigError, ValidationError) as exc:
+        logger.error("Database readiness check failed: %s", error_summary(exc))
         return False
     return True
 
