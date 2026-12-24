@@ -132,6 +132,17 @@ def read_bag(db: Session, bag_id: int) -> BagRead:
     return _to_read(row)
 
 
+def read_bags(db: Session, bag_ids: list[int]) -> dict[int, BagRead]:
+    """``read_bag`` for many bags in one query."""
+    if not bag_ids:
+        return {}
+    rows = db.execute(_bag_select().where(CoffeeBag.id.in_(bag_ids))).all()
+    found = {r.id: r for r in map(_to_read, rows)}
+    if len(found) < len(set(bag_ids)):
+        raise NotFoundError("Bag")
+    return found
+
+
 def _event_select() -> Select[Any]:
     corr = aliased(InventoryEvent)
     corrections = (
