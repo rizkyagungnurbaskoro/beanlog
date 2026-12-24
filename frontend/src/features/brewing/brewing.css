@@ -27,8 +27,6 @@
   color: var(--color-accent);
   font-size: var(--text-xs);
   font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
 }
 .lab-form { display: grid; gap: var(--space-5); max-width: 860px; }
 .lab-record { margin: 0; }
@@ -91,7 +89,7 @@ tr.is-different th, tr.is-different td { background: var(--color-accent-soft); }
 }
 .bag-context { margin-bottom: var(--space-5); }
 .bag-context p { margin: 0 0 var(--space-1); }
-.timer__clock { margin: 0; font-size: var(--text-3xl); font-weight: 600; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.timer__clock { margin: 0; font-size: var(--text-3xl); line-height: 1.1; }
 .timer__buttons { display: flex; flex-wrap: wrap; gap: var(--space-2); margin: var(--space-4) 0; }
 .timer__now { margin: 0 0 var(--space-2); font-weight: 600; }
 .confirmation { border-color: var(--color-accent); }
@@ -114,7 +112,7 @@ tr.is-different th, tr.is-different td { background: var(--color-accent-soft); }
 .brew-ticket__params { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-6); margin: 0; font-variant-numeric: tabular-nums; }
 .brew-ticket__params div { display: flex; align-items: baseline; gap: var(--space-2); }
 .brew-ticket__params dt { color: var(--color-hero-muted); font-size: var(--text-sm); }
-.brew-ticket__params dd { margin: 0; font-size: var(--text-md); font-weight: 600; }
+.brew-ticket__params dd { margin: 0; font-size: var(--text-md); }
 
 .step-timeline { margin-bottom: var(--space-5); }
 .step-timeline__track {
@@ -144,7 +142,7 @@ tr.is-different th, tr.is-different td { background: var(--color-accent-soft); }
 .brew-verdict p { margin: 0; }
 .brew-verdict .panel__body { display: grid; gap: var(--space-3); }
 .brew-verdict__numeral { margin-right: var(--space-1); font-family: var(--font-display); font-size: var(--text-3xl); line-height: 1; }
-.brew-verdict__notes { font-family: var(--font-display); font-size: var(--text-md); line-height: var(--leading-prose); white-space: pre-line; overflow-wrap: anywhere; }
+.brew-verdict__notes { font-family: var(--font-sans); font-size: var(--text-md); line-height: var(--leading-prose); white-space: pre-line; overflow-wrap: anywhere; }
 
 /* review */
 .sensory { display: grid; gap: var(--space-2); margin: var(--space-4) 0 var(--space-5); }
@@ -158,8 +156,6 @@ tr.is-different th, tr.is-different td { background: var(--color-accent-soft); }
   border-radius: var(--radius-sm);
   color: var(--color-text-muted);
   font-size: var(--text-xs);
-  letter-spacing: 0.03em;
-  text-transform: uppercase;
   vertical-align: 1px;
 }
 .arms { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: var(--space-5); }

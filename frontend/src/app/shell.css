@@ -27,8 +27,6 @@
 }
 .wordmark__sub {
   font-size: var(--text-xs);
-  text-transform: uppercase;
-  letter-spacing: 0.12em;
   color: var(--color-text-muted);
 }
 
@@ -265,8 +263,6 @@
 .page-header h1 {
   font-family: var(--font-display);
   font-size: var(--text-3xl);
-  font-weight: 400;
-  letter-spacing: -0.025em;
   overflow-wrap: anywhere;
 }
 .page-header__lede {

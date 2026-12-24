@@ -119,7 +119,7 @@ Package `backend/app/photos/` (`models`, `storage`, `schemas`, `service`, `route
 - Bag responses' `coffee` summary gains `roaster_name`, `country` and `primary_photo_id` (joined load + correlated subquery, no N+1).
 
 ### Frontend (Phase 3F)
-React 19 + TypeScript (strict) + Vite 8; `react-router` 8.5.1 (routing), `@tanstack/react-query` 5.107.1 (server state, cache invalidation, read retries only), `@fontsource-variable/instrument-sans` and `source-serif-4` (OFL, self-hosted; no font CDN), `vitest` 5.1.0 (dev). Exact versions pinned, each at least 14 days old when added.
+React 19 + TypeScript (strict) + Vite 8; `react-router` 8.5.1 (routing), `@tanstack/react-query` 5.107.1 (server state, cache invalidation, read retries only), `@fontsource-variable/archivo` (OFL, self-hosted; no font CDN), `vitest` 5.1.0 (dev). Exact versions pinned, each at least 14 days old when added.
 - `src/api/` typed client: same-origin `/api` (Vite proxy in development; no CORS), `ApiError` with `kind` (network/not_found/conflict/validation/busy/…), field errors, raw-body XHR photo upload with progress.
 - `src/lib/idempotency.ts`: one `Idempotency-Key` per logical operation, reused for every retry (network error, 503) until success or the user abandons it; mutations never retry automatically. A 422 `idempotency_key_mismatch` means an earlier attempt was recorded, so the UI refreshes instead of retrying.
 - `src/lib/format.ts`: grams ↔ integer milligrams and money strings without floating-point arithmetic; dates without timezone shifts.

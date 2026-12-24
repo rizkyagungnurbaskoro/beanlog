@@ -6,34 +6,62 @@
   --theme-light: initial;
   --theme-dark: ;
   color-scheme: light dark;
-  /* Instrument Serif ships no bold: never synthesise one. */
-  font-synthesis-weight: none;
 
-  --color-bg: var(--theme-light, #efeeea) var(--theme-dark, #151614);
-  --color-surface: var(--theme-light, #faf9f6) var(--theme-dark, #1d1f1c);
-  --color-surface-sunken: var(--theme-light, #e6e4de) var(--theme-dark, #121311);
-  --color-text: var(--theme-light, #1b1c1a) var(--theme-dark, #e9e8e3);
-  --color-text-muted: var(--theme-light, #5a5b56) var(--theme-dark, #a5a69f);
-  --color-border: var(--theme-light, #d9d7d0) var(--theme-dark, #33352f);
-  --color-border-strong: var(--theme-light, #8a877f) var(--theme-dark, #6f7368);
+  --color-bg: var(--theme-light, #f8f7f5) var(--theme-dark, #17110d);
+  --color-surface: var(--theme-light, #ffffff) var(--theme-dark, #261c15);
+  --color-surface-sunken: var(--theme-light, #e7e0d8) var(--theme-dark, #3a2c22);
+  --color-text: var(--theme-light, #231a14) var(--theme-dark, #f3ece0);
+  --color-text-muted: var(--theme-light, #6a5d53) var(--theme-dark, #cbbda9);
+  --color-border: var(--theme-light, #ddd6ce) var(--theme-dark, #4a3a2e);
+  --color-border-strong: var(--theme-light, #8a7b6e) var(--theme-dark, #93826f);
   --color-accent: var(--theme-light, #8a531f) var(--theme-dark, #d9a066);
   --color-accent-ink: var(--theme-light, #ffffff) var(--theme-dark, #1f140c);
   --color-accent-soft: var(--theme-light, #f2e6d8) var(--theme-dark, #35281d);
   --color-cherry: var(--theme-light, #8e2a24) var(--theme-dark, #e08a7f);
   --color-resting: var(--theme-light, #7d5800) var(--theme-dark, #e0b455);
   --color-ready: var(--theme-light, #2e6b4a) var(--theme-dark, #86c29e);
-  --color-danger: var(--theme-light, #a12b2b) var(--theme-dark, #f08c84);
+  --color-danger: var(--theme-light, #8f3a2c) var(--theme-dark, #e08a7f);
   --color-danger-soft: var(--theme-light, #f4e2df) var(--theme-dark, #3a2220);
   --color-focus: var(--theme-light, #8a531f) var(--theme-dark, #d9a066);
   --color-overlay: var(--theme-light, rgb(27 28 26 / 0.42)) var(--theme-dark, rgb(0 0 0 / 0.6));
 
-  /* Espresso hero surfaces and crema accents */
-  --color-hero: var(--theme-light, #231a14) var(--theme-dark, #2a2019);
-  --color-hero-ink: #f3ece0;
+  /* Espresso hero surfaces and crema accents: the same in both themes */
+  --color-hero: #231a14;
+  --color-hero-ink: #ffffff;
   --color-hero-muted: #cbbda9;
   --color-hero-accent: #d9a066;
+  --color-hero-accent-ink: #231a14;
+  --color-hero-line: #4a3426;
+  --color-hero-edge: #7a6655;
+  --color-low-stock: #ffb39f; /* on espresso only */
   --color-crema: var(--theme-light, #c0813f) var(--theme-dark, #d9a066);
   --color-crema-ink: var(--theme-light, #8a531f) var(--theme-dark, #d9a066);
+
+  /* Shelf objects. A ghost is the full size of an opened bag. */
+  --shelf-board: #6b4a33;
+  --bag-tie: #ece5dc;
+  --bag-ghost: #3a2c22; /* on espresso */
+  --bag-ghost-on-light: var(--theme-light, #e7e0d8) var(--theme-dark, #3a2c22);
+
+  /* Flavour family of the first tasting note, each with its label ink */
+  --flavour-floral: #e3a9bc;
+  --flavour-floral-ink: #231a14;
+  --flavour-citrus: #f0b93a;
+  --flavour-citrus-ink: #231a14;
+  --flavour-orchard: #e98a55;
+  --flavour-orchard-ink: #231a14;
+  --flavour-berry: #a8375f;
+  --flavour-berry-ink: #ffffff;
+  --flavour-dried: #8f3a2c;
+  --flavour-dried-ink: #ffffff;
+  --flavour-sugar: #d29a55;
+  --flavour-sugar-ink: #231a14;
+  --flavour-cocoa: #8a5738;
+  --flavour-cocoa-ink: #ffffff;
+  --flavour-spice: #75624f;
+  --flavour-spice-ink: #ffffff;
+  --flavour-none: #cfc6ba;
+  --flavour-none-ink: #231a14;
 
   /* Typographic artwork fields (muted, derived per coffee) */
   --art-1: var(--theme-light, #d8d2c4) var(--theme-dark, #3a362d);
@@ -55,9 +83,11 @@
   --roast-dark: #4a2f20;
   --roast-dark-ink: #f6ecdc;
 
-  --font-sans: "Instrument Sans Variable", "Instrument Sans", ui-sans-serif, system-ui, sans-serif;
-  --font-serif: "Source Serif 4 Variable", "Source Serif 4", ui-serif, Georgia, serif;
-  --font-display: "Instrument Serif", var(--font-serif);
+  /* One variable family. --font-serif is kept as a name for prose; it is not a serif. */
+  --font-sans: "Archivo Variable", "Archivo", ui-sans-serif, system-ui, sans-serif;
+  --font-serif: var(--font-sans);
+  --font-display: var(--font-sans);
+  --font-figure: var(--font-sans);
 
   --text-xs: 0.75rem;
   --text-sm: 0.8125rem;
@@ -117,14 +147,20 @@
   --color-focus: var(--color-hero-accent);
 }
 
-/* The display face is for page titles and hero figures, at its only weight.
-   These override feature stylesheets, whatever the order they load in. */
-:root :is(.overview-hero h1, .figure__value, .ix-figure__value, .auth-hero__wordmark, .auth-card__title, .brew-ticket__name) {
-  font-weight: 400;
+/* Headlines are bold and slightly wide, figures bold and narrow. :root lifts both
+   over the feature stylesheets, whatever the order they load in. */
+:root :is(h1, .display, .auth-hero__wordmark, .brew-ticket__name) {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-stretch: 116%;
+  letter-spacing: -0.015em;
 }
-/* Tasting text and personal notes are prose: they stay in the serif. */
-.brew-verdict__notes {
-  --font-display: var(--font-serif);
+:root :is(.figure-type, .figure__value, .ix-figure__value, .ix-card__score, .sx-kpis strong, .sx-entry__date strong, .sx-entry__score strong, .brew-verdict__numeral, .timer__clock, .bag-hero__grams, .brew-ticket__params dd, .ix-bar__value) {
+  font-family: var(--font-figure);
+  font-weight: 700;
+  font-stretch: 80%;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: normal;
 }
 
 @media (prefers-reduced-motion: reduce) {

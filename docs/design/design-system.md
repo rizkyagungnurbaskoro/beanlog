@@ -1,13 +1,13 @@
 # Design System
 
-**Status: v1 implemented (Phase 3E/3F).** Direction and rationale: [directions.md](directions.md).
+**Status: v1 implemented (Phase 3E/3F); type and colour replaced by the "The shelf" redesign (approved 2026-12-24).** [directions.md](directions.md) records the v1 direction and rationale.
 
 ## Source of truth
 `frontend/src/styles/tokens.css` (custom properties; each themed value holds its light and dark colour, see Theme below). Base element styles in `base.css`; shared component classes in `components.css`; shell and page-header styles in `frontend/src/app/shell.css`. Plain CSS, no framework.
 
 ## Tokens
 - Core colour: `--color-bg`, `--color-surface`, `--color-surface-sunken`, `--color-text`, `--color-text-muted`, `--color-border`, `--color-border-strong`, `--color-accent`, `--color-accent-ink`, `--color-accent-soft`, `--color-cherry`, `--color-resting`, `--color-ready`, `--color-danger`, `--color-danger-soft`, `--color-focus`.
-- Type: `--font-sans`, `--font-serif`, `--font-display` (Instrument Serif for page titles and hero figures, Source Serif 4 as fallback); `--text-xs … --text-3xl`; `--leading-tight|normal|prose`.
+- Type: Archivo only, one self-hosted variable font with weight and width axes (`@fontsource-variable/archivo`). `--font-sans`, `--font-display` (headlines), `--font-figure` (numbers); `--font-serif` is kept as a name for prose and resolves to the same family. `--text-xs … --text-3xl`; `--leading-tight|normal|prose`.
 - Space: 4 px base, `--space-1 … --space-10`.
 - Shape: `--radius-sm` (3 px, inputs/buttons), `--radius-md` (6 px, panels). Borders 1 px. No elevation except dialogs (`--shadow-dialog`).
 - Motion: `--motion-fast` 120 ms; zero under `prefers-reduced-motion`.
@@ -22,15 +22,41 @@
 
 Green means Ready only (`--color-ready`).
 
+### Surfaces, text and lines
+| Token | Light | Dark |
+|---|---|---|
+| `--color-bg` | `#f8f7f5` | `#17110d` |
+| `--color-surface` | `#ffffff` | `#261c15` |
+| `--color-surface-sunken` | `#e7e0d8` | `#3a2c22` |
+| `--color-text` | `#231a14` | `#f3ece0` |
+| `--color-text-muted` | `#6a5d53` | `#cbbda9` |
+| `--color-border` | `#ddd6ce` | `#4a3a2e` |
+| `--color-border-strong` | `#8a7b6e` | `#93826f` |
+| `--color-ready` | `#2e6b4a` | `#86c29e` |
+| `--color-danger` | `#8f3a2c` | `#e08a7f` |
+
+The dark `--color-text-muted` was not read back from Figma. The dark `--color-border` is slightly lighter than the handoff value (approved), so that lines stay visible on the sunken surface.
+
 ### Hero and crema colour
+| Token | Light and dark | Use |
+|---|---|---|
+| `--color-hero` | `#231a14` | Espresso hero surface |
+| `--color-hero-ink` | `#ffffff` | Primary text on the hero |
+| `--color-hero-muted` | `#cbbda9` | Secondary text and rules on the hero |
+| `--color-hero-accent` / `--color-hero-accent-ink` | `#d9a066` / `#231a14` | Crema text, marks and fills on the hero, and text on those fills |
+| `--color-hero-line` / `--color-hero-edge` | `#4a3426` / `#7a6655` | Lines and outline buttons on the hero |
+| `--color-low-stock` | `#ffb39f` | Low stock, on espresso only |
+
 | Token | Light | Dark | Use |
 |---|---|---|---|
-| `--color-hero` | `#231a14` | `#2a2019` | Espresso hero surface |
-| `--color-hero-ink` | `#f3ece0` | `#f3ece0` | Primary text on the hero |
-| `--color-hero-muted` | `#cbbda9` | `#cbbda9` | Secondary text and rules on the hero |
-| `--color-hero-accent` | `#d9a066` | `#d9a066` | Crema text and marks on the hero |
 | `--color-crema` | `#c0813f` | `#d9a066` | Graphics only on normal surfaces |
 | `--color-crema-ink` | `#8a531f` | `#d9a066` | Accent text on normal surfaces |
+
+### Shelf and flavour colour
+Added for the shelf screens; not used yet.
+
+- Shelf objects: `--shelf-board`, `--bag-tie`, `--bag-ghost` (full size of an opened bag, on espresso), `--bag-ghost-on-light`.
+- Flavour family of the first tasting note, each with a `-ink` label colour: `--flavour-floral|citrus|orchard|berry|dried|sugar|cocoa|spice|none`. Colour is never the only cue: write the note next to it.
 
 ### Roast artwork colour
 | Token / ink | Light | Dark | Use |
@@ -41,8 +67,14 @@ Green means Ready only (`--color-ready`).
 | `--roast-medium-dark` / `--roast-medium-dark-ink` | `#7f5233` / `#f6ecdc` | `#7f5233` / `#f6ecdc` | Medium-dark roast artwork / text |
 | `--roast-dark` / `--roast-dark-ink` | `#4a2f20` / `#f6ecdc` | `#4a2f20` / `#f6ecdc` | Dark roast artwork / text |
 
+## Headlines and figures
+One rule each in `tokens.css`, so feature stylesheets set only size and line height.
+
+- Headlines (`h1`, `.display`, the auth wordmark, the brew ticket name): `--font-display`, weight 700, `font-stretch: 116%`, letter-spacing -0.015em.
+- Figures (`.figure-type` and the existing overview, intelligence, journal, bag, brew ticket and timer figures; numbers inside sentences and table cells stay body text): `--font-figure`, weight 700, `font-stretch: 80%`, tabular numerals. Add new ones to that selector or use `.figure-type`.
+
 ## Page header
-The shared `PageHeader` uses `--font-display` for its H1 at `--text-3xl` (2.5 rem) on desktop and `--text-2xl` (2 rem) below 860 px, at weight 400. Instrument Serif has only a regular weight, so `tokens.css` sets `font-synthesis-weight: none` and sets the other display titles and figures to 400 (add new ones to that selector). Prose that uses `--font-display` in a feature stylesheet (`.brew-verdict__notes`) is pointed back to `--font-serif` there. Its optional eyebrow is `--text-xs`, muted and sentence case, with no uppercase transform and 0.02 em tracking. Uppercase remains reserved for record-field labels.
+The shared `PageHeader` H1 is `--text-3xl` (2.5 rem) on desktop and `--text-2xl` (2 rem) below 860 px. Its optional eyebrow is `--text-xs`, muted, with 0.02 em tracking. Sentence case everywhere: no uppercase transforms or uppercase labels.
 
 ## Theme
 System (default), Light or Dark, chosen with `ThemeToggle` in the app shell (the rail; after the page content below 860 px) and remembered on this device only, in `localStorage` under `beanlog.theme`. No account or API setting. System leaves `<html>` without `data-theme`, and the colours follow `prefers-color-scheme`; Light and Dark set `data-theme`, which forces the scheme. Define each themed colour once as `var(--theme-light, …) var(--theme-dark, …)`; do not add colours to the `prefers-color-scheme` block. `light-dark()` is not used, so browsers without it keep their colours. The logic is in `frontend/src/app/theme.ts`; `main.tsx` applies the stored choice before React renders.

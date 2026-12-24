@@ -23,8 +23,6 @@
 }
 .bag-row__roaster {
   font-size: var(--text-xs);
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
   color: var(--color-text-muted);
   font-weight: 550;
 }
@@ -77,8 +75,6 @@
 }
 .bag-hero__grams {
   font-size: var(--text-3xl);
-  font-weight: 600;
-  letter-spacing: -0.03em;
   line-height: 1;
 }
 @media (max-width: 700px) {

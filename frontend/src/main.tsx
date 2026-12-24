@@ -1,6 +1,4 @@
-import '@fontsource-variable/instrument-sans'
-import '@fontsource-variable/source-serif-4'
-import '@fontsource/instrument-serif/400.css'
+import '@fontsource-variable/archivo/wdth.css' // weight and width axes
 import './styles/tokens.css'
 import './styles/base.css'
 import './styles/components.css'

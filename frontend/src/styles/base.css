@@ -46,6 +46,14 @@ a {
   color: inherit;
 }
 
+/* Archivo everywhere: these would otherwise fall back to the browser's monospace. */
+code,
+kbd,
+samp,
+pre {
+  font-family: var(--font-sans);
+}
+
 img {
   display: block;
   max-width: 100%;
@@ -57,6 +65,11 @@ select,
 textarea {
   font: inherit;
   color: inherit;
+}
+
+/* A file input's button does not take the input's font in every browser. */
+::file-selector-button {
+  font: inherit;
 }
 
 :focus-visible {

@@ -1,7 +1,7 @@
 /* Taste DNA explainer. Tokens only; mirrors the .ix-context strip on the coffee page. */
 .ai-explain { margin: 0 0 var(--space-6); padding: var(--space-4) var(--space-5); border: 1px solid var(--color-border); border-left: 3px solid var(--color-border-strong); background: var(--color-surface); display: grid; gap: var(--space-3); }
 .ai-explain__head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-4); }
-.ai-explain h2 { margin: 0; font-family: var(--font-serif); font-size: var(--text-lg); font-weight: 400; }
+.ai-explain h2 { margin: 0; font-family: var(--font-serif); font-size: var(--text-lg); }
 .ai-explain h3 { margin: 0; font-size: var(--text-sm); font-weight: 600; }
 .ai-explain p, .ai-explain li { margin: 0; font-size: var(--text-sm); overflow-wrap: anywhere; }
 .ai-explain ul { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: var(--space-2); }
