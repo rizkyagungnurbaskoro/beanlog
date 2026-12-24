@@ -22,6 +22,15 @@
 | `--color-crema` | `#c0813f` | `#d9a066` | Graphics only on normal surfaces |
 | `--color-crema-ink` | `#8a531f` | `#d9a066` | Accent text on normal surfaces |
 
+### Roast artwork colour
+| Token / ink | Light | Dark | Use |
+|---|---|---|---|
+| `--roast-light` / `--roast-light-ink` | `#e3cfa6` / `#241a10` | `#e3cfa6` / `#241a10` | Light roast artwork / text |
+| `--roast-medium-light` / `--roast-medium-light-ink` | `#d2ab72` / `#241a10` | `#d2ab72` / `#241a10` | Medium-light roast artwork / text |
+| `--roast-medium` / `--roast-medium-ink` | `#b98652` / `#1f140c` | `#b98652` / `#1f140c` | Medium roast artwork / text |
+| `--roast-medium-dark` / `--roast-medium-dark-ink` | `#7f5233` / `#f6ecdc` | `#7f5233` / `#f6ecdc` | Medium-dark roast artwork / text |
+| `--roast-dark` / `--roast-dark-ink` | `#4a2f20` / `#f6ecdc` | `#4a2f20` / `#f6ecdc` | Dark roast artwork / text |
+
 ## Page header
 The shared `PageHeader` uses `--font-display` for its H1 at `--text-3xl` (2.5 rem) on desktop and `--text-2xl` (2 rem) below 860 px, at weight 500. Its optional eyebrow is `--text-xs`, muted and sentence case, with no uppercase transform and 0.02 em tracking. Uppercase remains reserved for record-field labels.
 

@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { photoUrl } from '../api/endpoints'
 import { catalogueNumber } from '../lib/format'
+import { roastTone } from './roastTone'
 
 interface ArtworkProps {
   coffee: {
@@ -48,10 +49,13 @@ export function CoffeeArtwork({ coffee, square = false, scale = 14, eager = fals
 
   // Never invent an origin: say what is (not) known.
   const country = coffee.country ?? (coffee.is_blend ? 'Blend' : 'Origin unknown')
+  const roastToken = roastTone(coffee.roast_level)
+  const fieldToken = roastToken ?? `--art-${tone(coffee.country ?? coffee.name)}`
+  const inkToken = roastToken ? `${roastToken}-ink` : '--art-ink'
   return (
     <div
       className={className}
-      style={{ background: `var(--art-${tone(coffee.country ?? coffee.name)})`, fontSize: scale }}
+      style={{ background: `var(${fieldToken})`, color: `var(${inkToken})`, fontSize: scale }}
       role="img"
       aria-label={`Artwork for ${coffee.name}, no photo yet${failedId !== null ? ' (photo could not be loaded)' : ''}`}
     >
@@ -62,7 +66,7 @@ export function CoffeeArtwork({ coffee, square = false, scale = 14, eager = fals
         </span>
         <span className="art__meta">
           <span>{coffee.process ?? 'Process unknown'}</span>
-          <span>{coffee.roast_level ?? ''}</span>
+          <span>{roastToken ? coffee.roast_level : 'Roast not recorded'}</span>
         </span>
       </div>
       <span className="art__flag" aria-hidden="true">
