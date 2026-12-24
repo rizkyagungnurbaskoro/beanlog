@@ -1,16 +1,11 @@
 /* Sensory Journal & Exploration (Phase 5). Editorial, restrained; tokens only. */
 
-.sx-layout { display: grid; grid-template-columns: minmax(0, 1fr) 18rem; gap: var(--space-7); align-items: start; }
-@media (max-width: 1099px) { .sx-layout { grid-template-columns: minmax(0, 1fr); } }
-
 /* timeline */
 .sx-filters { display: grid; gap: var(--space-3); margin-bottom: var(--space-5); }
 .sx-filters__row { display: grid; grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr)); gap: var(--space-3); align-items: end; }
 .sx-filters__row .field--wide { grid-column: span 2; }
 .sx-filters__row:last-child { display: flex; flex-wrap: wrap; align-items: center; }
 @media (max-width: 480px) { .sx-filters__row .field--wide { grid-column: 1 / -1; } }
-.sx-month { margin: var(--space-6) 0 var(--space-2); font-family: var(--font-serif); font-size: var(--text-lg); color: var(--color-text-muted); }
-.sx-month:first-child { margin-top: 0; }
 .sx-entries { list-style: none; margin: 0; padding: 0; display: grid; }
 .sx-entry {
   display: grid;
@@ -139,14 +134,109 @@
 .cmp-pick { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: end; margin-bottom: var(--space-5); }
 @media (max-width: 859px) { .cmp-grid { grid-template-columns: repeat(var(--cols, 2), minmax(15rem, 80vw)); } }
 
-/* visits */
-.visit-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr)); gap: var(--space-5); list-style: none; margin: 0; padding: 0; }
-.visit-card { display: grid; gap: var(--space-2); color: inherit; text-decoration: none; }
-.visit-card__media { aspect-ratio: 4 / 3; border-radius: var(--radius-md); overflow: hidden; background: var(--color-surface-sunken); display: grid; place-items: center; color: var(--color-text-muted); font-family: var(--font-serif); font-size: var(--text-2xl); }
-.visit-card__media img { width: 100%; height: 100%; object-fit: cover; }
-.visit-card h2 { font-family: var(--font-serif); font-size: var(--text-lg); }
-.visit-card:hover h2, .visit-card:focus-visible h2 { text-decoration: underline; text-underline-offset: 3px; }
+/* visit photos */
 .visit-photos { display: grid; grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr)); gap: var(--space-3); list-style: none; margin: 0; padding: 0; }
 .visit-photos figure { margin: 0; display: grid; gap: 4px; }
 .visit-photos img { width: 100%; height: auto; aspect-ratio: 4 / 3; object-fit: cover; border-radius: var(--radius-sm); }
 .visit-photos figcaption { font-size: var(--text-xs); color: var(--color-text-muted); display: flex; justify-content: space-between; gap: var(--space-2); }
+
+/* Taste: tastings are cups on a table. The table is espresso in both themes, so
+   inside it the themed tokens point at their hero values. */
+.taste-page { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-6); }
+.taste-band {
+  --color-text: var(--color-hero-ink);
+  --color-text-muted: var(--color-hero-muted);
+  --color-surface: var(--color-hero);
+  --color-surface-sunken: var(--color-hero-line);
+  --color-border: var(--color-hero-line);
+  --color-border-strong: var(--color-hero-edge);
+  --color-accent: var(--color-hero-accent);
+  --color-accent-ink: var(--color-hero-accent-ink);
+  --color-danger: var(--color-low-stock);
+  --color-danger-soft: var(--color-hero-line);
+  --color-focus: var(--color-hero-accent);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-6);
+  padding: var(--space-5) 0 var(--space-7);
+  background: var(--color-hero);
+  color: var(--color-hero-ink);
+  box-shadow: 0 0 0 100vmax var(--color-hero);
+  clip-path: inset(0 -100vmax);
+}
+.main > .taste-page:first-child > .taste-band:first-child { margin-top: calc(-1 * var(--space-8)); }
+.taste-band > .sub-nav { margin: 0; }
+.taste-band__head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: var(--space-4) var(--space-8); }
+.taste-band__head h1 { max-width: 14em; font-size: var(--text-display-phone); line-height: 1.05; overflow-wrap: anywhere; }
+.taste-band__lede { max-width: 48ch; margin-top: var(--space-3); color: var(--color-hero-muted); }
+
+.taste-tables { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-7); align-items: start; }
+.taste-tables > section { display: grid; gap: var(--space-4); }
+.taste-tables__head { display: flex; justify-content: space-between; gap: var(--space-3); padding-bottom: var(--space-2); border-bottom: 1px solid var(--color-hero-line); font-size: var(--text-lg); }
+.taste-tables__head span { color: var(--color-hero-muted); }
+
+.cups { display: grid; grid-template-columns: repeat(auto-fill, minmax(6rem, 1fr)); gap: var(--space-5) var(--space-3); margin: 0; padding: 0; list-style: none; }
+.cup-link { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: var(--tap); min-height: var(--tap); color: inherit; font-weight: 400; text-align: left; text-decoration: none; overflow-wrap: anywhere; }
+.cup-link__name { margin-top: var(--space-2); font-size: var(--text-sm); font-weight: 700; }
+.cup-link__notes { font-size: var(--text-sm); color: var(--color-text-muted); }
+.cup-link:hover .cup-link__name { text-decoration: underline; text-underline-offset: 3px; }
+
+/* A cup from above: white rim, then the coffee in its flavour colour. */
+.cup {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 4.5rem;
+  height: 4.5rem;
+  border: 6px solid var(--color-hero-ink);
+  border-radius: 50%;
+  outline: 1px solid var(--color-border);
+  background: var(--cup);
+  box-shadow: inset 0 0 0 4px color-mix(in srgb, var(--cup) 82%, var(--color-hero));
+  color: var(--cup-ink);
+  font-size: var(--text-xl);
+}
+.cup--empty { border: 1px dashed var(--color-border-strong); outline: 0; background: none; box-shadow: none; }
+
+.taste-more > summary { min-height: var(--tap); padding: var(--space-3) 0; cursor: pointer; font-weight: 600; border-bottom: 1px solid var(--color-border); }
+.taste-more[open] > summary { margin-bottom: var(--space-4); }
+.taste-page :is(.btn, .input, .select) { min-height: var(--tap); }
+.sub-nav[aria-label="Sensory Journal"] a, .taste-page :is(.sx-aside a, .check) { display: inline-flex; align-items: center; min-height: var(--tap); }
+.taste-link { display: inline-flex; align-items: center; min-height: var(--tap); color: var(--color-accent); font-weight: 600; }
+.taste-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-5); }
+
+.taste-lower { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: var(--space-9); align-items: start; }
+.taste-lower__side, .taste-result, .taste-unfinished, .taste-places { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); align-content: start; }
+.taste-lower__side { gap: var(--space-8); }
+.taste-lower h2 { font-size: var(--text-lg); }
+.taste-result h2 { font-size: var(--text-2xl); font-stretch: 116%; font-weight: 700; }
+/* positioned, so the table's visually hidden text scrolls with it instead of widening the page */
+.taste-result__scroll { position: relative; overflow-x: auto; }
+.taste-table { width: 100%; border-collapse: collapse; font-size: var(--text-sm); }
+.taste-table :is(th, td) { min-width: 7rem; padding: var(--space-3) var(--space-4) var(--space-3) 0; border-bottom: 1px solid var(--color-border); text-align: left; vertical-align: top; }
+.taste-table tr > :first-child { min-width: 5.5rem; color: var(--color-text-muted); font-weight: 400; }
+.taste-meter { display: block; height: 5px; margin-top: var(--space-1); background: var(--color-surface-sunken); }
+.taste-meter > span { display: block; height: 100%; background: var(--color-border-strong); }
+.taste-meter--lead > span { background: var(--color-accent); }
+.taste-unfinished__cups { display: flex; flex-wrap: wrap; gap: var(--space-3); margin: 0; padding: 0; list-style: none; }
+.taste-unfinished__cup { display: grid; justify-items: center; gap: var(--space-1); color: inherit; text-decoration: none; }
+
+.places { margin: 0; padding: 0; list-style: none; }
+.places li { border-bottom: 1px solid var(--color-border); }
+.place { display: flex; align-items: center; gap: var(--space-4); min-height: var(--tap); padding: var(--space-3) 0; color: inherit; text-decoration: none; }
+.place img { width: 4rem; height: 4rem; object-fit: cover; }
+.place__text { display: grid; flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.place__text .muted { font-size: var(--text-sm); }
+.place__score { white-space: nowrap; font-size: var(--text-sm); }
+.place__score .figure-type { font-size: var(--text-2xl); }
+.place:hover strong { text-decoration: underline; text-underline-offset: 3px; }
+
+@media (max-width: 859px) {
+  .main > .taste-page:first-child > .taste-band:first-child { margin-top: calc(-1 * var(--space-5)); }
+  .taste-band__head h1 { font-size: var(--text-title); }
+  .taste-band__head .btn { width: 100%; }
+  .taste-tables, .taste-lower { grid-template-columns: minmax(0, 1fr); }
+  /* the cup still waiting comes before the finished session */
+  .taste-lower__side { display: contents; }
+  .taste-unfinished { order: -1; }
+}

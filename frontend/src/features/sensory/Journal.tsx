@@ -7,9 +7,9 @@ import {
   INTENSITIES,
   journal,
   tastings,
+  visits,
   type Context,
   type JournalContext,
-  type JournalEntry,
   type JournalQuery,
   type Origin,
   type Stage,
@@ -25,28 +25,16 @@ import { useToast } from '../../components/toast-context'
 import { fieldError } from '../../lib/hooks'
 import { todayISO } from '../../lib/format'
 import { useCoffeeOptions } from '../brewing/params'
-import { AssessmentFields, CoffeeIdentity, DescriptorInput, EntryRow, Notes, OriginTag, ProfileBars, SensoryNav } from './parts'
+import { AssessmentFields, CoffeeIdentity, DescriptorInput, Notes, OriginTag, PlaceRow, ProfileBars, SensoryNav } from './parts'
 import { type Assessment, CONTEXT_LABELS, invalidateSensory, contextOptions, entryHref, entryName, hasProfile, normalizeNote, ORIGIN_LABELS, SCALE_NOTE, STAGE_SUGGESTIONS, whenText } from './sensoryFormat'
 import { TasteStrip } from '../intelligence/Contextual'
+import { CupList } from './Cup'
+import { CUP_TABLES, cupName, journalCup, tableOf, tasteHeadline } from './cups'
+import { FinishedCupping, UnfinishedCupping } from './LastCupping'
 
-const PAGE = 25
+const PAGE = 24
 
-// --- timeline ------------------------------------------------------------------
-
-function monthKey(iso: string) {
-  return new Date(iso).toLocaleDateString(undefined, { month: 'long', year: 'numeric' })
-}
-
-function groupByMonth(items: JournalEntry[]): [string, JournalEntry[]][] {
-  const groups: [string, JournalEntry[]][] = []
-  for (const e of items) {
-    const m = monthKey(e.tasted_at)
-    const last = groups[groups.length - 1]
-    if (last && last[0] === m) last[1].push(e)
-    else groups.push([m, [e]])
-  }
-  return groups
-}
+// --- the table -------------------------------------------------------------------
 
 export function JournalPage() {
   const [params, setParams] = useSearchParams()
@@ -79,84 +67,128 @@ export function JournalPage() {
   }
   const filtered = ['q', 'coffee', 'context', 'origin', 'min', 'note', 'from', 'to', 'archived'].some((k) => params.get(k))
   const badRange = !!(query.date_from && query.date_to && query.date_from > query.date_to)
+  const [open, setOpen] = useState(filtered)
+  const headline = tasteHeadline(summary.data)
+  const cups = list.data?.items.map((e) => ({ table: tableOf(e.context), cup: journalCup(e) })) ?? []
 
   return (
-    <>
-      <PageHeader eyebrow="Sensory Journal" title="What you tasted" actions={<ButtonLink to="/journal/new" variant="primary">Add tasting</ButtonLink>}>
-        Every reviewed brew and every tasting — at home, in cafés, at roasteries and cupping tables — in one place. Brew reviews are read from the Brewing Lab, never copied.
-      </PageHeader>
-      <SensoryNav />
-      <TasteStrip />
-      <div className="sx-layout">
-        <div>
-          <form className="sx-filters" role="search" aria-label="Filter the journal" onSubmit={(e) => { e.preventDefault(); update({ q: q.trim() }) }}>
-            <div className="sx-filters__row">
-              <Field label="Search" className="field--wide">
-                <input className="input" type="search" value={q} maxLength={200} placeholder="Coffee, roaster, note, venue" onChange={(e) => setQ(e.target.value)} />
-              </Field>
-              <Field label="Coffee">
-                <select className="select" value={get('coffee')} onChange={(e) => update({ coffee: e.target.value })}>
-                  <option value="">Any coffee</option>
-                  {options.data?.items.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-                </select>
-              </Field>
-              <Field label="Context">
-                <select className="select" value={get('context')} onChange={(e) => update({ context: e.target.value })}>
-                  <option value="">Any context</option>
-                  {(Object.keys(CONTEXT_LABELS) as JournalContext[]).map((c) => <option key={c} value={c}>{CONTEXT_LABELS[c]}</option>)}
-                </select>
-              </Field>
-              <Field label="Record">
-                <select className="select" value={get('origin')} onChange={(e) => update({ origin: e.target.value })}>
-                  <option value="">All records</option>
-                  {(Object.keys(ORIGIN_LABELS) as Origin[]).map((o) => <option key={o} value={o}>{ORIGIN_LABELS[o]}</option>)}
-                </select>
-              </Field>
-            </div>
-            <div className="sx-filters__row">
-              <Field label="Enjoyment at least">
-                <select className="select" value={get('min')} onChange={(e) => update({ min: e.target.value })}>
-                  <option value="">Any</option>
-                  {[9, 8, 7, 6, 5].map((n) => <option key={n} value={n}>{n} / 10</option>)}
-                </select>
-              </Field>
-              <Field label="Observed note">
-                <input className="input" value={get('note')} maxLength={60} placeholder="e.g. jasmine" onChange={(e) => update({ note: normalizeNote(e.target.value) })} />
-              </Field>
-              <Field label="From"><input className="input" type="date" value={get('from')} onChange={(e) => update({ from: e.target.value })} /></Field>
-              <Field label="To" error={badRange ? 'The end date is before the start date.' : undefined}><input className="input" type="date" value={get('to')} onChange={(e) => update({ to: e.target.value })} /></Field>
-            </div>
-            <div className="sx-filters__row">
-              <label className="check"><input type="checkbox" checked={get('archived') === '1'} onChange={(e) => update({ archived: e.target.checked ? '1' : '' })} /> Include archived</label>
-              <Button type="submit" size="sm">Search</Button>
-              {filtered && <Button size="sm" variant="quiet" onClick={() => { setQ(''); setParams(new URLSearchParams()) }}>Clear filters</Button>}
-            </div>
-          </form>
-
-          {badRange ? null : list.isPending ? <LoadingRows rows={6} label="Loading journal" /> : list.isError ? (
-            <ErrorState error={list.error} onRetry={() => void list.refetch()} />
-          ) : list.data.items.length === 0 ? (
-            filtered ? <EmptyState title="Nothing matches these filters">Try a wider date range or clear a filter.</EmptyState> : (
-              <EmptyState title="Your journal is empty" action={<ButtonLink to="/journal/new" variant="primary">Add your first tasting</ButtonLink>}>
-                Review a brew in the Brewing Lab or add a tasting from a café, a roastery or a cupping — it all lands here.
-              </EmptyState>
-            )
-          ) : (
-            <>
-              <p className="muted num" aria-live="polite">{list.data.total} {list.data.total === 1 ? 'entry' : 'entries'}</p>
-              {groupByMonth(list.data.items).map(([m, items]) => (
-                <section key={m} aria-labelledby={`m-${m.replace(/\W/g, '')}`}>
-                  <h2 className="sx-month" id={`m-${m.replace(/\W/g, '')}`}>{m}</h2>
-                  <ul className="sx-entries">{items.map((e) => <EntryRow key={`${e.source}-${e.id}`} e={e} />)}</ul>
-                </section>
-              ))}
-              <Pagination total={list.data.total} limit={PAGE} offset={offset} onChange={(o) => update({ offset: String(o) })} />
-            </>
-          )}
+    <div className="taste-page">
+      <section className="taste-band" aria-labelledby="taste-h">
+        <SensoryNav />
+        <div className="taste-band__head">
+          <div>
+            <h1 id="taste-h">{headline.title}</h1>
+            <p className="taste-band__lede">{headline.basis && `${headline.basis} `}Cup colour is the first note noticed, the number is your enjoyment out of 10.</p>
+          </div>
+          <ButtonLink to="/journal/new" variant="primary">Record a tasting</ButtonLink>
         </div>
-        <SummaryAside summary={summary} />
+
+        {badRange ? <p>The end date is before the start date. Change it under search and filter.</p> : list.isPending ? <LoadingRows rows={4} label="Loading journal" /> : list.isError ? (
+          <ErrorState error={list.error} onRetry={() => void list.refetch()} />
+        ) : list.data.items.length === 0 ? (
+          filtered ? <EmptyState title="Nothing matches these filters">Try a wider date range or clear a filter.</EmptyState> : (
+            <EmptyState title="Your journal is empty" action={<ButtonLink to="/journal/new" variant="primary">Add your first tasting</ButtonLink>}>
+              Review a brew in the Brewing Lab or add a tasting from a café, a roastery or a cupping. It all lands here.
+            </EmptyState>
+          )
+        ) : (
+          <>
+            <div className="taste-tables">
+              {CUP_TABLES.map(([table, title]) => {
+                const shown = cups.filter((c) => c.table === table).map((c) => c.cup)
+                return (
+                  <section key={table} aria-labelledby={`table-${table}`}>
+                    <h2 className="taste-tables__head" id={`table-${table}`}>{title} <span className="figure-type">{shown.length}</span></h2>
+                    {shown.length > 0 ? <CupList cups={shown} label={title} /> : <p className="muted">No cups here.</p>}
+                  </section>
+                )
+              })}
+            </div>
+            <Pagination total={list.data.total} limit={PAGE} offset={offset} onChange={(o) => update({ offset: String(o) })} />
+          </>
+        )}
+      </section>
+
+      <details className="taste-more" open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
+        <summary>Search and filter</summary>
+        <form className="sx-filters" role="search" aria-label="Filter the journal" onSubmit={(e) => { e.preventDefault(); update({ q: q.trim() }) }}>
+          <div className="sx-filters__row">
+            <Field label="Search" className="field--wide">
+              <input className="input" type="search" value={q} maxLength={200} placeholder="Coffee, roaster, note, venue" onChange={(e) => setQ(e.target.value)} />
+            </Field>
+            <Field label="Coffee">
+              <select className="select" value={get('coffee')} onChange={(e) => update({ coffee: e.target.value })}>
+                <option value="">Any coffee</option>
+                {options.data?.items.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+              </select>
+            </Field>
+            <Field label="Context">
+              <select className="select" value={get('context')} onChange={(e) => update({ context: e.target.value })}>
+                <option value="">Any context</option>
+                {(Object.keys(CONTEXT_LABELS) as JournalContext[]).map((c) => <option key={c} value={c}>{CONTEXT_LABELS[c]}</option>)}
+              </select>
+            </Field>
+            <Field label="Record">
+              <select className="select" value={get('origin')} onChange={(e) => update({ origin: e.target.value })}>
+                <option value="">All records</option>
+                {(Object.keys(ORIGIN_LABELS) as Origin[]).map((o) => <option key={o} value={o}>{ORIGIN_LABELS[o]}</option>)}
+              </select>
+            </Field>
+          </div>
+          <div className="sx-filters__row">
+            <Field label="Enjoyment at least">
+              <select className="select" value={get('min')} onChange={(e) => update({ min: e.target.value })}>
+                <option value="">Any</option>
+                {[9, 8, 7, 6, 5].map((n) => <option key={n} value={n}>{n} / 10</option>)}
+              </select>
+            </Field>
+            <Field label="Observed note">
+              <input className="input" value={get('note')} maxLength={60} placeholder="e.g. jasmine" onChange={(e) => update({ note: normalizeNote(e.target.value) })} />
+            </Field>
+            <Field label="From"><input className="input" type="date" value={get('from')} onChange={(e) => update({ from: e.target.value })} /></Field>
+            <Field label="To" error={badRange ? 'The end date is before the start date.' : undefined}><input className="input" type="date" value={get('to')} onChange={(e) => update({ to: e.target.value })} /></Field>
+          </div>
+          <div className="sx-filters__row">
+            <label className="check"><input type="checkbox" checked={get('archived') === '1'} onChange={(e) => update({ archived: e.target.checked ? '1' : '' })} /> Include archived</label>
+            <Button type="submit" size="sm">Search</Button>
+            {filtered && <Button size="sm" variant="quiet" onClick={() => { setQ(''); setParams(new URLSearchParams()) }}>Clear filters</Button>}
+          </div>
+        </form>
+      </details>
+
+      <div className="taste-lower">
+        <div className="taste-lower__main"><FinishedCupping /></div>
+        <div className="taste-lower__side">
+          <UnfinishedCupping />
+          <RecentPlaces />
+        </div>
       </div>
-    </>
+
+      <TasteStrip />
+      {summary.data?.entries !== 0 && (
+        <details className="taste-more">
+          <summary>More from your journal</summary>
+          <SummaryAside summary={summary} />
+        </details>
+      )}
+    </div>
+  )
+}
+
+function RecentPlaces() {
+  const query = { limit: 3, status: 'active' as const }
+  const list = useQuery({ queryKey: ['visits', query], queryFn: () => visits.list(query) })
+  return (
+    <section className="taste-places" aria-labelledby="places-h">
+      <h2 id="places-h">Places you tasted</h2>
+      {list.isError ? <ErrorState error={list.error} onRetry={() => void list.refetch()} title="Could not load your places" /> : list.data && (
+        list.data.items.length === 0 ? <p className="muted">No visits yet.</p> : <ul className="places">{list.data.items.map((v) => <li key={v.id}><PlaceRow v={v} /></li>)}</ul>
+      )}
+      <div className="taste-actions">
+        <Link className="taste-link" to="/explore/new">Record a visit</Link>
+        <Link className="taste-link" to="/explore">All places</Link>
+      </div>
+    </section>
   )
 }
 
@@ -452,15 +484,15 @@ export function TastingPage() {
   return (
     <>
       <PageHeader
-        eyebrow={<><OriginTag origin={origin} /> {CONTEXT_LABELS[x.context]} · {whenText(x.tasted_at, x.time_known)}</>}
-        title={entryName(x)}
+        title={x.identity_hidden ? cupName(x, x.sample_label) : entryName(x)}
         actions={<ButtonLink to={`/journal/tastings/${x.id}/edit`} variant="primary">{x.cupping ? 'Assess' : 'Edit'}</ButtonLink>}
       >
-        {x.roaster ? <Link className="link" to={`/roasters/${x.roaster.id}`}>{x.roaster.name}</Link> : x.roaster_label}
-        {x.coffee && x.coffee_label && x.coffee_label !== x.coffee.name && <> · recorded as “{x.coffee_label}”</>}
-        {x.cupping && <> · <Link className="link" to={`/journal/cupping/${x.cupping.id}`}>{x.cupping.title}</Link>, sample {x.sample_label}{x.is_preferred && ' (preferred)'}</>}
-        {x.visit && <> · at <Link className="link" to={`/explore/${x.visit.id}`}>{x.visit.name}</Link></>}
-        {x.is_archived && ' · archived'}
+        <p><OriginTag origin={origin} /> {CONTEXT_LABELS[x.context]}, {whenText(x.tasted_at, x.time_known)}</p>
+        {!x.identity_hidden && (x.roaster || x.roaster_label) && <p>{x.roaster ? <Link className="link" to={`/roasters/${x.roaster.id}`}>{x.roaster.name}</Link> : x.roaster_label}</p>}
+        {!x.identity_hidden && x.coffee && x.coffee_label && x.coffee_label !== x.coffee.name && <p>Recorded as “{x.coffee_label}”</p>}
+        {x.cupping && <p><Link className="link" to={`/journal/cupping/${x.cupping.id}`}>{x.cupping.title}</Link>, sample {x.sample_label}{x.is_preferred && ' (preferred)'}</p>}
+        {x.visit && <p>At <Link className="link" to={`/explore/${x.visit.id}`}>{x.visit.name}</Link></p>}
+        {x.is_archived && <p>Archived</p>}
       </PageHeader>
       <SensoryNav />
       <div className="sx-detail">
@@ -489,7 +521,7 @@ export function TastingPage() {
             <ol className="sx-stages">
               {x.stages.map((s, i) => (
                 <li key={i} className="sx-stage">
-                  <strong>{s.label}</strong>{s.temperature_c !== null && <span className="muted num"> · {s.temperature_c} °C measured</span>}
+                  <strong>{s.label}</strong>{s.temperature_c !== null && <span className="muted num">, {s.temperature_c} °C measured</span>}
                   {s.observed_notes.length > 0 && <div style={{ marginTop: 4 }}><Notes notes={s.observed_notes} label={`Notes at ${s.label}`} /></div>}
                   {s.notes && <p style={{ marginTop: 4 }}>{s.notes}</p>}
                 </li>
