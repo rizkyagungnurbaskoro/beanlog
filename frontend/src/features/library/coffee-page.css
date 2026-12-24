@@ -1,0 +1,286 @@
+.coffee-page .btn {
+  min-height: var(--tap);
+}
+
+/* ---------- hero: the flavour colour runs the width of the window ---------- */
+.coffee-hero {
+  --hero-bg: var(--flavour-none);
+  --hero-ink: var(--flavour-none-ink);
+  --color-focus: var(--hero-ink);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 280px);
+  gap: var(--space-8);
+  align-items: end;
+  margin-bottom: var(--space-8);
+  padding: var(--space-8) 0 var(--space-7);
+  background: var(--hero-bg);
+  color: var(--hero-ink);
+  box-shadow: 0 0 0 100vmax var(--hero-bg);
+  clip-path: inset(0 -100vmax);
+}
+/* Only when nothing, such as the preview notice, sits above the page. */
+.main > div:first-child > .coffee-hero:first-child {
+  margin-top: calc(-1 * var(--space-8));
+}
+.coffee-hero--floral { --hero-bg: var(--flavour-floral); --hero-ink: var(--flavour-floral-ink); }
+.coffee-hero--citrus { --hero-bg: var(--flavour-citrus); --hero-ink: var(--flavour-citrus-ink); }
+.coffee-hero--orchard { --hero-bg: var(--flavour-orchard); --hero-ink: var(--flavour-orchard-ink); }
+.coffee-hero--berry { --hero-bg: var(--flavour-berry); --hero-ink: var(--flavour-berry-ink); }
+.coffee-hero--dried { --hero-bg: var(--flavour-dried); --hero-ink: var(--flavour-dried-ink); }
+.coffee-hero--sugar { --hero-bg: var(--flavour-sugar); --hero-ink: var(--flavour-sugar-ink); }
+.coffee-hero--cocoa { --hero-bg: var(--flavour-cocoa); --hero-ink: var(--flavour-cocoa-ink); }
+.coffee-hero--spice { --hero-bg: var(--flavour-spice); --hero-ink: var(--flavour-spice-ink); }
+
+.coffee-hero__text {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+}
+.coffee-hero h1 {
+  font-size: var(--text-display);
+  line-height: 0.98;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+.coffee-hero__roaster {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--tap);
+  color: inherit;
+  font-size: var(--text-lg);
+}
+.coffee-hero__notes {
+  font-size: var(--text-lg);
+}
+.coffee-hero__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  align-items: center;
+}
+/* Three classes, to beat the icon button's pressed and hover colours: the filled heart shows the state. */
+.coffee-page .coffee-hero__actions .fav-btn {
+  min-width: var(--tap);
+  min-height: var(--tap);
+  color: var(--hero-ink);
+}
+.coffee-page .coffee-hero__actions .fav-btn:hover {
+  background: color-mix(in srgb, var(--hero-ink) 14%, transparent);
+}
+
+/* A paper label in both themes. */
+.coffee-label {
+  padding: var(--space-4);
+  background: var(--color-hero-ink);
+  color: var(--color-hero);
+  font-size: var(--text-sm);
+}
+.coffee-label__head,
+.coffee-label dl > div {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-2) 0;
+  border-bottom: 1px solid color-mix(in srgb, var(--color-hero) 16%, transparent);
+}
+.coffee-label__head {
+  border-bottom: 2px solid var(--color-hero);
+  font-size: var(--text-md);
+}
+.coffee-label dt {
+  color: color-mix(in srgb, var(--color-hero) 72%, var(--color-hero-ink));
+}
+.coffee-label dd {
+  font-weight: 600;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+.coffee-label__roast {
+  display: grid;
+  gap: var(--space-2);
+  padding-top: var(--space-3);
+}
+.coffee-label__scale {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: var(--space-1);
+}
+.coffee-label__scale span {
+  height: 20px;
+}
+.coffee-label__scale [data-current] {
+  border: 2px solid var(--color-hero);
+}
+
+/* ---------- body: comparison, the bag beside it, the record below ---------- */
+.coffee-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 266px);
+  grid-template-rows: auto 1fr;
+  gap: var(--space-8) var(--space-9);
+  align-items: start;
+}
+.coffee-body > .compare-slot,
+.coffee-body > .record-main {
+  grid-column: 1;
+  min-width: 0;
+}
+.coffee-body > .bag-slot {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+}
+
+.compare {
+  display: grid;
+  gap: var(--space-3);
+}
+.compare__headline {
+  font-size: var(--text-title);
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-stretch: 116%;
+  letter-spacing: -0.015em;
+  line-height: var(--leading-tight);
+  text-wrap: balance;
+}
+.compare__note {
+  max-width: 62ch;
+  color: var(--color-text-muted);
+}
+.compare__all,
+.coffee-bag-panel__link {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--tap);
+}
+.compare__table {
+  display: block;
+  margin-top: var(--space-2);
+  font-size: var(--text-sm);
+}
+.compare__table thead,
+.compare__table tbody {
+  display: block;
+}
+.compare__table tr {
+  display: grid;
+  grid-template-columns: 96px repeat(var(--brews), minmax(0, 1fr));
+  gap: var(--space-3);
+  align-items: center;
+  padding: var(--space-3) 0;
+  border-bottom: 1px solid var(--color-border);
+}
+.compare__table thead tr {
+  padding: 0;
+}
+.compare__table th,
+.compare__table td {
+  min-width: 0;
+  padding: 0;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.compare__table .compare__label {
+  font-weight: 400;
+  color: var(--color-text-muted);
+}
+.compare__date {
+  display: flex;
+  align-items: center;
+  min-height: var(--tap);
+  font-weight: 600;
+}
+.compare__score {
+  display: block;
+  font-weight: 600;
+}
+.compare__track {
+  display: block;
+  height: 7px;
+  margin-top: var(--space-1);
+  background: var(--color-surface-sunken);
+}
+.compare__fill {
+  display: block;
+  height: 100%;
+}
+.compare__fill--sweetness {
+  background: var(--color-accent);
+}
+.compare__fill--acidity {
+  background: var(--color-border-strong);
+}
+.compare__enjoyment {
+  font-size: var(--text-2xl);
+}
+.compare__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  align-items: center;
+  margin-top: var(--space-3);
+}
+
+.coffee-bag-panel {
+  /* The full-size shape sits on the page, not on espresso. */
+  --bag-ghost: var(--bag-ghost-on-light);
+  display: grid;
+  gap: var(--space-3);
+}
+.coffee-bag-panel__shelf {
+  display: flex;
+  gap: var(--space-5);
+  align-items: flex-end;
+  border-bottom: 2px solid var(--color-text);
+}
+.coffee-bag-panel__stock {
+  display: grid;
+  gap: var(--space-1);
+  padding-bottom: var(--space-2);
+  min-width: 0;
+}
+.coffee-bag-panel__grams {
+  font-size: var(--text-2xl);
+}
+
+@media (max-width: 859px) {
+  .coffee-hero {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-5);
+    padding: var(--space-5) 0 var(--space-6);
+  }
+  .main > div:first-child > .coffee-hero:first-child {
+    margin-top: calc(-1 * var(--space-5));
+  }
+  .coffee-hero h1 {
+    font-size: var(--text-display-phone);
+  }
+  .coffee-body {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: none;
+  }
+  .coffee-body > * {
+    grid-column: 1;
+  }
+  .coffee-body > .bag-slot {
+    grid-column: 1;
+    grid-row: auto;
+  }
+  .compare__headline {
+    font-size: var(--text-title-phone);
+  }
+  .compare__actions > .btn {
+    width: 100%;
+  }
+}
+
+/* Phone: each row's name sits above its values, so four brews fit side by side. */
+@media (max-width: 559px) {
+  .compare__table tr {
+    grid-template-columns: repeat(var(--brews), minmax(0, 1fr));
+    gap: var(--space-1) var(--space-2);
+  }
+  .compare__table .compare__label {
+    grid-column: 1 / -1;
+  }
+}
