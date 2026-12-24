@@ -9,6 +9,7 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.exc import ArgumentError
 
 from app.core.config import ConfigError, get_settings
+from app.core.errors import error_summary
 from app.db.session import check_database
 from app.ops.schema import SchemaState, schema_state
 
@@ -19,8 +20,8 @@ def check_ready() -> bool:
     """Production readiness for the configured backend."""
     try:
         backend = get_settings().database_backend
-    except (ConfigError, ValidationError):
-        logger.exception("Schema readiness check failed")
+    except (ConfigError, ValidationError) as exc:
+        logger.error("Schema readiness check failed: %s", error_summary(exc))
         return False
     return _check_ready_postgresql() if backend == "postgresql" else _check_ready_sqlite()
 
@@ -38,8 +39,8 @@ def _check_ready_postgresql() -> bool:
     try:
         with get_engine().connect() as conn:
             revision = pg_schema.read_revision(conn)
-    except (SQLAlchemyError, OSError, ConfigError, ValidationError, RuntimeError):
-        logger.exception("Schema readiness check failed")
+    except (SQLAlchemyError, OSError, ConfigError, ValidationError, RuntimeError) as exc:
+        logger.error("Schema readiness check failed: %s", error_summary(exc))
         return False
     state = classify(revision)
     if state is not SchemaState.CURRENT:
@@ -58,8 +59,8 @@ def _check_ready_sqlite() -> bool:
     try:
         path = Path(make_url(get_settings().resolved_database_url).database or "")
         state, revision = schema_state(path)
-    except (sqlite3.Error, OSError, ConfigError, ValidationError, ArgumentError, RuntimeError):
-        logger.exception("Schema readiness check failed")
+    except (sqlite3.Error, OSError, ConfigError, ValidationError, ArgumentError, RuntimeError) as exc:
+        logger.error("Schema readiness check failed: %s", error_summary(exc))
         return False
     if state is not SchemaState.CURRENT:
         logger.error("Schema not ready: state=%s revision=%s", state.value, revision)

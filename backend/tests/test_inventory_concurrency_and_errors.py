@@ -148,7 +148,7 @@ def test_trigger_backstop_is_sanitized_logged_and_rolled_back(api_no_raise, monk
     assert_clean(r, KEY)
     assert "Idempotency-Replayed" not in r.headers
     assert any("Inventory invariant violated" in m for m in caplog.messages)
-    assert any("inventory_" in m for m in caplog.messages)  # token only in the server log
+    assert any("IntegrityError" in m for m in caplog.messages)  # class only: no driver text in logs
     assert counts(migrated_db) == before and db_sum(migrated_db, bag) == 1_000
     monkeypatch.undo()
     # the application and its engine remain usable
