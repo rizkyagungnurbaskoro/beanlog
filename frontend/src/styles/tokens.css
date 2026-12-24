@@ -97,6 +97,10 @@
   --text-xl: 1.5rem;
   --text-2xl: 2rem;
   --text-3xl: 2.5rem;
+  --text-title-phone: 1.625rem;
+  --text-title: 2.125rem;
+  --text-display-phone: 3.375rem;
+  --text-display: 6rem;
   --leading-tight: 1.15;
   --leading-normal: 1.45;
   --leading-prose: 1.65;
@@ -112,6 +116,30 @@
   --space-9: 56px;
   --space-10: 72px;
 
+  /* Sign-in bag. --bag-pad-top leaves room for the fold, tie and hole. */
+  --bag-width: 580px;
+  --bag-gutter: 36px; /* page showing beside the bag, both sides together */
+  --bag-pad-top: 136px;
+  --bag-fold-height: 48px;
+  --bag-fold-inset: 16px;
+  --bag-fold-radius: 12px;
+  --bag-tie-top: 33px;
+  --bag-tie-height: 15px;
+  --bag-tie-overhang: 18px;
+  --bag-tie-radius: 8px;
+  --bag-hole-top: 78px;
+  --bag-hole-size: 34px;
+  --bag-hole-line: 3px;
+  --bag-outline: polygon(22px 0, calc(100% - 22px) 0, 100% 68px, calc(100% - 11px) calc(100% - 32px), calc(100% - 34px) 100%, 34px 100%, 11px calc(100% - 32px), 0 68px);
+  --bag-side-folds: polygon(
+    22px 0, 32px 44px, 30px calc(100% - 64px), 11px calc(100% - 32px), 0 68px, 22px 0,
+    calc(100% - 22px) 0, 100% 68px, calc(100% - 11px) calc(100% - 32px), calc(100% - 30px) calc(100% - 64px), calc(100% - 32px) 44px, calc(100% - 22px) 0
+  );
+  --wordmark-fit: 17cqi; /* widest the wordmark may be set, against the bag's width */
+  --label-width: 492px;
+  --label-pad: 28px;
+  --label-inset: 14px; /* bag showing on each side of the label */
+
   --radius-sm: 3px;
   --radius-md: 6px;
   --shadow-dialog: 0 18px 50px var(--theme-light, rgb(20 20 18 / 0.22)) var(--theme-dark, rgb(0 0 0 / 0.55));
@@ -120,6 +148,7 @@
   --rail-width: 236px;
   --content-max: 1180px;
   --tap: 44px;
+  --tap-lg: 48px;
 }
 
 /* Dark: the system preference when no theme is forced, or data-theme="dark"

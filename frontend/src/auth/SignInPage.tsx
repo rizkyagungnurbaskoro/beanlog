@@ -28,22 +28,20 @@ function recoveryMessage(error: unknown): string {
   return errorMessage(error)
 }
 
-function Shell({ title, lede, children, foot }: { title: string; lede?: string; children: ReactNode; foot?: ReactNode }) {
+function Shell({ title, hideTitle, lede, children, foot }: { title: string; hideTitle?: boolean; lede?: string; children: ReactNode; foot?: ReactNode }) {
   return (
     <main className="auth-page auth-page--split" id="main">
-      <div className="auth-hero" aria-hidden="true">
-        <div>
-          <p className="auth-hero__wordmark">BeanLog</p>
-          <p className="auth-hero__tagline">A private coffee archive</p>
-        </div>
-      </div>
-      <div className="auth-form-panel">
-        <div className="auth-card">
-          <p className="auth-card__eyebrow">BeanLog · coffee archive</p>
-          <h1 className="auth-card__title">{title}</h1>
-          {lede && <p className="auth-card__lede">{lede}</p>}
+      <div className="auth-bag">
+        <span className="auth-bag__fold" aria-hidden="true" />
+        <span className="auth-bag__tie" aria-hidden="true" />
+        <span className="auth-bag__hole" aria-hidden="true" />
+        <p className="auth-hero__wordmark">BeanLog</p>
+        <p className="auth-bag__tagline">Your coffee, brew by brew</p>
+        <div className="auth-label">
+          <h1 className={hideTitle ? 'visually-hidden' : 'auth-label__title'}>{title}</h1>
+          {lede && <p className="auth-label__lede">{lede}</p>}
           {children}
-          {foot && <div className="auth-card__foot">{foot}</div>}
+          {foot && <div className="auth-label__foot">{foot}</div>}
         </div>
       </div>
     </main>
@@ -151,14 +149,14 @@ export function SignInPage({ onSignedIn, notice }: { onSignedIn: (state: AuthSta
     <>
       {mode === 'sign-in' && invites && <LinkButton onClick={() => switchMode('register')}>I have an invite code</LinkButton>}
       {mode === 'register' && <LinkButton onClick={() => switchMode('sign-in')}>I already have an account</LinkButton>}
-      {mode === 'sign-in' && <LinkButton onClick={() => switchMode('recover')}>I have a recovery code</LinkButton>}
+      {mode === 'sign-in' && <LinkButton onClick={() => switchMode('recover')}>Use a recovery code</LinkButton>}
       {mode === 'recover' && <LinkButton onClick={() => switchMode('sign-in')}>Back to sign in</LinkButton>}
       {mode === 'sign-in' && <p>Forgot your password? BeanLog sends no e-mail. Ask the person who runs this BeanLog for a recovery link, then open it or paste its code here.</p>}
     </>
   )
 
   return (
-    <Shell title={titles[mode]} lede={ledes[mode]} foot={foot}>
+    <Shell title={titles[mode]} hideTitle={mode === 'sign-in'} lede={ledes[mode]} foot={foot}>
       <form className="auth-form" onSubmit={onSubmit} noValidate>
         {notice && mode === 'sign-in' && !recovered && (
           <p className="form-banner form-banner--info" role="status">
