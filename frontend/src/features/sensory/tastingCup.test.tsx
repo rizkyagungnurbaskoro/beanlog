@@ -130,7 +130,7 @@ describe('tasting cup', () => {
         entries: 1, descriptors_basis: 0, top_descriptors: [], countries: [], processes: [], favorite_coffees: [],
         highest_rated: [{ source: 'tasting', id: 1, origin: 'cupping', name: SECRET, enjoyment: 7 }],
       })
-      client.setQueryData(['cuppings', { status: 'draft', limit: 10 }], { items: [{ id: 3, sample_count: 1 }] })
+      client.setQueryData(['cuppings', 'latest', 'draft'], { items: [{ id: 3, sample_count: 1 }] })
       client.setQueryData(['cupping', 3], { ...session([open]), identity_hidden: false })
       return client
     }
@@ -287,7 +287,7 @@ describe('tasting cup', () => {
 
   it('does not offer a session the list still calls a draft but that has been completed', () => {
     const client = new QueryClient()
-    client.setQueryData(['cuppings', { status: 'draft', limit: 10 }], { items: [{ id: 3, sample_count: 1 }] })
+    client.setQueryData(['cuppings', 'latest', 'draft'], { items: [{ id: 3, sample_count: 1 }] })
     client.setQueryData(['cupping', 3], { ...session([sample(1, 'A')]), status: 'completed' })
     const html = renderToStaticMarkup(
       <QueryClientProvider client={client}><MemoryRouter><UnfinishedCupping /></MemoryRouter></QueryClientProvider>,

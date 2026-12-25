@@ -1,6 +1,6 @@
 import { useQueries, useQueryClient, type QueryKey } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
-import { cupping, tastings, type CuppingSummary, type JournalEntry, type Tasting } from '../../api/sensory'
+import { cupping, tastings, type CuppingStatus, type CuppingSummary, type JournalEntry, type Tasting } from '../../api/sensory'
 import { cupName, journalCup, lettered, plainSampleName, rowLabel, safeSampleLabel, sampleCode, sampleCup, type CupData, type Lettered } from './cups'
 
 /**
@@ -104,6 +104,14 @@ export function useEntryRecords(rows: JournalEntry[], sessionIds: number[] = [])
 }
 
 const PAGE = 100
+
+/** The newest page of sessions in this state that holds one with samples, or the last page. */
+export async function latestSessionPage(status: CuppingStatus) {
+  for (let offset = 0; ; offset += PAGE) {
+    const page = await cupping.list({ status, limit: PAGE, offset })
+    if (page.items.some((s) => s.sample_count > 0) || page.items.length === 0 || offset + PAGE >= page.total) return page
+  }
+}
 
 /** The newest sessions held at a visit, reading on through older pages until there are enough cups. */
 export async function visitSessions(cups: number): Promise<CuppingSummary[]> {

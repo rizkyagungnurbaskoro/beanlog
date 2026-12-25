@@ -7,7 +7,7 @@ import { ButtonLink } from '../../components/Button'
 import { LoadingRows, StaleNotice } from '../../components/States'
 import { formatDate, formatGrams } from '../../lib/format'
 import { CupCircle } from './Cup'
-import { REREAD, useConfirmed } from './cupSessions'
+import { latestSessionPage, REREAD, useConfirmed } from './cupSessions'
 import { cuppingHeadline, cupScoreText, lettered, recordCup, sampleCup, shownLabel, wasTasted, whileRereading } from './cups'
 import { DIMENSION_LABELS } from './sensoryFormat'
 
@@ -15,7 +15,7 @@ const COMPARED: ProfileKey[] = ['sweetness', 'acidity', 'aftertaste', 'balance']
 
 /** The newest session in this state that has samples. */
 function useLatestSession(status: CuppingStatus) {
-  const list = useQuery({ queryKey: ['cuppings', { status, limit: 10 }], queryFn: () => cupping.list({ status, limit: 10 }), ...REREAD })
+  const list = useQuery({ queryKey: ['cuppings', 'latest', status], queryFn: () => latestSessionPage(status), ...REREAD })
   const id = list.data?.items.find((s) => s.sample_count > 0)?.id
   const session = useQuery({ queryKey: ['cupping', id], queryFn: () => cupping.get(id!), enabled: id !== undefined, ...REREAD })
   const failed = list.isError ? list : session.isError ? session : null

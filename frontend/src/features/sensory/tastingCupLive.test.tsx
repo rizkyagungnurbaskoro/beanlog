@@ -326,6 +326,22 @@ it('gives an unprintable label a letter no other sample uses', () => {
   expect(two.map((t) => sampleCup({ ...t, identity_hidden: true }).name)).toEqual(['Blind sample B', 'Blind sample A'])
 })
 
+it.each([['draft', 'Unfinished: Naturals'], ['completed', 'Open Naturals']])(
+  'finds the %s session behind a full page of sessions with no samples', async (status, shown) => {
+    server.status = status
+    const empty = Array.from({ length: 100 }, (_, i) => ({ id: 100 + i, sample_count: 0, status }))
+    const answering = globalThis.fetch
+    vi.stubGlobal('fetch', (input: string) => {
+      const url = new URL(input, 'http://localhost')
+      if (!url.pathname.endsWith('/cupping') || url.searchParams.get('status') !== status) return answering(input)
+      const items = url.searchParams.get('offset') === '100' ? [{ id: 3, sample_count: 1, status }] : empty
+      return Promise.resolve(new Response(JSON.stringify({ items, total: 101, limit: 100, offset: 0 }), { headers: { 'content-type': 'application/json' } }))
+    })
+    const { container } = await mount()
+    await tick()
+    expect(container.textContent).toContain(shown)
+  })
+
 it('does not show a cached draft as unfinished before its status is read', async () => {
   const client = new QueryClient({ defaultOptions: { queries: { staleTime: 15_000, retry: false } } })
   client.setQueryData(['cupping', 3], { ...session(), samples: [{ ...sample(), stages: stage('jasmine') }] })
