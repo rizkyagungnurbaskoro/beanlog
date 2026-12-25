@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useRef, useState, type FormEvent } from 'react'
+import { useContext, useRef, useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { ApiError, errorMessage } from '../../api/client'
 import { bags, coffees, photos, roasters } from '../../api/endpoints'
@@ -11,7 +11,12 @@ import { parseGramsToMg } from '../../lib/format'
 import { fieldError, invalidateCatalog, invalidateInventory, ledgerErrorMessage } from '../../lib/hooks'
 import { KEY_MISMATCH, OperationKey } from '../../lib/idempotency'
 import { bagInputFrom, useBagFields } from '../inventory/bagFields'
-import { PHOTO_TYPES, photoFileProblem } from '../photos/photoRules'
+import { PHOTO_TYPES, photoFileKind } from '../photos/photoRules'
+import { AuthContext } from '../../auth/auth-context'
+import { isLeaving } from '../../auth/session'
+import { holdUpload } from '../photos/pendingUpload'
+import { PhotoProblem } from '../photos/PhotoProblem'
+import { problemCopy, uploadProblem, type ProblemKind } from '../photos/problemCopy'
 import { bagProblems, coffeeProblems, headline, noteCaption, previewNotes, wantsBag } from './addCoffee'
 import { CoffeeDatalists, ProvenanceFields, TastingNotesInput, YoursFields } from './CoffeeForm'
 import { coffeeInput, emptyCoffee, type CoffeeErrors, type CoffeeValues } from './coffeeValues'
@@ -42,7 +47,9 @@ export function RegisterCoffeePage() {
   const roasterList = useQuery({ queryKey: ['roasters', 'all-names'], queryFn: () => roasters.list({ status: 'all', limit: 200 }), staleTime: 60_000 })
   const [bagErrors, setBagErrors] = useState<Record<string, string | undefined>>({})
   const [file, setFile] = useState<File | null>(null)
-  const [fileProblem, setFileProblem] = useState<string | null>(null)
+  const [refused, setRefused] = useState<{ kind: ProblemKind; file: File } | null>(null)
+  const photoInput = useRef<HTMLInputElement>(null)
+  const account = useContext(AuthContext)?.state.account.public_id
 
   const [steps, setSteps] = useState<Partial<Record<StepName, StepState>>>({})
   const [failure, setFailure] = useState<{ step: StepName; error: unknown } | null>(null)
@@ -134,6 +141,12 @@ export function RegisterCoffeePage() {
       mark(current, 'failed')
       setFailure({ step: current, error })
       invalidateCatalog(qc)
+      // Signed out mid-upload: the photo waits for the sign-in and goes on from the coffee's page.
+      if (current === 'photo' && file && account && !isLeaving() && uploadProblem(error) === 'signedOut') {
+        const coffeeId = created.current.coffee!.id
+        holdUpload({ account, coffeeId, file, outline: null, kind: 'package', bagId: '' })
+        navigate(`/coffees/${coffeeId}`)
+      }
     } finally {
       setRunning(false)
     }
@@ -257,6 +270,7 @@ export function RegisterCoffeePage() {
             <div className="field">
               <label className="field__label" htmlFor="bag-photo">Photo of the bag</label>
               <input
+                ref={photoInput}
                 id="bag-photo"
                 type="file"
                 accept={PHOTO_TYPES.join(',')}
@@ -264,13 +278,22 @@ export function RegisterCoffeePage() {
                 disabled={running || steps.photo === 'done'}
                 onChange={(e) => {
                   const f = e.target.files?.[0] ?? null
-                  const p = f ? photoFileProblem(f) : null
-                  setFileProblem(p)
-                  setFile(p ? null : f)
+                  const kind = f ? photoFileKind(f) : null
+                  setRefused(f && kind ? { kind, file: f } : null)
+                  setFile(kind ? null : f)
+                  if (kind) e.target.value = ''
                 }}
               />
               <p className="field__hint" id="bag-photo-hint">JPEG, PNG or WebP up to 10 MB. More photos can be added on the coffee’s page.</p>
-              {fileProblem && <p className="field__error" role="alert">{fileProblem}</p>}
+              {refused && (
+                <PhotoProblem
+                  key={refused.file.name}
+                  kind={refused.kind}
+                  context={{ file: refused.file }}
+                  onPrimary={() => photoInput.current?.click()}
+                  onSecondary={() => setRefused(null)}
+                />
+              )}
             </div>
           </Disclosure>
 
@@ -300,7 +323,23 @@ export function RegisterCoffeePage() {
           </div>
         )}
 
-        {failure && (
+        {failure?.step === 'photo' && (
+          <PhotoProblem
+            kind="registerPartial"
+            level="h2"
+            context={{ coffeeName: savedCoffee!.name, hasBag: withBag }}
+            pending={running}
+            onPrimary={() => void run(plan())}
+            onSecondary={() => navigate('/')}
+          >
+            {/* A file that can never be stored needs more than another try. */}
+            {!['network', 'busy', 'server'].includes(uploadProblem(failure.error)) && (
+              <p>{problemCopy(uploadProblem(failure.error), { file: file ?? undefined, message: errorMessage(failure.error) }).fix}</p>
+            )}
+          </PhotoProblem>
+        )}
+
+        {failure && failure.step !== 'photo' && (
           <div className="form-banner" role="alert">
             {coffeeSaved ? (
               <>

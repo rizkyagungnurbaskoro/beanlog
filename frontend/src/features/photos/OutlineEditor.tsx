@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useId, useRef, useState, type PointerEvent } from 'react'
-import { errorMessage } from '../../api/client'
+import { ApiError, errorMessage } from '../../api/client'
 import { photos } from '../../api/endpoints'
 import type { Photo } from '../../api/types'
 import { Button } from '../../components/Button'
@@ -10,6 +10,8 @@ import { bagSize, portraitWidth } from '../shelf/bagHeight'
 import type { FlavourFamily } from '../shelf/flavourFamily'
 import { DEFAULT_OUTLINE, moveByKey, nearestPoint, outlineUsable, placePoint, POINT_NAMES, type Point } from './photoOutline'
 import { cachePhoto } from './useBagPicture'
+import { PhotoProblem } from './PhotoProblem'
+import { probePhoto } from './probePhoto'
 
 const percent = (value: number) => `${Math.round(value * 1000) / 10}%`
 const where = (name: string, { x, y }: Point) => `${name}, ${percent(x)} across, ${percent(y)} down`
@@ -18,7 +20,7 @@ const where = (name: string, { x, y }: Point) => `${name}, ${percent(x)} across,
  * Six points pulled to the edges of one bag, by pointer or with the arrow keys
  * (Shift moves further). Nothing is stored until the caller takes them.
  */
-export function OutlineFitter({ src, initial, coffeeName, purchasedMg, family, saveLabel, cancelLabel, pending = false, error, onSave, onCancel, onRemove }: {
+export function OutlineFitter({ src, initial, coffeeName, purchasedMg, family, saveLabel, cancelLabel, pending = false, error, onSave, onCancel, onRemove, onBroken }: {
   src: string
   initial: Point[] | null
   coffeeName: string
@@ -31,6 +33,8 @@ export function OutlineFitter({ src, initial, coffeeName, purchasedMg, family, s
   onSave: (outline: Point[]) => void
   onCancel: () => void
   onRemove?: () => void
+  /** The image did not load. */
+  onBroken?: () => void
 }) {
   // Until a point is moved the outline follows the stored one, should that change.
   const [edited, setOutline] = useState<Point[] | null>(null)
@@ -89,6 +93,12 @@ export function OutlineFitter({ src, initial, coffeeName, purchasedMg, family, s
   // Sharp enough for the coffee page header on a screen with two pixels per CSS pixel.
   const across = Math.round((Math.max(...outline.map((p) => p.x)) - Math.min(...outline.map((p) => p.x))) * naturalWidth)
   const soft = naturalWidth > 0 && outlineUsable(outline) && across < 2 * portraitWidth(purchasedMg)
+  const crossed = refused && !outlineUsable(outline)
+  const reset = () => {
+    setRefused(false)
+    setOutline(DEFAULT_OUTLINE)
+    setMoved('Outline reset')
+  }
   const shape = outline.map((p) => `${p.x * 100},${p.y * 100}`).join(' ')
 
   return (
@@ -101,7 +111,7 @@ export function OutlineFitter({ src, initial, coffeeName, purchasedMg, family, s
         <div className="outline-editor__stage">
           <div className="outline-editor__work">
             <div className="outline-editor__frame" ref={frame}>
-              <img src={src} alt={`Photo of ${coffeeName} being outlined`} onError={() => setBroken(true)} onLoad={(event) => setNaturalWidth(event.currentTarget.naturalWidth)} />
+              <img src={src} alt={`Photo of ${coffeeName} being outlined`} onError={() => { setBroken(true); onBroken?.() }} onLoad={(event) => setNaturalWidth(event.currentTarget.naturalWidth)} />
               <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
                 <path className="outline-editor__outside" fillRule="evenodd" d={`M0 0H100V100H0Z M${shape}Z`} />
                 <polygon points={shape} />
@@ -148,16 +158,22 @@ export function OutlineFitter({ src, initial, coffeeName, purchasedMg, family, s
           It will look soft when shown large. A closer photo is sharper, but you can use this one.
         </p>
       )}
-      {refused && !outlineUsable(outline) && (
-        <p className="field__error" role="alert">These points don’t outline a bag: some cross, line up or sit on each other. Move them to its edges, then save.</p>
+      {crossed && (
+        <PhotoProblem
+          kind="crossed"
+          level="h3"
+          onPrimary={reset}
+          onSecondary={() => {
+            setRefused(false)
+            frame.current?.querySelector?.('button')?.focus()
+          }}
+        />
       )}
       {Boolean(error) && <p className="form-banner" role="alert">{errorMessage(error)}</p>}
       <div className="outline-editor__actions">
         <Button variant="primary" disabled={broken} pending={pending} onClick={() => (outlineUsable(outline) ? submit(() => onSave(outline)) : setRefused(true))}>{saveLabel}</Button>
         <Button variant="quiet" disabled={pending} onClick={onCancel}>{cancelLabel}</Button>
-        <Button variant="quiet" disabled={broken || pending} onClick={() => { setOutline(DEFAULT_OUTLINE); setMoved('Outline reset') }}>
-          Reset the outline
-        </Button>
+        {!crossed && <Button variant="quiet" disabled={broken || pending} onClick={reset}>Reset the outline</Button>}
         {onRemove && (
           <Button variant="quiet" disabled={pending} onClick={() => submit(onRemove)}>Use the drawn bag</Button>
         )}
@@ -167,7 +183,7 @@ export function OutlineFitter({ src, initial, coffeeName, purchasedMg, family, s
 }
 
 /** The fitter for a photo already stored. */
-export function OutlineEditor({ photo, draft, coffeeName, purchasedMg, family, onClose }: {
+export function OutlineEditor({ photo, draft, coffeeName, purchasedMg, family, onClose, onShowCurrent, onAddNew }: {
   photo: Photo
   /** Points fitted before the upload that could not be saved with it. */
   draft?: Point[]
@@ -175,7 +191,10 @@ export function OutlineEditor({ photo, draft, coffeeName, purchasedMg, family, o
   purchasedMg: number | undefined
   family: FlavourFamily
   onClose: () => void
+  onShowCurrent?: () => void
+  onAddNew?: () => void
 }) {
+  const [gone, setGone] = useState(false)
   const qc = useQueryClient()
   const { notify } = useToast()
   // The answer to a save may arrive after another photo's editor has taken this one's place.
@@ -195,8 +214,12 @@ export function OutlineEditor({ photo, draft, coffeeName, purchasedMg, family, o
       if (mounted.current) onClose()
     },
   })
+  if (gone || (save.error instanceof ApiError && save.error.status === 404)) {
+    return <PhotoProblem kind="removed" onPrimary={onShowCurrent ?? onClose} onSecondary={onAddNew ?? onClose} />
+  }
   return (
     <OutlineFitter
+      onBroken={() => void probePhoto(photo).then((kind) => mounted.current && setGone(kind === 'removed'))}
       src={photo.file_url}
       initial={draft ?? photo.outline}
       coffeeName={coffeeName}
