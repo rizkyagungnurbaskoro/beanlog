@@ -199,7 +199,9 @@ export function uploadFile<T>(
       // an upload rejected for an expired token stored nothing: safe to send again once
       if (retried) return reject(error)
       void recover(error.status, error.code, path, startedIn).then((ok) => {
-        if (!ok) return reject(error)
+        // A refresh that ended the session is a sign-out, not the expired token the upload met.
+        const ended = error.code === 'access_expired' && identityEpoch() !== startedIn
+        if (!ok) return reject(ended ? new ApiError(401, 'session_ended', error.message) : error)
         onProgress?.(0) // the replacement request has sent nothing yet
         uploadFile<T>(path, file, onProgress, signal, true).then(resolve, reject)
       })

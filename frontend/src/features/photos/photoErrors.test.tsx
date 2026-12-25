@@ -177,6 +177,73 @@ describe('photoErrors in the uploader', () => {
     await view.done()
   })
 
+  it('asks which photo is the duplicate rather than guessing by name', async () => {
+    const older = { ...stored, id: 3, original_filename: 'bag.jpg' }
+    const fetch = vi.fn(async (_: unknown, init?: RequestInit) =>
+      json(init?.method === 'PATCH' ? older : { items: [older, { ...stored, id: 9 }] }))
+    vi.stubGlobal('fetch', fetch)
+    answers = [[409, { code: 'photo_duplicate', detail: 'Already' }]]
+    const view = await uploader()
+    await view.choose(jpeg())
+    await view.press('Upload photo')
+    await view.press('Put it on the shelf')
+    const patches = () => fetch.mock.calls.filter(([, init]) => init?.method === 'PATCH')
+    expect(patches()).toHaveLength(0)
+    const choice = view.host.all('button').find((b) => b.getAttribute('aria-label') === 'Put photo 1 on the shelf')!
+    await act(async () => props(choice).onClick())
+    await settle()
+    expect(patches().map(([url]) => url)).toEqual(['/api/v1/photos/3'])
+    await view.done()
+  })
+
+  it('writes no outline on a guess when a lost upload could be either of two photos', async () => {
+    const fetch = vi.fn(async () => json({ items: [stored, { ...stored, id: 9 }] }))
+    vi.stubGlobal('fetch', fetch)
+    answers = [[0, null], [409, { code: 'photo_duplicate', detail: 'Already' }]]
+    const view = await page(({ uploaded }) => (
+      <PhotoUploader coffeeId={1} coffeeName="Misty Valley" bags={[]} family="berry" another={false} onUploaded={uploaded} />
+    ))
+    await view.press('Add a photo of the bag')
+    await view.choose(jpeg())
+    await view.press('Fit the outline')
+    await view.press('Use this bag')
+    await view.press('Try again')
+    expect(fetch.mock.calls).toHaveLength(1) // the list was read, nothing was written
+    expect(view.uploaded).not.toHaveBeenCalled()
+    expect(view.notify).toHaveBeenCalledWith(expect.stringContaining('outline was not saved'), 'error')
+    await view.done()
+  })
+
+  it('keeps the chosen file while room is made for an eleventh photo', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => json({ items: [stored] })))
+    answers = [[409, { code: 'photo_limit_reached', detail: 'Full' }], [201, stored]]
+    const view = await uploader()
+    const file = jpeg()
+    await view.choose(file)
+    await view.press('Upload photo')
+    await view.press('Pick one to delete')
+    expect(view.headline()).toBeUndefined()
+    expect(view.host.textContent).toContain('bag.jpg')
+    await view.press('Upload photo')
+    expect(view.uploaded).toHaveBeenCalledWith(stored, null)
+    await view.done()
+  })
+
+  it.each([
+    ['ends the session', 401, 'Sign in to finish', true],
+    ['cannot be reached', 500, 'The upload stopped at 62%', false],
+  ])('when the refresh of an expired token %s', async (_, status, expected, held) => {
+    vi.stubGlobal('localStorage', { getItem: () => null, setItem() {}, removeItem() {} })
+    vi.stubGlobal('fetch', vi.fn(async () => json({}, status)))
+    answers = [[401, { code: 'access_expired', detail: 'Expired' }]]
+    const view = await uploader()
+    await view.choose(jpeg())
+    await view.press('Upload photo')
+    expect(view.headline()).toBe(expected)
+    expect(pendingUpload() !== null).toBe(held)
+    await view.done()
+  })
+
   it('shows a duplicate on a first attempt as one, and puts it on the shelf', async () => {
     const fetch = vi.fn(async (_: unknown, init?: RequestInit) => json(init?.method === 'PATCH' ? stored : { items: [stored] }))
     vi.stubGlobal('fetch', fetch)

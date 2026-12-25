@@ -308,3 +308,25 @@
   flex-wrap: wrap;
   gap: var(--space-4);
 }
+.photo-problem__choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+.photo-problem__choices p {
+  flex-basis: 100%;
+}
+.photo-problem__choices button {
+  min-width: var(--tap);
+  min-height: var(--tap);
+  padding: 0;
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-surface-sunken);
+  cursor: pointer;
+}
+.photo-problem__choices img {
+  display: block;
+  width: 5rem;
+  aspect-ratio: 4 / 5;
+  object-fit: cover;
+}

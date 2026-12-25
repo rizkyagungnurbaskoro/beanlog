@@ -106,12 +106,6 @@ interface Attempt {
   bagId: string
 }
 
-/** The stored photo that came from this file, newest first. */
-async function storedPhoto(coffeeId: number, name: string): Promise<Photo | undefined> {
-  const { items } = await photos.list(coffeeId)
-  const named = items.filter((p) => p.original_filename === name.trim())
-  return named.sort((a, b) => b.id - a.id)[0] ?? (items.length === 1 ? items[0] : undefined)
-}
 
 /** Choose (or drop) a photo, then watch the bag fill while it uploads. Server validation remains authoritative. */
 export function PhotoUploader({ coffeeId, coffeeName, bags, family, another, onUploaded, disabled, openerRef, onPickDelete }: UploadProps) {
@@ -129,6 +123,8 @@ export function PhotoUploader({ coffeeId, coffeeName, bags, family, another, onU
   // A file whose first attempt may have arrived: its "duplicate" answer is a success.
   const unsure = useRef<File | null>(null)
   const account = useContext(AuthContext)?.state.account.public_id
+  /** The photos to pick the duplicate from, when there is more than one it could be. */
+  const [choices, setChoices] = useState<Photo[] | null>(null)
   const [kind, setKind] = useState<PhotoKind>('package')
   const [bagId, setBagId] = useState('')
   const [progress, setProgress] = useState(0)
@@ -175,8 +171,10 @@ export function PhotoUploader({ coffeeId, coffeeName, bags, family, another, onU
       } catch (error) {
         const problem = uploadProblem(error)
         if (problem === 'duplicate' && unsure.current === file) {
-          const photo = await storedPhoto(coffeeId, file.name).catch(() => undefined)
-          if (photo) return saveOutline(photo, outline)
+          // The server does not say which photo matched, and names repeat: only a lone photo is certain.
+          const items = await photos.list(coffeeId).then((list) => list.items, () => [])
+          if (items.length === 1) return saveOutline(items[0], outline)
+          return { photo: null, unsaved: outline }
         }
         if (problem === 'limit') refresh() // the list here is behind
         if (maybeStored(error) || (error as Error).name === 'AbortError') unsure.current = file
@@ -190,11 +188,12 @@ export function PhotoUploader({ coffeeId, coffeeName, bags, family, another, onU
     // Offline the send fails at once. A queued one would start later, out of Stop's reach.
     networkMode: 'always',
     onSuccess: ({ photo, unsaved }) => {
-      if (unsaved) notify('Photo added, but its outline was not saved. Save it again below.', 'error')
-      else notify('Photo added')
+      if (!unsaved) notify('Photo added')
+      else if (photo) notify('Photo added, but its outline was not saved. Save it again below.', 'error')
+      else notify('Photo added, but its outline was not saved. Put that photo on the shelf, then fit it again.', 'error')
       close()
       refresh()
-      onUploaded(photo, unsaved)
+      if (photo) onUploaded(photo, unsaved)
     },
     onError: (error) => {
       if (error.name !== 'AbortError') return
@@ -205,24 +204,30 @@ export function PhotoUploader({ coffeeId, coffeeName, bags, family, another, onU
       refresh() // the server may already have had the whole file
     },
   })
+  const shelved = (photo: Photo) => {
+    notify(photo.is_primary ? 'It is already on your shelf' : 'Shelf photo changed')
+    close()
+    refresh()
+  }
   const shelve = useMutation({
-    mutationFn: async (name: string) => {
-      const photo = await storedPhoto(coffeeId, name)
-      if (photo && !photo.is_primary) await photos.update(photo.id, { is_primary: true })
-      return photo
+    mutationFn: async (picked: Photo | null) => {
+      let photo = picked
+      if (!photo) {
+        const { items } = await photos.list(coffeeId)
+        if (items.length !== 1) return { photo: null, items }
+        photo = items[0]
+      }
+      if (!photo.is_primary) await photos.update(photo.id, { is_primary: true })
+      return { photo, items: [] }
     },
     networkMode: 'always',
-    onSuccess: (photo) => {
-      if (!photo) return notify('Find it in the photos above and choose Put on the shelf.', 'error')
-      notify(photo.is_primary ? 'It is already on your shelf' : 'Shelf photo changed')
-      close()
-      refresh()
-    },
+    onSuccess: ({ photo, items }) => (photo ? shelved(photo) : setChoices(items)),
     onError: (e) => notify(errorMessage(e), 'error'),
   })
 
   function choose(f: File | undefined) {
     upload.reset()
+    setChoices(null)
     setProgress(0)
     const kind = f ? photoFileKind(f) : null
     setRefused(f && kind ? { kind, file: f } : null)
@@ -293,10 +298,10 @@ export function PhotoUploader({ coffeeId, coffeeName, bags, family, another, onU
   const retrying = failure === 'network' || failure === 'busy' || failure === 'server' || failure === 'signedOut' || failure === 'other'
   function onPrimary() {
     if (retrying) return void (file && send(file, outline))
-    if (failure === 'duplicate') return void (file && shelve.mutate(file.name))
+    if (failure === 'duplicate') return shelve.mutate(null)
     if (failure !== 'limit') return pick()
-    close()
-    refocus.current = false // the focus goes to a delete button, not back to the uploader
+    // Only the message goes: the file and its outline wait for the room to be made.
+    upload.reset()
     onPickDelete?.()
   }
   function onSecondary() {
@@ -372,7 +377,18 @@ export function PhotoUploader({ coffeeId, coffeeName, bags, family, another, onU
               pending={shelve.isPending}
               onPrimary={onPrimary}
               onSecondary={onSecondary}
-            />
+            >
+              {failure === 'duplicate' && choices && (
+                <div className="photo-problem__choices" role="group" aria-label="Which photo is it?">
+                  <p>Which one is it? Choose it to put it on the shelf.</p>
+                  {choices.map((p, i) => (
+                    <button key={p.id} type="button" disabled={shelve.isPending} aria-label={`Put photo ${i + 1} on the shelf`} onClick={() => shelve.mutate(p)}>
+                      <img src={p.file_url} alt="" />
+                    </button>
+                  ))}
+                </div>
+              )}
+            </PhotoProblem>
           ) : (
             <>
               <h3 ref={takeFocus} tabIndex={-1}>{title}</h3>
