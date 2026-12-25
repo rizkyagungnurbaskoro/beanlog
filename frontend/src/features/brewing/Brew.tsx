@@ -1,9 +1,9 @@
-// Start a brew, run it (timer + steps), complete it (exactly-once deduction), review it.
+// Start a brew, run it (timer + steps, saving in BrewSaveForm), then its record and review.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import {
-  brews, experiments, recipes, type Objective, type ObjectiveResult, type ReviewInput, type Session, type SessionComplete, type SessionResult,
+  brews, experiments, recipes, type Objective, type ObjectiveResult, type ReviewInput, type Session, type SessionResult,
 } from '../../api/brewing'
 import { ApiError, errorMessage } from '../../api/client'
 import { bags as bagsApi } from '../../api/endpoints'
@@ -18,12 +18,13 @@ import { useToast } from '../../components/toast-context'
 import { formatDateTime, formatGrams, mgToGramsInput, parseGramsToMg } from '../../lib/format'
 import { fieldError, ledgerErrorMessage, useLedgerMutation } from '../../lib/hooks'
 import {
-  INTENSITY_WORDS, METHOD_LABELS, OBJECTIVE_LABELS, RESULT_LABELS, SENSORY, durationInput, formatDuration, objectiveLabel,
-  parseDuration, parseTemp, ratioText, type SensoryKey,
+  INTENSITY_WORDS, METHOD_LABELS, OBJECTIVE_LABELS, RESULT_LABELS, SENSORY, formatDuration, objectiveLabel,
+  type SensoryKey,
 } from './brewFormat'
 import { BagRest, BrewTimer, DraftMeta } from './BrewTimer'
-import { BrewTicket, EquipmentSelect, ParametersForm, SessionStatusMark, StepTimeline, StepsList, Verdict } from './parts'
-import { EMPTY_PARAMS, invalidateBrewing, paramsFromDraft, useEquipment, useParamDraft, validateParams, type Errors, useCoffeeOptions } from './params'
+import { BrewTicket, ParametersForm, SessionStatusMark, StepTimeline, StepsList, Verdict } from './parts'
+import { EMPTY_PARAMS, invalidateBrewing, paramsFromDraft, useParamDraft, validateParams, type Errors, useCoffeeOptions } from './params'
+import { BagFigure, DraftWorkspace } from './BrewSaveForm'
 import './brewing.css'
 
 function Banner({ error }: { error: unknown }) {
@@ -273,152 +274,26 @@ function Timer({ session, onUse, children }: { session: Session; onUse: (seconds
 
 // --- session page --------------------------------------------------------------------------
 
-interface ActualDraft {
-  dose: string; water: string; temp: string; grind: string; time: string
-  brewer: string; grinder: string; filter: string; water_note: string; observations: string
-}
-
-function actualFrom(s: Session): ActualDraft {
-  const g = (v: number | null) => (v === null ? '' : mgToGramsInput(v))
-  return {
-    dose: g(s.dose_mg ?? s.planned_dose_mg), water: g(s.water_mg ?? s.planned_water_mg),
-    temp: String(s.water_temp_c ?? s.planned_temp_c ?? ''), grind: s.grind_setting ?? s.planned_grind_setting ?? '',
-    time: durationInput(s.brew_time_s ?? null), brewer: s.brewer_id ? String(s.brewer_id) : '',
-    grinder: s.grinder_id ? String(s.grinder_id) : '', filter: s.filter_id ? String(s.filter_id) : '',
-    water_note: s.water_note ?? '', observations: s.observations ?? '',
-  }
-}
-
-function validateActual(a: ActualDraft): Errors {
-  const e: Errors = {}
-  const dose = parseGramsToMg(a.dose)
-  if (!a.dose.trim()) e.dose = 'Enter the dose you actually used — it is deducted from the bag.'
-  else if (dose === null || dose <= 0) e.dose = 'Enter grams, e.g. 15 or 15.2.'
-  if (a.water.trim() && !parseGramsToMg(a.water)) e.water = 'Enter grams, e.g. 250.'
-  if (a.temp.trim() && parseTemp(a.temp) === null) e.temp = 'Whole degrees from 0 to 100.'
-  if (a.time.trim() && !parseDuration(a.time)) e.time = 'Use m:ss or seconds.'
-  return e
-}
-
-function completionBody(a: ActualDraft): SessionComplete {
-  const n = (s: string) => (s ? Number(s) : null)
-  return {
-    dose_mg: parseGramsToMg(a.dose) ?? 0,
-    water_mg: a.water.trim() ? parseGramsToMg(a.water) : null,
-    water_temp_c: a.temp.trim() ? parseTemp(a.temp) : null,
-    grind_setting: a.grind.trim() || null,
-    brew_time_s: a.time.trim() ? parseDuration(a.time) : null,
-    brewer_id: n(a.brewer), grinder_id: n(a.grinder), filter_id: n(a.filter),
-    water_note: a.water_note.trim() || null, observations: a.observations.trim() || null,
-  }
-}
-
-function DraftWorkspace({ s, onCompleted, meta, below }: {
-  s: Session
-  onCompleted: (r: SessionResult) => void
-  meta: ReactNode
-  /** Sits between the timer and the form. */
-  below: ReactNode
-}) {
-  const qc = useQueryClient()
-  const navigate = useNavigate()
-  const { notify } = useToast()
-  const equipment = useEquipment(true)
-  const [a, setA] = useState<ActualDraft>(() => actualFrom(s))
-  const [errors, setErrors] = useState<Errors>({})
-  const set = (patch: Partial<ActualDraft>) => setA((prev) => ({ ...prev, ...patch }))
-  const complete = useLedgerMutation(
-    (body: SessionComplete, key: string) => brews.complete(s.id, body, key),
-    (result) => {
-      onCompleted(result)
-      invalidateBrewing(qc)
-      notify(`Brew completed, ${formatGrams(result.session.deducted_mg)} deducted`)
-    },
-  )
-  const saveDraft = useMutation({
-    mutationFn: () => {
-      const b = completionBody(a)
-      return brews.update(s.id, { ...b, dose_mg: a.dose.trim() ? b.dose_mg : undefined })
-    },
-    onSuccess: () => { invalidateBrewing(qc); notify('Draft saved') },
-  })
-  const discard = useMutation({
-    mutationFn: () => brews.remove(s.id),
-    onSuccess: () => { invalidateBrewing(qc); notify('Draft discarded'); navigate('/lab') },
-    onError: (e) => notify(errorMessage(e), 'error'),
-  })
-  // A conflict (already completed elsewhere, stock changed) means the shown state is stale.
-  useEffect(() => {
-    if (complete.error instanceof ApiError && complete.error.kind === 'conflict') invalidateBrewing(qc)
-  }, [complete.error, qc])
-
-  const dose = parseGramsToMg(a.dose)
-  const short = dose !== null && dose > s.bag.remaining_weight_mg
-  function submit(event: FormEvent) {
-    event.preventDefault()
-    const e = validateActual(a)
-    setErrors(e)
-    if (Object.values(e).some(Boolean)) return
-    complete.mutate(completionBody(a))
-  }
-  const err = (f: string, server = f) => errors[f] ?? fieldError(complete.error, server)
+/** Figures come from the brew as it is now, so a corrected dose is shown corrected. */
+function Confirmation({ s, warnings, earlierDoseMg }: { s: Session; warnings: SessionResult['warnings']; earlierDoseMg: number | null }) {
+  const left = s.bag.remaining_weight_mg
+  // Saving leaves the page scrolled down at the old form: bring the result and its bag into view.
+  const panel = useRef<HTMLElement>(null)
+  useEffect(() => { panel.current?.focus() }, [])
   return (
-    <div className="brew-workspace">
-      <Timer session={s} onUse={(sec) => set({ time: durationInput(sec) })}>{meta}</Timer>
-      {below}
-      <form className="panel" onSubmit={submit} noValidate aria-labelledby="actual-h">
-        <div className="panel__head"><h2 id="actual-h">Actual brew</h2><span className="muted">Planned values are prefilled; change what differed.</span></div>
-        <div className="panel__body">
-          <Banner error={complete.error} />
-          <div className="form-grid">
-            <Field label="Coffee used" required unit="g" error={err('dose', 'dose_mg')}
-              hint={<>Planned {s.planned_dose_mg ? formatGrams(s.planned_dose_mg) : '—'}, bag has <span className="num">{formatGrams(s.bag.remaining_weight_mg)}</span></>}>
-              <input className="input num" inputMode="decimal" value={a.dose} onChange={(e) => set({ dose: e.target.value })} />
-            </Field>
-            <Field label="Water" unit="g" error={err('water', 'water_mg')} hint={ratioText(dose, parseGramsToMg(a.water)) ? `Ratio ${ratioText(dose, parseGramsToMg(a.water))}` : undefined}>
-              <input className="input num" inputMode="decimal" value={a.water} onChange={(e) => set({ water: e.target.value })} />
-            </Field>
-            <Field label="Water temperature" unit="°C" error={err('temp', 'water_temp_c')}>
-              <input className="input num" inputMode="numeric" value={a.temp} onChange={(e) => set({ temp: e.target.value })} />
-            </Field>
-            <Field label="Brew time" error={err('time', 'brew_time_s')} hint="m:ss — or use the timer">
-              <input className="input num" value={a.time} onChange={(e) => set({ time: e.target.value })} />
-            </Field>
-            <Field label="Grind setting" hint={s.grinder_name ? `On ${s.grinder_name}` : undefined}>
-              <input className="input" maxLength={200} value={a.grind} onChange={(e) => set({ grind: e.target.value })} />
-            </Field>
-            <EquipmentSelect category="grinder" label="Grinder" value={a.grinder} onChange={(v) => set({ grinder: v })} list={equipment.data} />
-            <EquipmentSelect category="brewer" label="Brewer" value={a.brewer} onChange={(v) => set({ brewer: v })} list={equipment.data} />
-            <EquipmentSelect category="filter" label="Filter" value={a.filter} onChange={(v) => set({ filter: v })} list={equipment.data} />
-            <Field label="Observations" className="span-all" hint="Drawdown, bed, anything unusual. Tasting goes in the review.">
-              <textarea className="textarea" rows={2} maxLength={5000} value={a.observations} onChange={(e) => set({ observations: e.target.value })} />
-            </Field>
-          </div>
-          {short && <p className="form-banner form-banner--warn">That is more than the bag holds ({formatGrams(s.bag.remaining_weight_mg)}). Completing will be refused; use another bag or a smaller dose.</p>}
-          <div className="form-actions">
-            <Button variant="danger" onClick={() => discard.mutate()} pending={discard.isPending} disabled={complete.isPending}>Discard draft</Button>
-            <Button onClick={() => saveDraft.mutate()} pending={saveDraft.isPending} disabled={complete.isPending}>Save draft</Button>
-            <Button type="submit" variant="primary" pending={complete.isPending}>{retryLabel(complete.error, dose ? `Complete brew and deduct ${formatGrams(dose)}` : 'Complete brew')}</Button>
-          </div>
-          {saveDraft.isError && <p className="field__error" role="alert">{errorMessage(saveDraft.error)}</p>}
-        </div>
-      </form>
-    </div>
-  )
-}
-
-function Confirmation({ result }: { result: SessionResult }) {
-  const s = result.session
-  return (
-    <section className="panel confirmation" aria-labelledby="done-h" role="status">
+    <section ref={panel} tabIndex={-1} className="panel confirmation" aria-labelledby="done-h" role="status">
       <div className="panel__head"><h2 id="done-h">Brew recorded</h2></div>
-      <div className="panel__body">
-        <p className="num confirmation__line">
-          <strong>{formatGrams(s.deducted_mg)}</strong> deducted from <Link to={`/bags/${s.bag.id}`} className="link">bag #{s.bag.id}</Link>
-          {' · '}<strong>{formatGrams(result.bag_remaining_weight_mg)}</strong> left (confirmed by the server)
-        </p>
-        {result.warnings.map((w) => <p key={w.code} className="muted">{w.detail}</p>)}
-        <p><a href="#review" className="link">Review this brew below</a></p>
+      <div className="panel__body confirmation__body">
+        <BagFigure s={s} leftMg={left} fromMg={left + s.deducted_mg} />
+        <div>
+          <p className="num confirmation__line">
+            <strong>{formatGrams(left)}</strong> left in <Link to={`/bags/${s.bag.id}`} className="link">bag #{s.bag.id}</Link>,{' '}
+            <strong>{formatGrams(s.deducted_mg)}</strong> taken off
+          </p>
+          {earlierDoseMg !== null && earlierDoseMg === s.dose_mg && <p>An earlier attempt had already saved this brew with {formatGrams(earlierDoseMg)}. Use “Correct dose” if that is wrong.</p>}
+          {warnings.map((w) => <p key={w.code} className="muted">{w.detail}</p>)}
+          <p><a href="#review" className="link">Review this brew below</a></p>
+        </div>
       </div>
     </section>
   )
@@ -625,17 +500,26 @@ export function SessionPage() {
   const session = useQuery({ queryKey: ['brew', id], queryFn: () => brews.get(id), enabled: valid })
   const [dialog, setDialog] = useState<'dose' | 'void' | null>(null)
   // Shown only from the server's confirmed completion response, never optimistically.
-  const [confirmed, setConfirmed] = useState<SessionResult | null>(null)
+  const [confirmed, setConfirmed] = useState<{ result: SessionResult; earlierDoseMg: number | null } | null>(null)
+  // The draft being saved. It stays on screen until the save is settled.
+  const [held, setHeld] = useState<Session | null>(null)
+  const holding = held?.id === id ? held : null
   if (!valid) return <EmptyState title="This brew does not exist" action={<ButtonLink to="/lab/brews">Brew history</ButtonLink>} />
-  if (session.isPending) return <LoadingRows rows={6} label="Loading brew" />
-  if (session.isError) return <ErrorState error={session.error} onRetry={() => void session.refetch()} />
-  const s = session.data
+  if (!holding && session.isPending) return <LoadingRows rows={6} label="Loading brew" />
+  // A failed refresh must not replace a brew already on screen, and what was typed into it.
+  const s = holding ?? session.data
+  if (!s) return <ErrorState error={session.error} onRetry={() => void session.refetch()} />
   const g = (v: number | null) => (v === null ? '—' : formatGrams(v))
   const again = `/lab/brew?coffee=${s.coffee_id}&bag=${s.bag.id}${s.recipe_version_id ? `&version=${s.recipe_version_id}` : ''}`
   const bag = <BagContext s={s} />
   // A draft is the brew being run: the timer surface carries the title.
   if (s.status === 'draft') {
-    return <DraftWorkspace key={s.updated_at} s={s} onCompleted={setConfirmed} meta={<DraftMeta s={s} />} below={<><StepTimeline steps={s.steps} />{bag}</>} />
+    return (
+      <DraftWorkspace key={s.id} s={s} below={<><StepTimeline steps={s.steps} />{bag}</>}
+        timer={(onUse) => <Timer session={s} onUse={onUse}><DraftMeta s={s} /></Timer>}
+        onHold={setHeld} onRelease={() => setHeld(null)}
+        onCompleted={(result, earlierDoseMg) => setConfirmed({ result, earlierDoseMg })} />
+    )
   }
   return (
     <>
@@ -649,11 +533,11 @@ export function SessionPage() {
         {s.objective && <> · aiming for {objectiveLabel(s.objective, s.objective_text)}</>}
         {' · '}{formatDateTime(s.brewed_at)}
       </PageHeader>
+      {confirmed?.result.session.id === s.id && s.status === 'completed' && <Confirmation s={s} warnings={confirmed.result.warnings} earlierDoseMg={confirmed.earlierDoseMg} />}
       <BrewTicket s={s} />
       <StepTimeline steps={s.steps} />
       <Verdict review={s.review} />
       {bag}
-          {confirmed?.session.id === s.id && <Confirmation result={confirmed} />}
           <section className="panel" aria-labelledby="pa-h">
             <div className="panel__head">
               <h2 id="pa-h">Planned and actual</h2>

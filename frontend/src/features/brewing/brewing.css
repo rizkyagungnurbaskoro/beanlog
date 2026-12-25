@@ -86,7 +86,7 @@ tr.is-different th, tr.is-different td { background: var(--color-accent-soft); }
 .brew-workspace .bag-context, .brew-workspace .step-timeline { margin-bottom: 0; }
 .brew-workspace :is(.bag-context__facts, .brew-stage__meta) a { display: inline-flex; align-items: center; min-width: var(--tap); min-height: var(--tap); overflow-wrap: anywhere; }
 .brew-now { display: none; }
-.brew-workspace > form :is(.btn, .input, .select) { min-height: var(--tap); }
+.brew-workspace form :is(.btn, .input, .select) { min-height: var(--tap); }
 .bag-context { margin-bottom: var(--space-5); }
 .bag-context p { margin: 0 0 var(--space-1); }
 .bag-context__facts { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-4); }

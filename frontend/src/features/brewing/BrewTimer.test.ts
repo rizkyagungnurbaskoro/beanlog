@@ -81,7 +81,7 @@ describe('BrewTimer', () => {
     expect(css).toMatch(/\.brew-now \{[^}]*max-height: 30vh;\s*overflow-y: auto/)
     expect(css).toMatch(/\.brew-stage \{[^}]*overflow-wrap: anywhere/)
     expect(css).toMatch(/\.brew-stage p \{[^}]*min-width: 0/)
-    expect(css).toContain('.brew-workspace > form :is(.btn, .input, .select) { min-height: var(--tap); }')
+    expect(css).toContain('.brew-workspace form :is(.btn, .input, .select) { min-height: var(--tap); }')
   })
 
   it('keeps every step on the page, to the second past an hour', () => {
