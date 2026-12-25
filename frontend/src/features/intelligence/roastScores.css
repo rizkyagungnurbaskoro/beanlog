@@ -16,6 +16,7 @@
 .rs-bag { flex: none; width: 20px; height: 30px; margin-bottom: -2px; border-radius: 2px 2px 0 0; }
 .rs-coffee__text { display: grid; flex: 1 1 5rem; min-width: 0; font-size: var(--text-xs); line-height: var(--leading-tight); overflow-wrap: anywhere; padding-bottom: var(--space-1); }
 .rs-coffee__text span { color: var(--color-text-muted); }
+.rs-gap .link { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; }
 .rs-gap { margin: var(--space-3) 0 0; max-width: 70ch; font-size: var(--text-sm); color: var(--color-text-muted); }
 
 .rs-notes { margin-bottom: var(--space-8); }

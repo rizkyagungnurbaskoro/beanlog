@@ -41,7 +41,9 @@ const lower = (label: string) => label.toLowerCase()
 /** An average in tenths, rounded exactly as it is printed, so words and columns agree. */
 const printed = (average: number) => Math.round(Number(average.toFixed(1)) * 10)
 
-function headline(groups: RoastGroup[]): string | null {
+function headline(groups: RoastGroup[], unplaced: number): string | null {
+  // A scored coffee on no roast here ("Light roast") could reverse any lean, so none is stated.
+  if (unplaced) return null
   const compared = groups.filter((g) => g.coffees.length >= MIN_PER_ROAST)
   if (compared.length < 2) return null
   // Compared as printed, to one decimal, so two equal-looking averages never make a lean.
@@ -59,7 +61,7 @@ function headline(groups: RoastGroup[]): string | null {
 }
 
 /** `lean` is false when no finding is on screen for the words to refer to. */
-function sampleNote(groups: RoastGroup[], claimed: boolean, lean = claimed): string {
+function sampleNote(groups: RoastGroup[], unplaced: number, claimed: boolean, lean = claimed): string {
   const counts = groups.map((g) => g.coffees.length)
   const compared = counts.filter((n) => n >= MIN_PER_ROAST)
   if (counts.reduce((a, b) => a + b, 0) === 1) return 'One coffee is too few to show a pattern.'
@@ -71,7 +73,9 @@ function sampleNote(groups: RoastGroup[], claimed: boolean, lean = claimed): str
     notes.push(`${even ? `${word(smallest)} per roast` : `As few as ${lower(word(smallest))} on a compared roast`} is a small sample, so ${lean ? 'read it as a lean' : 'the averages may still move'}.`)
   }
   if (compared.length < counts.length) notes.push('A roast with fewer than three coffees is drawn but not compared.')
-  if (!claimed) {
+  if (!claimed && unplaced) {
+    notes.push('No lean is stated while a scored coffee has no recognised roast level.')
+  } else if (!claimed) {
     // As printed, like the headline: a small gap and a zigzag are different findings.
     const tenths = groups.filter((g) => g.coffees.length >= MIN_PER_ROAST).map((g) => printed(g.average))
     notes.push(Math.max(...tenths) - Math.min(...tenths) < MIN_GAP * 10
@@ -98,7 +102,8 @@ export function roastScores(list: Coffee[]) {
   })
   const groups = all.filter((g) => g.coffees.length > 0)
   const placed = groups.reduce((n, g) => n + g.coffees.length, 0)
-  const claim = headline(groups)
+  const unplaced = scored.length - placed
+  const claim = headline(groups, unplaced)
 
   const scores = groups.flatMap((g) => g.coffees.map((c) => c.score))
   const top = Math.max(...scores)
@@ -106,16 +111,16 @@ export function roastScores(list: Coffee[]) {
 
   const gaps: string[] = []
   const emptyRoasts = all.filter((g) => g.coffees.length === 0).map((g) => lower(g.label))
-  if (groups.length && emptyRoasts.length) {
+  // Roast level is free text: an unrecognised one ("Dark roast") may be any of the empty roasts.
+  if (groups.length && emptyRoasts.length && !unplaced) {
     gaps.push(`No scored coffee is ${new Intl.ListFormat('en', { type: 'disjunction' }).format(emptyRoasts)} roast, so nothing is said about ${emptyRoasts.length === 1 ? 'it' : 'them'}.`)
   }
-  const unplaced = scored.length - placed
   if (unplaced) gaps.push(`${some(unplaced, 'scored coffee has', 'scored coffees have')} no recognised roast level and ${unplaced === 1 ? 'is' : 'are'} left off the chart.`)
   const unscored = list.length - scored.length
   if (unscored && scored.length) gaps.push(`${some(unscored, 'coffee has', 'coffees have')} no score yet.`)
 
   const lede = (lean: boolean) => placed
-    ? `${some(placed, 'scored coffee', 'scored coffees')}, ${placed === 1 ? 'standing on the score you gave it' : 'each standing on the score you gave it'}. ${sampleNote(groups, claim !== null, lean)}`
+    ? `${some(placed, 'scored coffee', 'scored coffees')}, ${placed === 1 ? 'standing on the score you gave it' : 'each standing on the score you gave it'}. ${sampleNote(groups, unplaced, claim !== null, lean)}`
     : 'Your coffees by roast level, each on the score you gave it.'
 
   return {
@@ -133,11 +138,41 @@ export function roastScores(list: Coffee[]) {
 
 export type RoastScoresModel = ReturnType<typeof roastScores>
 
+/** Words that only describe a flavour. Anything else unknown could belong to any family. */
+const MODIFIERS = new Set(
+  'a the of hint hints note notes dark brown red green black white yellow golden milk cane ripe fresh juicy raw baked roasted stewed candied bright soft nib nibs zest peel juice jam'.split(' '),
+)
+
+/** The words of a note, in any script, with two-word fruits joined as flavourFamily joins them. */
+const wordsOf = (note: string) =>
+  note.toLowerCase().replace(/\b(passion|stone)[\s-]+fruit/g, '$1fruit').split(/[^\p{L}\p{M}]+/u).filter(Boolean)
+
+/** A word and what its "-y" form may come from: lemony, rosy, plummy, caramelly, chocolatey. */
+function forms(word: string): string[] {
+  if (!word.endsWith('y')) return [word]
+  const stem = word.slice(0, -1)
+  return [word, stem, `${stem}e`, stem.replace(/(.)\1$/, '$1')]
+}
+
 /** Every family a note could mean: "jasmine and lemon" is floral and citrus, not only its last word. */
 function matchedFamilies(note: string): Set<FlavourFamily> {
-  // Two-word fruits are joined first, as flavourFamily does, or splitting would lose them.
-  const joined = note.toLowerCase().replace(/\b(passion|stone)[\s-]+fruit/g, '$1fruit')
-  return new Set([note, ...joined.split(/[^a-z]+/)].map(flavourFamily))
+  return new Set([note, ...wordsOf(note).flatMap(forms)].map(flavourFamily))
+}
+
+/** True when no flavour word knows this. Non-English letters are never guessed at. */
+const unknown = (text: string) => /\P{ASCII}/u.test(text) || [...matchedFamilies(text)].every((f) => f === 'none')
+
+/**
+ * True when any part of a note ("cocoa and jam" has two) names no known family, or holds a
+ * word that is neither a flavour nor a mere modifier. A modifier alone is not a flavour.
+ */
+function partlyUnknown(note: string): boolean {
+  const parts = note.split(/\band\b|\bwith\b|\bor\b|[&/,;+]/i).filter((part) => part.trim())
+  return parts.length === 0 || parts.some((part) => {
+    // A part with no letters, such as an emoji, has no words and so counts as unknown.
+    const words = wordsOf(part)
+    return /\P{ASCII}/u.test(part) || words.every(unknown) || words.some((w) => !MODIFIERS.has(w) && unknown(w))
+  })
 }
 
 /** Every roaster note on the scored coffees, split at HIGH_SCORE and grouped by family. */
@@ -156,7 +191,7 @@ function roasterNotes(scored: Coffee[]) {
   const low = split(false)
   // A family is singled out only when several liked coffees have it and there is something to compare.
   // A note the flavour words don't know could belong to any family, so nothing is ruled out.
-  const only = low.coffees >= MIN_PER_ROAST && !low.chips.some((c) => c.family === 'none')
+  const only = low.coffees >= MIN_PER_ROAST && !low.chips.some((c) => partlyUnknown(c.note))
     ? FAMILIES.filter((f) => f.value !== 'none' && high.holders(f.value) >= MIN_PER_ROAST && !low.mentions(f.value))
         .sort((a, b) => high.holders(b.value) - high.holders(a.value))[0]
     : undefined

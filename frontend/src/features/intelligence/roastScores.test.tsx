@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { MemoryRouter } from 'react-router'
 import { describe, expect, it } from 'vitest'
 import type { Coffee } from '../../api/types'
+import { cssRules, declared } from '../shelf/cssRules.testutil'
 import { IntelOverviewPage } from './Pages'
 import { roastScores, scoredCoffeesQuery } from './roastScores'
 
@@ -133,6 +134,68 @@ describe('scores by roast', () => {
     const liked = [...three('light', [10, 9, 8], 'peach'), ...three('medium', [7, 7, 6], 'cocoa')]
     expect(roastScores(liked).notes.title).toContain('orchard and stone fruit notes only appear')
     expect(roastScores([...liked, coffee('medium', 6, note)]).notes.title).toBe('Roaster notes by score')
+  })
+
+  it.each(['chocolate and magnolia', 'Cocoa & magnolia', 'magnolia/cocoa', 'cocoa with magnolia', 'cocoa, magnolia'])(
+    'rules nothing out when part of a low-scored note is not recognised: %s', (note) => {
+      expect(roastScores([...PICTURE, coffee('medium', 6, note)]).notes.title).toBe('Roaster notes by score')
+    })
+
+  it.each(['lemony caramel', 'Citrusy and cocoa'])('reads the "y" form in a low-scored note: %s', (note) => {
+    const liked = [...three('light', [10, 9, 8], 'lemon'), ...three('medium', [7, 7, 6], 'cocoa')]
+    expect(roastScores(liked).notes.title).toContain('citrus notes only appear')
+    expect(roastScores([...liked, coffee('medium', 6, note)]).notes.title).toBe('Roaster notes by score')
+  })
+
+  it('claims no roast is empty while a scored coffee has a roast it does not recognise', () => {
+    const model = roastScores([...PICTURE, coffee('Dark roast', 6)])
+    expect(model.gaps).toEqual(['One scored coffee has no recognised roast level and is left off the chart.'])
+  })
+
+  it.each([
+    ['jasmine', 'rosy honey'],
+    ['peach', 'plummy cocoa'],
+    ['toffee', 'caramelly chocolate'],
+  ])('reads other "-y" spellings: liked %s, low-scored %s', (liked, low) => {
+    const list = [...three('light', [10, 9, 8], liked), ...three('medium', [7, 7, 6], 'cocoa')]
+    expect(roastScores(list).notes.title).toContain('notes only appear')
+    expect(roastScores([...list, coffee('medium', 6, low)]).notes.title).toBe('Roaster notes by score')
+  })
+
+  it.each(['cocoa; magnolia', 'cocoa + magnolia', 'magnolia honey'])('rules nothing out for an unknown word in %s', (note) => {
+    expect(roastScores([...PICTURE, coffee('medium', 6, note)]).notes.title).toBe('Roaster notes by score')
+  })
+
+  it('still finds the family when low-scored notes only add plain modifiers', () => {
+    const model = roastScores([...PICTURE, coffee('medium', 6, 'dark chocolate', 'brown sugar', 'red apple', 'cacao nib')])
+    expect(model.notes.title).toContain('floral notes only appear')
+  })
+
+  it.each([
+    ['Dark roast', 10],
+    ['Light roast', 2],
+  ])('states no lean while scored "%s" coffees are left off, whatever they score', (roast, score) => {
+    const model = roastScores([...PICTURE, ...three(roast, [score, score, score])])
+    expect(model.title).toBe('Scores by roast')
+    expect(model.lede).toContain('No lean is stated while a scored coffee has no recognised roast level.')
+    expect(model.lede).not.toContain('steady difference')
+    expect(model.lede).not.toContain('read it as a lean')
+  })
+
+  it.each(['cocoa, 茉莉', 'cocoa 茉莉', 'cocoa, pêche', '茉莉', 'cocoa and jam', 'dark, cocoa', 'honey / black', 'cocoa & 🌹', 'cocoa 🌹', '🌹', 'cocoa, 100'])(
+    'rules nothing out for %s', (note) => {
+      expect(roastScores([...PICTURE, coffee('medium', 6, note)]).notes.title).toBe('Roaster notes by score')
+    })
+
+  it('keeps the finding when a modifier sits beside its flavour', () => {
+    const model = roastScores([...PICTURE, coffee('medium', 6, 'strawberry jam', '70% dark chocolate, honey')])
+    expect(model.notes.title).toContain('floral notes only appear')
+  })
+
+  it('gives the Taste DNA link a 44 px target', async () => {
+    const link = declared(await cssRules('../intelligence/roastScores.css'), '.rs-gap .link')
+    expect(link).toContain('min-height: 44px')
+    expect(link).toContain('display: inline-flex')
   })
 
   it('names the flavour family beside its notes', () => {
