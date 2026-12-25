@@ -53,7 +53,7 @@ The dark `--color-text-muted` was not read back from Figma. The dark `--color-bo
 | `--color-crema-ink` | `#8a531f` | `#d9a066` | Accent text on normal surfaces |
 
 ### Shelf and flavour colour
-Used by the shelf (`/`, `/inventory` and a bag's own page).
+Used by the shelf (`/`, `/inventory` and a bag's own page) and the Coffees list.
 
 - Shelf objects: `--shelf-board`, `--bag-tie`, `--bag-ghost` (full size of an opened bag, on espresso), `--bag-ghost-on-light`.
 - Flavour family of the first tasting note, each with a `-ink` label colour: `--flavour-floral|citrus|orchard|berry|dried|sugar|cocoa|spice|none`. Colour is never the only cue: write the note next to it.
@@ -87,6 +87,16 @@ An espresso header in both themes holds the wordmark, five sections (Shelf, Coff
 - Colour is the flavour family of the coffee's first tasting note (`flavourFamily.ts`); unknown or missing notes use `--flavour-none`. The note is written under the bag.
 - The number is days since roast, `?` without a roast date.
 - Each bag is one link to `/bags/:id`. Extra bags scroll sideways inside the shelf, never the page.
+
+## Coffees
+`features/library/LibraryPage` (`/library`) lists every coffee; Roasters and Wishlist stay in the `.sub-nav`.
+
+- The flavour strip filters by the family of the first note; each segment grows with its count and is written with its name and number. Process and stock chips follow. Each is a toggle (`aria-pressed`, one per kind).
+- The address holds the filters (`flavour`, `process`, `stock`, `q`, `roaster`, `country`, `fav`, plus `status` and `sort`). A chosen filter or search adds a history entry, so Back undoes it. Flavour, process and stock are applied in the browser over the whole list; counts are of the searched list.
+- The default order is grouped by region; any other sort is one list.
+- All nine flavour segments always show, with a zero where a family has none, and the strip stays above the message when nothing matches, so a chip never disappears under a press or a focus.
+- Rows have no favorite toggle; it is on the coffee's own page.
+- When filters match nothing, the headline says so, the filters are named and each can be removed.
 
 ## Coffee page
 `features/library/` draws `/coffees/:id`.

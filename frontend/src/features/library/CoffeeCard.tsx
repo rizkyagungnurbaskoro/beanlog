@@ -2,7 +2,7 @@ import { Link } from 'react-router'
 import type { Coffee } from '../../api/types'
 import { CoffeeArtwork } from '../../components/CoffeeArtwork'
 import { Icon } from '../../components/Layout'
-import { catalogueNumber, formatGrams, origin } from '../../lib/format'
+import { catalogueNumber, origin } from '../../lib/format'
 import { LOW_STOCK_FRACTION, stockFraction, stockLine, useFavoriteToggle } from './coffeeHelpers'
 import './library.css'
 
@@ -74,26 +74,5 @@ export function CoffeeCard({ coffee }: { coffee: Coffee }) {
         </p>
       </div>
     </article>
-  )
-}
-
-export function CoffeeRow({ coffee }: { coffee: Coffee }) {
-  return (
-    <tr className={coffee.is_archived ? 'row--archived' : undefined}>
-      <td className="num muted">{catalogueNumber(coffee.id)}</td>
-      <td>
-        <Link to={`/coffees/${coffee.id}`} className="link-plain row__name">
-          {coffee.name}
-        </Link>
-        <div className="muted row__sub">{coffee.roaster?.name ?? 'Roaster not recorded'}</div>
-      </td>
-      <td>{origin(coffee) ?? <span className="muted">—</span>}</td>
-      <td>{coffee.process ?? <span className="muted">—</span>}</td>
-      <td className="hide-sm">{coffee.variety ?? <span className="muted">—</span>}</td>
-      <td className="r">{coffee.active_bag_count === 0 ? <span className="muted">—</span> : formatGrams(coffee.remaining_weight_mg)}</td>
-      <td className="r">
-        <FavoriteButton coffee={coffee} />
-      </td>
-    </tr>
   )
 }
