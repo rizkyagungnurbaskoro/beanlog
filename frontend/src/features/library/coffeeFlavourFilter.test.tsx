@@ -4,8 +4,10 @@ import { MemoryRouter } from 'react-router'
 import { describe, expect, it } from 'vitest'
 import type { Coffee } from '../../api/types'
 import {
-  applyFilters, byRegion, headline, libraryQuery, readFilters, serverQuery, withChanges, without,
+  activeFilters, applyFilters, byRegion, headline, libraryQuery, processCounts, readFilters, serverQuery, withChanges, without,
 } from './coffeeFilters'
+import { cssRules, declared } from '../shelf/cssRules.testutil'
+import { ToastProvider } from '../../components/Toast'
 import { LibraryPage } from './LibraryPage'
 
 function coffee(id: number, name: string, note: string | null, extra: Partial<Coffee> = {}): Coffee {
@@ -35,15 +37,18 @@ const SHELF = [
 ]
 
 /** The page as a fresh load of this address would draw it. */
-function load(url: string, list: Coffee[] = SHELF, archived?: number): string {
+function load(url: string, list: Coffee[] = SHELF, archived?: number, roaster?: { id: number; name: string }): string {
   const client = new QueryClient()
+  if (roaster) client.setQueryData(['roaster', roaster.id], roaster)
   if (archived !== undefined) client.setQueryData(['coffees', { archivedCount: true }], { items: [], total: archived })
   const filters = readFilters(new URL(url, 'http://localhost').searchParams)
   client.setQueryData(libraryQuery(serverQuery(filters)).queryKey, list)
   return renderToStaticMarkup(
     <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={[url]}>
-        <LibraryPage />
+        <ToastProvider>
+          <LibraryPage />
+        </ToastProvider>
       </MemoryRouter>
     </QueryClientProvider>,
   )
@@ -63,7 +68,7 @@ describe('coffee flavour filter', () => {
     const html = load('/library?flavour=berry')
     expect(html).toMatch(/<span>Floral<\/span> <strong[^>]*>1</)
     expect(html).toMatch(/<span>No recognised first note<\/span> <strong[^>]*>1</)
-    expect(html).not.toContain('<span>Citrus</span>')
+    expect(html).toMatch(/<span>Citrus<\/span> <strong[^>]*>0</)
   })
 
   it('keeps the filter in the address next to search and sort', () => {
@@ -83,7 +88,7 @@ describe('coffee flavour filter', () => {
   it('names both filters when nothing matches and offers to remove either', () => {
     const html = load('/library?flavour=floral&process=Honey')
     expect(listed(html)).toEqual([])
-    expect(html).toContain('No honey-process coffee starts floral')
+    expect(html).toContain('No Honey-process coffee starts floral')
     expect(html).toContain('Two filters are on: Floral and Honey.')
     expect(html).toContain('>Clear both filters<')
     expect(html).toContain('>Keep Honey only<')
@@ -92,9 +97,9 @@ describe('coffee flavour filter', () => {
 
   it('removes one filter or both and leaves the sort', () => {
     const at = params('flavour=floral&process=Honey&sort=-created_at')
-    expect(withChanges(at, without('process')).toString()).toBe('process=Honey&sort=-created_at')
-    expect(withChanges(at, without('flavour')).toString()).toBe('flavour=floral&sort=-created_at')
-    expect(withChanges(at, without()).toString()).toBe('sort=-created_at')
+    expect(withChanges(at, without([{ key: 'flavour' }, { key: 'process' }], 'process')).toString()).toBe('process=Honey&sort=-created_at')
+    expect(withChanges(at, without([{ key: 'flavour' }, { key: 'process' }], 'flavour')).toString()).toBe('flavour=floral&sort=-created_at')
+    expect(withChanges(at, without([{ key: 'flavour' }, { key: 'process' }])).toString()).toBe('sort=-created_at')
   })
 
   it('names a search as one of the two filters', () => {
@@ -110,8 +115,9 @@ describe('coffee flavour filter', () => {
 
   it('filters by process, unrecorded process and stock', () => {
     const names = (search: string) => applyFilters(SHELF, readFilters(params(search))).map((c) => c.name)
-    expect(names('process=natural')).toEqual(['Kayanza'])
-    expect(names('process=not-recorded')).toEqual(['Mystery'])
+    expect(names('process=Natural')).toEqual(['Kayanza'])
+    expect(names('process=natural')).toEqual([])
+    expect(names('noprocess=1')).toEqual(['Mystery'])
     expect(names('stock=out')).toEqual(['Huila'])
     expect(names('flavour=berry&stock=in')).toEqual(['Nyeri', 'Kayanza'])
     expect(names('flavour=nonsense&stock=maybe')).toHaveLength(SHELF.length)
@@ -156,6 +162,140 @@ describe('coffee flavour filter', () => {
     expect(html).toContain('One coffee has no recognised first note')
     expect(html).toContain('juicy, jasmine')
     expect(html).not.toContain('no recognised note')
+  })
+
+  it('reads every process value literally, apart from having none', () => {
+    const list = [
+      coffee(1, 'Tilde', null, { process: '~none' }),
+      coffee(2, 'Old', null, { process: 'not-recorded' }),
+      coffee(3, 'Blank', null, { process: null }),
+      coffee(4, 'Words', null, { process: 'Not recorded' }),
+    ]
+    const names = (search: string) => applyFilters(list, readFilters(params(search))).map((c) => c.name)
+    expect(names('process=~none')).toEqual(['Tilde'])
+    expect(names('process=not-recorded')).toEqual(['Old'])
+    expect(names('process=Not+recorded')).toEqual(['Words'])
+    expect(names('noprocess=1')).toEqual(['Blank'])
+    const chips = processCounts(list)
+    expect(chips.map((c) => c.label)).toEqual(['~none', 'Not recorded (as written)', 'not-recorded', 'Not recorded'])
+    expect(new Set(chips.map((c) => c.key)).size).toBe(4)
+  })
+
+  it('swaps one way of asking for a process for the other', () => {
+    expect(withChanges(params('process=Honey'), { noprocess: '1' }).toString()).toBe('noprocess=1')
+    expect(withChanges(params('noprocess=1'), { process: 'honey' }).toString()).toBe('process=honey')
+    expect(withChanges(params('noprocess=1&flavour=berry'), { process: null }).toString()).toBe('flavour=berry')
+  })
+
+  it('shows a linked roaster and a differently cased origin as chosen in their lists', () => {
+    const html = load('/library?roaster=207&country=ethiopia')
+    expect(html).toMatch(/<option value="207" selected="">Roaster 207</)
+    expect(html).toMatch(/<option selected="">ethiopia</)
+  })
+
+  it('draws a light-medium roast with the medium-light swatch', () => {
+    const html = load('/library', [coffee(1, 'Huila', null, { roast_level: 'Light-medium' })])
+    expect(html).toContain('background-color:var(--roast-medium-light)')
+    expect(html).not.toContain('coffee-line__swatch--unknown')
+  })
+
+  it('keeps the first-coffee action in an empty collection with archived records included', () => {
+    const html = load('/library?status=all', [])
+    expect(html).toContain('No coffees yet')
+    expect(html).toContain('Add your first coffee')
+  })
+
+  it('offers to take off the archived restriction as well as the flavour', () => {
+    const html = load('/library?status=archived&flavour=berry', [])
+    expect(html).toContain('Berry and Archived.')
+    expect(html).toContain('>Remove the archive filter<')
+    expect(html).toContain('>Remove Berry<')
+    expect(headline(2, readFilters(params('status=archived')))).toBe('Two coffees archived')
+    expect(headline(0, readFilters(params('status=archived')))).toBe('No archived coffees')
+  })
+
+  it('names a linked roaster that is not in the loaded list, or numbers it', () => {
+    const at = '/library?roaster=207&flavour=berry'
+    expect(load(at, [], undefined, { id: 207, name: 'Kohana' })).toContain('Berry and Kohana.')
+    expect(load(at, [])).toContain('Berry and Roaster 207.')
+  })
+
+  it('wraps an unbroken search or process name instead of widening the page', async () => {
+    const rules = await cssRules('../library/coffees.css')
+    for (const selector of ['.coffees__nothing', '.coffees__actions .btn', '.coffees__chips button']) {
+      expect(declared(rules, selector), selector).toContain('overflow-wrap: anywhere')
+    }
+    expect(declared(rules, '.coffees__nothing')).toContain('grid-template-columns: minmax(0, 1fr)')
+    expect(declared(rules, '.coffees__actions .btn')).toContain('white-space: normal')
+    for (const selector of ['.coffees__chips > div', '.coffees__chips button', '.coffees__head h1']) {
+      expect(declared(rules, selector), selector).toContain('min-width: 0')
+    }
+  })
+
+  it('never gives two filters the same name', () => {
+    const html = load('/library?flavour=berry&process=Berry', [])
+    expect(html).toContain('Flavour Berry and Process Berry.')
+    expect(html).toContain('>Keep Flavour Berry only<')
+    expect(html).toContain('>Keep Process Berry only<')
+  })
+
+  it('folds process case as the database does, keeping accented capitals apart', () => {
+    const list = [coffee(1, 'Upper', null, { process: 'Élevé' }), coffee(2, 'Lower', null, { process: 'élevé' })]
+    expect(processCounts(list)).toHaveLength(2)
+    expect(applyFilters(list, readFilters(params('process=%C3%A9lev%C3%A9'))).map((c) => c.name)).toEqual(['Lower'])
+  })
+
+  it('tells coffees of the same name apart, and only those', () => {
+    const at = (id: number, name: string, roaster: string | null) =>
+      coffee(id, name, null, { roaster: roaster === null ? null : { id, name: roaster } as Coffee['roaster'] })
+    const html = load('/library', [at(1, 'Guji', 'Kohana'), at(2, 'Guji', 'Onyx'), at(3, 'Huila', 'Onyx'), at(4, 'Sidra', null), at(5, 'Sidra', null)])
+    expect(html).toContain('aria-label="Guji, Kohana"')
+    expect(html).toContain('aria-label="Guji, Onyx"')
+    expect(html).toMatch(/aria-label="Sidra, Roaster not recorded, [^"]*4"/)
+    expect(html).toMatch(/aria-label="Sidra, Roaster not recorded, [^"]*5"/)
+    expect(html).not.toContain('aria-label="Huila')
+  })
+
+  it('keeps every sort the API offers from a saved link', () => {
+    for (const sort of ['-name', 'created_at', 'updated_at', 'enjoyment_rating', 'harvest_year']) {
+      expect(readFilters(params(`sort=${sort}`)).sort).toBe(sort)
+    }
+    expect(load('/library?sort=-name')).not.toContain('<h2>Africa</h2>')
+  })
+
+  it('never repeats a filter name, even when a roaster is called like a disambiguated one', () => {
+    const labels = activeFilters(readFilters(params('flavour=berry&process=Berry&roaster=7')), 'Flavour Berry').map((a) => a.label)
+    expect(new Set(labels).size).toBe(3)
+  })
+
+  it('never gives two process chips one label', () => {
+    const list = [null, 'Not recorded', 'Not recorded (as written)'].map((process, i) => coffee(i + 1, `C${i}`, null, { process }))
+    expect(new Set(processCounts(list).map((c) => c.label)).size).toBe(3)
+  })
+
+  it('keeps spellings that differ only in ASCII case as two processes', () => {
+    const list = [coffee(1, 'Upper', null, { process: 'Honey' }), coffee(2, 'Lower', null, { process: 'honey' })]
+    const names = (process: string) => applyFilters(list, readFilters(params(`process=${process}`))).map((c) => c.name)
+    expect(processCounts(list).map((c) => c.value).sort()).toEqual(['Honey', 'honey'])
+    expect(names('Honey')).toEqual(['Upper'])
+    expect(names('honey')).toEqual(['Lower'])
+  })
+
+  it('never labels two process chips so that they look the same', () => {
+    const spellings = ['\uFEFFHoney', 'Honey', 'Hon\u200Bey', 'Caf\u00E9', 'Cafe\u0301']
+    const chips = processCounts(spellings.map((process, i) => coffee(i + 1, `C${i}`, null, { process })))
+    const seen = chips.map((c) => c.label.normalize('NFC').replace(/\p{Cf}/gu, ''))
+    expect(new Set(seen).size).toBe(spellings.length)
+    expect(chips.find((c) => c.value === 'Honey')!.label).toBe('Honey')
+  })
+
+  it('prints the process in the no-match headline exactly as written', () => {
+    const at = (query: string) => headline(0, readFilters(params(query)))
+    expect(at('process=%C3%89lev%C3%A9')).toBe('No Élevé coffee')
+    expect(at('process=%C3%89lev%C3%A9&flavour=berry')).toBe('No Élevé coffee starts with berry')
+    expect(at('process=Honey&flavour=floral')).toBe('No Honey-process coffee starts floral')
+    expect(at('process=honey&flavour=floral')).toBe('No honey-process coffee starts floral')
+    expect(at('process=SL%20Washed')).toBe('No SL Washed coffee')
   })
 
   it('states the number of coffees, and invites the first one when there are none', () => {

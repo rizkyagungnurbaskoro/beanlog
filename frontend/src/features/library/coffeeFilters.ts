@@ -1,6 +1,7 @@
 import { queryOptions } from '@tanstack/react-query'
 import { coffees, type CoffeeQuery } from '../../api/endpoints'
 import type { ArchiveStatus, Coffee, CoffeeSort } from '../../api/types'
+import { catalogueNumber } from '../../lib/format'
 import { flavourFamily, type FlavourFamily } from '../shelf/flavourFamily'
 import { allPages } from '../shelf/shelfItems'
 
@@ -25,21 +26,49 @@ export function firstNote(coffee: Coffee): string | null {
 
 export const familyOf = (coffee: Coffee): FlavourFamily => flavourFamily(firstNote(coffee))
 
-/** The URL value for coffees without a process. */
-export const NO_PROCESS = 'not-recorded'
+/**
+ * No process recorded. In the address it is `noprocess=1`, not a `process` value: that is free text,
+ * so each one there means exactly what it says.
+ */
+export const NO_PROCESS = ''
 
-export const processKey = (process: string | null) => process?.trim().toLowerCase() || NO_PROCESS
+/** Case as the database folds it: ASCII letters only. */
+export const foldAscii = (text: string) => text.replace(/[A-Z]/g, (c) => c.toLowerCase())
+
+/**
+ * A process is matched exactly as saved: `Honey` and `honey` are two. Never trimmed here: the API
+ * has already cleaned it, and `trim()` would also drop characters it keeps, such as U+FEFF.
+ */
+export const processKey = (process: string | null) => process || NO_PROCESS
+
+/** What a name looks like on screen: no hidden characters, one way of writing each accent. */
+const looks = (text: string) => text.normalize('NFC').replace(/[\p{Cc}\p{Cf}]/gu, '').replace(/\s+/g, ' ').trim()
 
 /** The chips under the strip, most common first, "Not recorded" last. */
-export function processCounts(list: Coffee[]): { key: string; label: string; count: number }[] {
-  const counts = new Map<string, { key: string; label: string; count: number }>()
+export function processCounts(list: Coffee[]): { key: string; value: string; label: string; count: number }[] {
+  const counts = new Map<string, { key: string; value: string; label: string; count: number }>()
   for (const coffee of list) {
     const key = processKey(coffee.process)
-    const entry = counts.get(key) ?? { key, label: coffee.process?.trim() || 'Not recorded', count: 0 }
+    const entry = counts.get(key) ?? { key, value: key, label: key || 'Not recorded', count: 0 }
     entry.count++
     counts.set(key, entry)
   }
   const last = (e: { key: string }) => Number(e.key === NO_PROCESS)
+  // A process typed as "Not recorded" must not read the same as having none.
+  const typed = [...counts.values()].filter((e) => counts.has(NO_PROCESS) && foldAscii(e.key) === 'not recorded')
+  for (const entry of typed) {
+    const taken = () => [...counts.values()].some((e) => e !== entry && e.label === entry.label)
+    do entry.label = `${entry.label} (as written)`
+    while (taken())
+  }
+  // Spellings that differ only in what cannot be seen: the plain one keeps the name, the others say so.
+  const alike = [...counts.values()].sort((a, b) => Number(a.label !== looks(a.label)) - Number(b.label !== looks(b.label)))
+  const seen = new Set<string>()
+  for (const entry of alike) {
+    const name = entry.label
+    for (let n = 1; seen.has(looks(entry.label)); n++) entry.label = `${name} (other spelling${n > 1 ? ` ${n}` : ''})`
+    seen.add(looks(entry.label))
+  }
   return [...counts.values()].sort((a, b) => last(a) - last(b) || b.count - a.count || a.label.localeCompare(b.label))
 }
 
@@ -55,7 +84,19 @@ export interface Filters {
   sort: CoffeeSort
 }
 
-const SORT_VALUES: CoffeeSort[] = ['name', '-created_at', '-updated_at', '-enjoyment_rating', '-harvest_year']
+/** Every order the API offers, so that a saved link keeps its own. */
+export const SORTS: { value: CoffeeSort; label: string }[] = [
+  { value: 'name', label: 'Name A–Z' },
+  { value: '-name', label: 'Name Z–A' },
+  { value: '-created_at', label: 'Recently added' },
+  { value: 'created_at', label: 'Added longest ago' },
+  { value: '-updated_at', label: 'Recently edited' },
+  { value: 'updated_at', label: 'Edited longest ago' },
+  { value: '-enjoyment_rating', label: 'Your enjoyment' },
+  { value: 'enjoyment_rating', label: 'Least enjoyed' },
+  { value: '-harvest_year', label: 'Newest harvest' },
+  { value: 'harvest_year', label: 'Oldest harvest' },
+]
 
 /** The filters an address asks for; values it can't mean are ignored. */
 export function readFilters(params: URLSearchParams): Filters {
@@ -66,26 +107,28 @@ export function readFilters(params: URLSearchParams): Filters {
   const roaster = Number(params.get('roaster'))
   return {
     flavour: FAMILIES.find((f) => f.value === flavour)?.value ?? null,
-    process: params.get('process')?.trim() || null,
+    process: params.get('noprocess') === '1' ? NO_PROCESS : params.get('process') || null,
     stock: stock === 'in' || stock === 'out' ? stock : null,
     q: params.get('q')?.trim() ?? '',
     roaster: Number.isInteger(roaster) && roaster > 0 ? roaster : null,
     country: params.get('country') || null,
     favorite: params.get('fav') === '1',
     status: status === 'all' || status === 'archived' ? status : 'active',
-    sort: SORT_VALUES.includes(sort) ? sort : 'name',
+    sort: SORTS.some((s) => s.value === sort) ? sort : 'name',
   }
 }
 
-/** Every param that narrows the list. Sort and archived records are not among them. */
-export const FILTER_KEYS = ['flavour', 'process', 'stock', 'q', 'roaster', 'country', 'fav'] as const
-export type FilterKey = (typeof FILTER_KEYS)[number]
+/** A param that narrows the list. `status` does only as `archived`; `all` widens it. */
+export type FilterKey = 'flavour' | 'process' | 'stock' | 'q' | 'roaster' | 'country' | 'fav' | 'status'
 
 export function withChanges(params: URLSearchParams, changes: Record<string, string | null>): URLSearchParams {
   const next = new URLSearchParams(params)
   // Left over from the paged grid and table.
   next.delete('offset')
   next.delete('view')
+  // Choosing or removing a process replaces either way of asking for one.
+  if ('process' in changes) next.delete('noprocess')
+  if (changes.noprocess) next.delete('process')
   for (const [key, value] of Object.entries(changes)) {
     if (value === null || value === '') next.delete(key)
     else next.set(key, value)
@@ -93,21 +136,33 @@ export function withChanges(params: URLSearchParams, changes: Record<string, str
   return next
 }
 
-/** Removes every filter except `keep`. */
-export const without = (keep?: FilterKey): Record<string, null> =>
-  Object.fromEntries(FILTER_KEYS.filter((key) => key !== keep).map((key) => [key, null]))
+/** Removes every active filter except `keep`. */
+export const without = (active: { key: FilterKey }[], keep?: FilterKey): Record<string, null> =>
+  Object.fromEntries(active.filter((a) => a.key !== keep).map((a) => [a.key, null]))
 
 export function activeFilters(f: Filters, roasterName?: string): { key: FilterKey; label: string }[] {
   const all: [FilterKey, string | null][] = [
     ['flavour', f.flavour && FAMILIES.find((x) => x.value === f.flavour)!.label],
-    ['process', f.process && (f.process === NO_PROCESS ? 'Process not recorded' : capitalise(f.process))],
+    ['process', f.process === null ? null : f.process || 'Process not recorded'],
     ['stock', f.stock && (f.stock === 'in' ? 'On the shelf' : 'None left')],
     ['q', f.q ? `Search “${f.q}”` : null],
     ['roaster', f.roaster === null ? null : roasterName ?? 'Roaster'],
     ['country', f.country],
     ['fav', f.favorite ? 'Favorites' : null],
+    ['status', f.status === 'archived' ? 'Archived' : null],
   ]
-  return all.flatMap(([key, label]) => (label ? [{ key, label }] : []))
+  const named = all.flatMap(([key, label]) => (label ? [{ key, label }] : []))
+  // A roaster can be called "Flavour Berry", so naming the kind may need doing twice.
+  for (;;) {
+    const shared = named.filter((a) => named.some((b) => b !== a && b.label.toLowerCase() === a.label.toLowerCase()))
+    if (shared.length === 0) return named
+    for (const a of shared) a.label = `${KIND[a.key]} ${a.label}`
+  }
+}
+
+const KIND: Record<FilterKey, string> = {
+  flavour: 'Flavour', process: 'Process', stock: 'Stock', q: 'Search',
+  roaster: 'Roaster', country: 'Origin', fav: 'Favorites', status: 'Archive',
 }
 
 /** What the server filters and sorts. It knows nothing of flavour families. */
@@ -135,7 +190,7 @@ export function applyFilters(list: Coffee[], f: Filters): Coffee[] {
   return list.filter(
     (c) =>
       (!f.flavour || familyOf(c) === f.flavour) &&
-      (!f.process || processKey(c.process) === f.process.toLowerCase()) &&
+      (f.process === null || processKey(c.process) === processKey(f.process)) &&
       (!f.stock || (c.remaining_weight_mg > 0) === (f.stock === 'in')),
   )
 }
@@ -173,19 +228,21 @@ const count = (n: number) => `${NUMBERS[n] ?? n} ${n === 1 ? 'coffee' : 'coffees
 export function headline(shown: number, f: Filters): string {
   const active = activeFilters(f)
   const family = FAMILIES.find((x) => x.value === f.flavour)
+  const narrowing = active.filter((a) => a.key !== 'status').length
   if (shown > 0) {
     if (family && active.length === 1) {
       if (family.value === 'none') return `${count(shown)} ${shown === 1 ? 'has' : 'have'} no recognised first note`
       return `${count(shown)} ${shown === 1 ? 'starts' : 'start'} ${family.starts}`
     }
-    if (active.length > 0) return `${count(shown)} ${shown === 1 ? 'matches' : 'match'}`
+    if (narrowing > 0) return `${count(shown)} ${shown === 1 ? 'matches' : 'match'}`
     return f.status === 'archived' ? `${count(shown)} archived` : count(shown)
   }
 
-  const process = !f.process || f.process === NO_PROCESS ? null : f.process.toLowerCase()
-  const described = process && `${process === 'honey' ? 'honey-process' : process} coffee`
+  // The process is printed exactly as saved: its filter is case-sensitive, so a re-cased name would name another one.
+  const { process } = f
+  const described = process && `${process.toLowerCase() === 'honey' ? `${process}-process` : process} coffee`
   const starts = family && family.value !== 'none' ? family.starts : null
-  if (active.length === 0) return f.status === 'archived' ? 'No archived coffees' : 'No coffees yet'
+  if (narrowing === 0) return f.status === 'archived' ? 'No archived coffees' : 'No coffees yet'
   if (active.length === 1) {
     if (starts) return `No coffee starts ${starts}`
     if (described) return `No ${described}`
@@ -196,4 +253,21 @@ export function headline(shown: number, f: Filters): string {
     return starts && described ? `No ${described} starts ${starts}` : 'No coffee matches both filters'
   }
   return 'No coffee matches these filters'
+}
+
+/**
+ * What to write under coffees that share a name: the roaster, and the catalogue number where the
+ * roaster is the same too. A name that is the coffee's own needs neither.
+ */
+export function tellApart(list: Coffee[]): Map<number, string[]> {
+  const nameOf = (c: Coffee) => c.name.trim().toLowerCase()
+  const byName = new Map<string, Coffee[]>()
+  for (const coffee of list) byName.set(nameOf(coffee), [...(byName.get(nameOf(coffee)) ?? []), coffee])
+  return new Map(list.flatMap((c) => {
+    const twins = byName.get(nameOf(c))!
+    if (twins.length < 2) return []
+    const words = [c.roaster?.name ?? 'Roaster not recorded']
+    if (twins.some((t) => t !== c && t.roaster?.name === c.roaster?.name)) words.push(catalogueNumber(c.id))
+    return [[c.id, words] as const]
+  }))
 }
