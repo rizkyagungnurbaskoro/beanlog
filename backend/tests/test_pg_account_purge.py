@@ -14,6 +14,7 @@ from tests import dbraw
 from tests.account_helpers import populate
 from tests.auth_helpers import authed_client
 from tests.conftest import next_pg_name, use_pg_database
+from tests.test_photos import png, upload
 
 pytestmark = pytest.mark.postgresql_only
 
@@ -305,15 +306,18 @@ def test_upgrade_protects_existing_accounts_and_preserves_live_sessions(pg_clust
             db.commit()
         monkeypatch.setitem(access_by_workspace, ws, issued.access_token)
         with TestClient(app, headers=CSRF, cookies={"beanlog_at": issued.access_token}) as client:
-            populate(client, "upgrade")
+            # No photo yet: the app's photo table is newer than this revision's.
+            coffee = populate(client, "upgrade", photo=False).coffee
             reset_db_state()
             pg_cluster.migrate(name)
+            assert upload(client, coffee["id"], png()).status_code == 201  # the session still writes
             with pytest.raises(psycopg.errors.NoDataFound, match="account_not_found"):
                 with dbraw.connect(None) as con:
                     con.execute(PURGE)
             assert client.get("/api/v1/coffees").json()["total"] == 2
             with dbraw.connect(ws) as con:
-                assert con.execute(PURGE).fetchone()[0]["rows"]["coffee"] == 2
+                result = con.execute(PURGE).fetchone()[0]
+                assert result["rows"]["coffee"] == 2 and len(result["photo_keys"]) == 1
             assert client.get("/api/v1/auth/session").status_code == 401
     finally:
         reset_db_state()
