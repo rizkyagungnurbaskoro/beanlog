@@ -1,4 +1,5 @@
 /* Coffee Intelligence (Phase 6). Editorial and restrained; tokens only, so light and dark both work. */
+.ix-page .btn, .ix-page .select, .ix-page .input { min-height: 44px; }
 .ix-range { display: flex; flex-wrap: wrap; gap: var(--space-3); align-items: end; margin-bottom: var(--space-4); }
 .ix-period, .ix-foot, .ix-section__note, .ix-card__meta { color: var(--color-text-muted); font-size: var(--text-sm); }
 .ix-period { margin: 0 0 var(--space-4); }
@@ -32,13 +33,16 @@
 
 .ix-insights, .ix-cards { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(22rem, 100%), 1fr)); gap: var(--space-4); }
 .ix-insight, .ix-card { padding: var(--space-4) var(--space-5); border: 1px solid var(--color-border); background: var(--color-surface); display: grid; gap: var(--space-2); align-content: start; }
-.ix-insight--attention { border-left: 3px solid var(--color-resting); }
+.ix-insight--attention { border: 3px solid var(--color-resting); }
+.sub-nav[aria-label='Intelligence'] a, .ix-chart__table summary, .ix-method summary { min-height: 44px; align-content: center; }
+.sub-nav[aria-label='Intelligence'] a { display: inline-flex; align-items: center; }
 .ix-insight h3, .ix-card h3 { margin: 0; font-family: var(--font-serif); font-size: var(--text-lg); line-height: var(--leading-tight); }
 .ix-insight p, .ix-card p { margin: 0; font-size: var(--text-sm); }
 .ix-card__head { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-3); align-items: baseline; }
 .ix-card__score { margin-left: auto; font-size: var(--text-md); }
 .ix-card__recipe { color: var(--color-text-muted); }
-.ix-card details summary { cursor: pointer; font-size: var(--text-sm); color: var(--color-accent); }
+.ix-card details summary { min-height: 44px; align-content: center; cursor: pointer; font-size: var(--text-sm); color: var(--color-accent); }
+.ix-insight > a.link, .ix-evidence a { display: inline-flex; align-items: center; justify-self: start; min-height: 44px; min-width: 44px; }
 .ix-evidence { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--space-1) var(--space-3); font-size: var(--text-sm); }
 .ix-reasons { margin: var(--space-2) 0 0; padding: 0; list-style: none; display: grid; gap: var(--space-1); font-size: var(--text-sm); }
 .ix-reasons__pts { display: inline-block; min-width: 3.2rem; color: var(--color-text-muted); }

@@ -1,0 +1,30 @@
+/* Insights: each coffee stands on its score, one column per roast. */
+.rs { margin-bottom: var(--space-8); }
+/* No left padding: the pinned score column must meet the edge it scrolls under. */
+.rs-scroll { overflow-x: auto; position: relative; padding: 4px 4px 4px 0; margin: -4px -4px -4px 0; scroll-padding-left: 2.5rem; }
+.rs-table { width: 100%; table-layout: fixed; border-collapse: collapse; }
+.rs-table th, .rs-table td { padding: 0 var(--space-1) 0 0; text-align: left; text-transform: none; letter-spacing: 0; }
+.rs-table thead th { vertical-align: top; height: 1px; padding-bottom: var(--space-2); color: inherit; font-weight: 400; }
+.rs-roast { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 var(--space-2); height: 100%; padding: var(--space-2); font-size: var(--text-sm); }
+.rs-roast strong { flex-basis: 100%; }
+.rs-table .rs-score { position: sticky; left: 0; z-index: 1; background: var(--color-bg); width: 2.5rem; vertical-align: middle; color: var(--color-text); font-family: var(--font-figure); font-size: var(--text-xl); font-weight: 700; }
+.rs-table tbody tr { height: 3.5rem; border-bottom: 3px solid var(--shelf-board); }
+.rs-table tbody td { vertical-align: bottom; padding-top: var(--space-2); }
+.rs-coffee { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 2px var(--space-2); min-height: 44px; padding-bottom: 2px; color: var(--color-text); text-decoration: none; }
+.rs-coffee + .rs-coffee { margin-top: var(--space-2); }
+.rs-coffee:hover strong { text-decoration: underline; }
+.rs-bag { flex: none; width: 20px; height: 30px; margin-bottom: -2px; border-radius: 2px 2px 0 0; }
+.rs-coffee__text { display: grid; flex: 1 1 5rem; min-width: 0; font-size: var(--text-xs); line-height: var(--leading-tight); overflow-wrap: anywhere; padding-bottom: var(--space-1); }
+.rs-coffee__text span { color: var(--color-text-muted); }
+.rs-gap .link { display: inline-flex; align-items: center; min-height: 44px; min-width: 44px; }
+.rs-gap { margin: var(--space-3) 0 0; max-width: 70ch; font-size: var(--text-sm); color: var(--color-text-muted); }
+
+.rs-notes { margin-bottom: var(--space-8); }
+.rs-notes h2 { margin: 0 0 var(--space-2); max-width: 24ch; font-size: var(--text-xl); text-wrap: balance; }
+.rs-notes h3 { margin: 0 0 var(--space-2); font-size: var(--text-md); }
+.rs-families { display: grid; gap: var(--space-2); margin: 0; }
+.rs-families > div { display: grid; grid-template-columns: minmax(0, 7rem) minmax(0, 1fr); gap: var(--space-2); align-items: start; }
+.rs-families dt { padding: var(--space-1) 0; font-size: var(--text-xs); color: var(--color-text-muted); }
+.rs-families dd { min-width: 0; margin: 0; }
+.rs-chips { display: flex; flex-wrap: wrap; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.rs-chips li { min-width: 0; max-width: 100%; padding: var(--space-1) var(--space-2); font-size: var(--text-sm); overflow-wrap: anywhere; }
