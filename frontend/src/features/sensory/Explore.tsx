@@ -3,17 +3,20 @@ import { useRef, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import { errorMessage } from '../../api/client'
 import { roasters } from '../../api/endpoints'
-import { visitPhotoUrl, visits, type Visit, type VisitDetail, type VisitInput, type VisitKind } from '../../api/sensory'
+import { journal, visitPhotoUrl, visits, type VisitDetail, type VisitInput, type VisitKind } from '../../api/sensory'
 import { Button, ButtonLink } from '../../components/Button'
 import { Dialog } from '../../components/Dialog'
 import { Field } from '../../components/Field'
 import { PageHeader, Pagination } from '../../components/Layout'
-import { EmptyState, ErrorState, LoadingRows } from '../../components/States'
+import { EmptyState, ErrorState, LoadingRows, StaleNotice } from '../../components/States'
 import { useToast } from '../../components/toast-context'
 import { formatDate, todayISO } from '../../lib/format'
 import { fieldError } from '../../lib/hooks'
-import { Notes, OriginTag, SensoryNav } from './parts'
-import { CONTEXT_LABELS, entryName, invalidateSensory, VISIT_KIND_LABELS } from './sensoryFormat'
+import { CupList } from './Cup'
+import { useEntryRecords, visitSessions } from './cupSessions'
+import { recordCup, sampleCup, whileRereading } from './cups'
+import { PlaceRow, SensoryNav } from './parts'
+import { entryName, invalidateSensory, VISIT_KIND_LABELS } from './sensoryFormat'
 
 const PAGE = 24
 const MAX_PHOTOS = 10
@@ -40,11 +43,18 @@ export function VisitsPage() {
   }
   const filtered = ['q', 'kind', 'fav', 'status'].some((k) => params.get(k))
   return (
-    <>
-      <PageHeader eyebrow="Exploration" title="Places you have tasted" actions={<ButtonLink to="/explore/new" variant="primary">Record a visit</ButtonLink>}>
-        Roasteries, cafés, festivals and cupping events — what you tasted there, what you brought home, and whether you would go back.
-      </PageHeader>
-      <SensoryNav />
+    <div className="taste-page">
+      <section className="taste-band" aria-labelledby="explore-h">
+        <SensoryNav />
+        <div className="taste-band__head">
+          <div>
+            <h1 id="explore-h">Places you tasted</h1>
+            <p className="taste-band__lede">Cup colour is the first note noticed, the number is your enjoyment out of 10.</p>
+          </div>
+          <ButtonLink to="/explore/new" variant="primary">Record a visit</ButtonLink>
+        </div>
+        <VisitCups />
+      </section>
       <form className="sx-filters" role="search" aria-label="Filter visits" onSubmit={(e) => { e.preventDefault(); update({ q: q.trim() }) }}>
         <div className="sx-filters__row">
           <Field label="Search" className="field--wide"><input className="input" type="search" value={q} maxLength={200} placeholder="Venue, city, notes" onChange={(e) => setQ(e.target.value)} /></Field>
@@ -74,29 +84,35 @@ export function VisitsPage() {
         )
       ) : (
         <>
-          <ul className="visit-grid">{list.data.items.map((v) => <li key={v.id}><VisitCard v={v} /></li>)}</ul>
+          <ul className="places">{list.data.items.map((v) => <li key={v.id}><PlaceRow v={v} cover={v.cover_photo_id ? visitPhotoUrl(v.cover_photo_id) : undefined} /></li>)}</ul>
           <Pagination total={list.data.total} limit={PAGE} offset={offset} onChange={(o) => update({ offset: String(o) })} />
         </>
       )}
-    </>
+    </div>
   )
 }
 
-function VisitCard({ v }: { v: Visit }) {
-  return (
-    <Link to={`/explore/${v.id}`} className="visit-card">
-      <div className="visit-card__media">
-        {v.cover_photo_id ? <img src={visitPhotoUrl(v.cover_photo_id)} alt="" loading="lazy" /> : <span aria-hidden="true">{v.venue_name.slice(0, 1)}</span>}
-      </div>
-      <h2>{v.venue_name}{v.is_favorite && <span className="muted" aria-label=", favourite"> ♥</span>}</h2>
-      <p className="muted" style={{ fontSize: 'var(--text-sm)' }}>
-        {VISIT_KIND_LABELS[v.kind]} · {formatDate(v.visited_on)}{(v.city || v.country) && ` · ${[v.city, v.country].filter(Boolean).join(', ')}`}
-      </p>
-      <p className="muted" style={{ fontSize: 'var(--text-sm)' }}>
-        {v.tasting_count} {v.tasting_count === 1 ? 'tasting' : 'tastings'}{v.enjoyment !== null && ` · ${v.enjoyment}/10`}{v.would_return !== null && (v.would_return ? ' · would return' : ' · would not return')}{v.is_archived && ' · archived'}
-      </p>
-    </Link>
-  )
+const VISIT_CUPS = 12
+
+/** The latest cups poured at the places below, tasted on their own or at a cupping table there. */
+function VisitCups() {
+  const query = { origin: 'visit' as const, limit: VISIT_CUPS }
+  const list = useQuery({ queryKey: ['journal', query], queryFn: () => journal.list(query) })
+  // Cupping samples carry no visit of their own; only their session does.
+  const sessions = useQuery({ queryKey: ['cuppings', 'at-visits'], queryFn: () => visitSessions(VISIT_CUPS) })
+  const lookup = useEntryRecords(list.data?.items ?? [], sessions.data?.map((s) => s.id) ?? [])
+  const unread = list.isError ? list : sessions.isError ? sessions : null
+  if (unread) return <ErrorState error={unread.error} onRetry={() => void unread.refetch()} title="Could not load your cups" />
+  if (!list.data || !sessions.data || lookup.pending) return <LoadingRows rows={2} label="Loading cups" />
+  const cups = [
+    ...list.data.items.map((e) => ({ at: e.tasted_at, cup: lookup.cupOf(e) })),
+    // The session list is cached; the session just read says whether it is still at a visit.
+    ...lookup.fromSessions.filter((h) => h.atVisit).map((h) => ({ at: h.record.tasted_at, cup: whileRereading(recordCup(h.record, h.trusted, h.failed), lookup.rereading) })),
+  ].sort((a, b) => b.at.localeCompare(a.at)).slice(0, VISIT_CUPS).map((c) => c.cup)
+  const failed = lookup.failed
+  const notice = failed && <StaleNotice title="Could not load your notes" error={failed.error} onRetry={() => void failed.refetch()} />
+  if (cups.length === 0) return notice || <p className="muted">No cups from a visit yet.</p>
+  return <>{notice}<CupList cups={cups} label="Cups from your visits" /></>
 }
 
 // --- form ------------------------------------------------------------------------
@@ -219,15 +235,17 @@ function VisitView({ v }: { v: VisitDetail }) {
   const hasRecords = v.tastings.length > 0 || v.cupping.length > 0
   const purchased = v.tastings.filter((t) => t.purchased)
   return (
-    <>
+    <div className="sx-page">
       <PageHeader
-        eyebrow={<>{VISIT_KIND_LABELS[v.kind]} · {formatDate(v.visited_on)}{v.is_favorite && ' · favourite'}{v.is_archived && ' · archived'}</>}
         title={v.venue_name}
         actions={<ButtonLink variant="primary" to={`/journal/new?visit=${v.id}&context=${KIND_CONTEXT[v.kind]}&date=${v.visited_on}`}>Add a tasting</ButtonLink>}
       >
-        {[v.city, v.country].filter(Boolean).join(', ')}
-        {v.roaster && <> · roaster <Link className="link" to={`/roasters/${v.roaster.id}`}>{v.roaster.name}</Link></>}
-        {v.website && <> · <a className="link" href={v.website} target="_blank" rel="noreferrer noopener">website</a></>}
+        <p>
+          {VISIT_KIND_LABELS[v.kind]}{v.city || v.country ? ` in ${[v.city, v.country].filter(Boolean).join(', ')}` : ''}, {formatDate(v.visited_on)}.
+          {v.is_favorite && ' Favourite.'}{v.is_archived && ' Archived.'}
+        </p>
+        {v.roaster && <p>Roaster <Link className="link" to={`/roasters/${v.roaster.id}`}>{v.roaster.name}</Link></p>}
+        {v.website && <p><a className="link" href={v.website} target="_blank" rel="noreferrer noopener">Website</a></p>}
       </PageHeader>
       <SensoryNav />
       <div className="sx-detail" style={{ maxWidth: 'none' }}>
@@ -241,19 +259,7 @@ function VisitView({ v }: { v: VisitDetail }) {
         <section aria-labelledby="vt-h">
           <h2 id="vt-h" className="label" style={{ marginBottom: 8 }}>Coffees tasted here</h2>
           {v.tastings.length === 0 ? <p className="muted">None recorded yet.</p> : (
-            <ul className="sx-entries">
-              {v.tastings.map((t) => (
-                <li key={t.id} className="sx-entry">
-                  <div className="sx-entry__date">{CONTEXT_LABELS[t.context]}</div>
-                  <div>
-                    <h3 className="sx-entry__title"><Link to={`/journal/tastings/${t.id}`}>{entryName(t)}</Link></h3>
-                    <p className="sx-entry__meta"><OriginTag origin={t.cupping ? 'cupping' : 'visit'} />{t.method && ` ${t.method}`}{t.purchased && ' · bought a bag'}</p>
-                    {t.observed_notes.length > 0 && <div className="sx-entry__notes"><Notes notes={t.observed_notes} label="Observed notes" /></div>}
-                  </div>
-                  <div className="sx-entry__score">{t.enjoyment !== null ? <><strong className="num">{t.enjoyment}</strong> / 10</> : 'not rated'}</div>
-                </li>
-              ))}
-            </ul>
+            <CupList cups={v.tastings.map(sampleCup)} label="Coffees tasted here" />
           )}
         </section>
 
@@ -272,7 +278,7 @@ function VisitView({ v }: { v: VisitDetail }) {
         {v.cupping.length > 0 && (
           <section aria-labelledby="vc-h">
             <h2 id="vc-h" className="label" style={{ marginBottom: 8 }}>Cupping here</h2>
-            <ul className="stack" style={{ gap: 4 }}>{v.cupping.map((c) => <li key={c.id}><Link className="link" to={`/journal/cupping/${c.id}`}>{c.title}</Link> <span className="muted">· {c.sample_count} samples</span></li>)}</ul>
+            <ul className="stack" style={{ gap: 4 }}>{v.cupping.map((c) => <li key={c.id}><Link className="taste-link" to={`/journal/cupping/${c.id}`}>{c.title}</Link> <span className="muted">({c.sample_count} {c.sample_count === 1 ? 'sample' : 'samples'})</span></li>)}</ul>
           </section>
         )}
         <div><ButtonLink size="sm" to={`/journal/cupping/new?visit=${v.id}`}>Start a cupping session here</ButtonLink></div>
@@ -295,7 +301,7 @@ function VisitView({ v }: { v: VisitDetail }) {
             : <Button variant="danger-solid" pending={remove.isPending} onClick={() => remove.mutate()}>Delete</Button>}
         </div>
       </Dialog>
-    </>
+    </div>
   )
 }
 

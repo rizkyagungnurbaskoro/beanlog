@@ -7,11 +7,13 @@ import {
   type JournalEntry,
   type Origin,
   type ProfileKey,
+  type Visit,
 } from '../../api/sensory'
 import { Field } from '../../components/Field'
+import { formatDate } from '../../lib/format'
 import { useCoffeeOptions } from '../brewing/params'
 import './sensory.css'
-import { type Assessment, BALANCE_WORDS, CONTEXT_LABELS, DIMENSION_LABELS, entryHref, entryName, INTENSITY_WORDS, normalizeNote, ORIGIN_LABELS } from './sensoryFormat'
+import { type Assessment, BALANCE_WORDS, CONTEXT_LABELS, DIMENSION_LABELS, entryHref, entryName, INTENSITY_WORDS, normalizeNote, ORIGIN_LABELS, VISIT_KIND_LABELS } from './sensoryFormat'
 
 export function SensoryNav() {
   return (
@@ -221,3 +223,20 @@ export function EntryRow({ e }: { e: JournalEntry }) {
   )
 }
 
+
+export function PlaceRow({ v, cover }: { v: Visit; cover?: string }) {
+  return (
+    <Link to={`/explore/${v.id}`} className="place">
+      {cover && <img src={cover} alt="" loading="lazy" />}
+      <span className="place__text">
+        <strong>{v.venue_name}</strong>
+        <span className="muted">
+          {VISIT_KIND_LABELS[v.kind]}{v.city || v.country ? ` in ${v.city || v.country}` : ''}, {formatDate(v.visited_on)}.
+          {v.would_return !== null && (v.would_return ? ' You would go back.' : ' You would not go back.')}
+          {v.is_favorite && ' Favourite.'}{v.is_archived && ' Archived.'}
+        </span>
+      </span>
+      {v.enjoyment !== null && <span className="place__score"><span className="figure-type">{v.enjoyment}</span> of 10</span>}
+    </Link>
+  )
+}

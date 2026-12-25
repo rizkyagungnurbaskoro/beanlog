@@ -62,6 +62,19 @@ export type Assessment = Record<IntensityKey | 'balance' | 'enjoyment', number |
 
 export function invalidateSensory(qc: QueryClient) {
   for (const key of ['journal', 'journal-summary', 'tasting', 'cupping', 'cuppings', 'visit', 'visits', 'coffee-sensory', 'descriptors', 'compare', 'intel']) {
-    void qc.invalidateQueries({ queryKey: [key] })
+    // Records nothing is showing are dropped, not just marked stale: a session turned blind must
+    // not flash the names it used to carry while the next page refetches.
+    qc.removeQueries({ queryKey: [key], type: 'inactive' })
+    // A request already out may answer with what was true before the change, and a first
+    // request survives invalidation: cancel it, then ask again.
+    void qc.cancelQueries({ queryKey: [key] }).then(() => qc.invalidateQueries({ queryKey: [key] }))
   }
+}
+
+/** A saved cupping session. The answer is already masked if it turned blind. */
+export async function sessionSaved(qc: QueryClient, saved: { id: number }) {
+  // Cancelling restores what was cached before the request, so it has to come before the write.
+  await qc.cancelQueries({ queryKey: ['cupping', saved.id] })
+  qc.setQueryData(['cupping', saved.id], saved)
+  invalidateSensory(qc)
 }

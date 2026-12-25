@@ -52,6 +52,8 @@ const go = async (p, pg = page) => { await pg.goto(BASE + p); await pg.waitForLo
 const dlg = () => page.locator('dialog[open]')
 const settle = () => page.waitForLoadState('networkidle')
 const main = () => page.locator('main').innerText()
+// The journal's result summary, "N entries" above the cups.
+const summaryLine = (total) => page.getByText(new RegExp(`^${total} entr(y|ies)$`)).waitFor()
 const overflow = async (pg, label) => {
   const o = await pg.evaluate(() => ({ sw: document.documentElement.scrollWidth, w: window.innerWidth }))
   if (o.sw > o.w + 1) layout.push(`${label}: scrollWidth ${o.sw} > ${o.w}`)
@@ -70,8 +72,9 @@ let tastingId, incompleteId, sessionId, visitId, visitTastingId
 await step('1-journal-shows-brew-review', async () => {
   await go('/journal'); await shot('journal')
   const brews = await j('/journal?origin=brew&limit=100')
+  await go('/journal?origin=brew'); await summaryLine(brews.total)
   const t = await main()
-  return { ok: brews.total >= 1 && /Brew review/.test(t) && /Brewing Lab/.test(t), msg: `${brews.total} brew reviews in the journal` }
+  return { ok: brews.total >= 1 && /At home/.test(t), msg: `${brews.total} brew reviews in the journal` }
 })
 
 await step('2-brew-review-not-duplicated', async () => {
@@ -252,8 +255,8 @@ await step('18-visit-linked-tasting', async () => {
 await step('19-same-assessment-once-in-journal', async () => {
   const all = (await j('/journal?limit=100&include_archived=true')).items.filter((e) => e.source === 'tasting' && e.id === visitTastingId)
   await go(`/explore/${visitId}`); const v = await main()
-  await go('/journal?origin=visit'); const t = await main()
-  return { ok: all.length === 1 && all[0].origin === 'visit' && /Nyamasheke Red Bourbon/.test(v) && /Brought home/i.test(v) && /Visit tasting/.test(t), msg: 'one journal row, shown on the visit' }
+  await go('/journal?origin=visit'); await summaryLine(1); const t = await main()
+  return { ok: all.length === 1 && all[0].origin === 'visit' && /Nyamasheke Red Bourbon/.test(v) && /Brought home/i.test(v) && /Nyamasheke Red Bourbon/.test(t), msg: 'one journal row, shown on the visit' }
 })
 
 await step('20-compare-coffees', async () => {
@@ -267,10 +270,11 @@ await step('22-filter-journal', async () => {
   // Wait until the page shows the same total the API returns for the URL's filters.
   const shown = async (query) => {
     const total = (await j(`/journal?${query}&limit=1`)).total
-    await page.getByText(new RegExp(`^${total} entr(y|ies)$`)).waitFor()
+    await summaryLine(total)
     return total
   }
   await go('/journal')
+  await page.getByText('Search and filter').click()
   await page.getByLabel(/^Context/).selectOption('cafe'); await page.waitForURL(/context=cafe/)
   const cafe = await shown('context=cafe')
   const ctxOk = (await j('/journal?context=cafe&limit=100')).items.every((e) => e.context === 'cafe')
