@@ -57,6 +57,35 @@ def test_png_text_exif_and_time_chunks_are_removed():
     assert out == base and GPS not in out
 
 
+def _tiff(orientation: int) -> bytes:
+    return _exif(orientation)[10:]   # past the APP1 marker, length and "Exif\0\0"
+
+
+def test_png_keeps_only_the_orientation_of_its_exif_where_it_was():
+    def chunk(tag, data):
+        return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data))
+    base = png(3, 2)
+    at = base.index(b"IDAT") - 4
+    out = metadata.strip_png(base[:at] + chunk(b"eXIf", _tiff(6)) + base[at:])
+    assert GPS not in out and b"ACME" not in out
+    assert out == base[:at] + chunk(b"eXIf", metadata._minimal_tiff(6)) + base[at:]
+    assert metadata.strip_png(out) == out
+    assert metadata.strip_png(base[:at] + chunk(b"eXIf", _tiff(1)) + base[at:]) == base
+
+
+@pytest.mark.parametrize("prefix", [b"", b"Exif\x00\x00"])
+def test_webp_keeps_only_the_orientation_of_its_exif(prefix):
+    def chunk(tag, data):
+        return tag + struct.pack("<I", len(data)) + data + b"\x00" * (len(data) & 1)
+    vp8x = chunk(b"VP8X", bytes([0x08, 0, 0, 0]) + (639).to_bytes(3, "little") + (479).to_bytes(3, "little"))
+    body = b"WEBP" + vp8x + chunk(b"VP8L", b"\x2f\x00\x00\x00") + chunk(b"EXIF", prefix + _tiff(8))
+    out = metadata.strip_webp(b"RIFF" + struct.pack("<I", len(body)) + body)
+    assert GPS not in out and b"ACME" not in out
+    assert chunk(b"EXIF", prefix + metadata._minimal_tiff(8)) in out and out[20] & 0x08
+    assert struct.unpack("<I", out[4:8])[0] == len(out) - 8
+    assert metadata.strip_webp(out) == out
+
+
 def test_webp_exif_xmp_are_removed_and_flags_cleared():
     flags = 0x08 | 0x04 | 0x10
     vp8x = b"VP8X" + struct.pack("<I", 10) + bytes([flags, 0, 0, 0]) + (639).to_bytes(3, "little") + (479).to_bytes(3, "little")

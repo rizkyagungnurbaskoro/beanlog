@@ -62,6 +62,11 @@ the boundary (422, or an invalid import record), never stored.
 cupping sample's identity can therefore never reach a device, and adding a sample does not
 even change a coffee's revision.
 
+A photo reference does not carry the bag outline (`coffee_photo.outline`, set with
+`PATCH /api/v1/photos/{id}`). It is web-shelf display data, so `sync-v1` is unchanged. Saving one
+still advances the coffee's revision, because photo capture triggers fire on any update; the phone
+receives the same coffee payload again.
+
 ### 3.2 Revisions (how capture works)
 
 Each change-producing statement fires a trigger in the same transaction that

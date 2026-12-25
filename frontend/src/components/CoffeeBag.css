@@ -89,6 +89,53 @@
   height: 22px;
   font-size: var(--text-lg);
 }
+/* A photographed bag: the picture keeps its size, the window over it gets shorter. */
+.coffee-bag__window,
+.coffee-bag__roll {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  overflow: hidden;
+}
+.coffee-bag__window canvas {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+}
+/* As tall as the body, clipped to the strip; its canvas is mirrored. */
+.coffee-bag__roll {
+  top: 0;
+}
+.coffee-bag__roll canvas {
+  position: absolute;
+  left: 0;
+  transform: scaleY(-1);
+  filter: brightness(0.65); /* the rolled strip is darkened 35% */
+}
+.coffee-bag__tie {
+  position: absolute;
+  right: -6px;
+  left: -6px;
+  height: 6px;
+  border-radius: var(--radius-sm);
+  background: var(--bag-tie);
+}
+/* Days since roast on the shelf edge, so the photo is not covered. */
+.coffee-bag__tag {
+  position: absolute;
+  top: calc(100% + 1px);
+  left: 50%;
+  min-width: 2.75rem;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-hero-ink);
+  color: var(--color-hero);
+  font-size: var(--text-lg);
+  line-height: 20px;
+  text-align: center;
+  transform: translateX(-50%);
+}
 @media (prefers-reduced-motion: no-preference) {
   .coffee-bag__body {
     transition: height 400ms cubic-bezier(0.22, 1, 0.36, 1);

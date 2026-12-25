@@ -41,3 +41,12 @@ export function bagHeight(
   if (isWeight(boughtMg)) ratio = isWeight(leftMg) ? Math.min(1, leftMg / boughtMg) : 0
   return Math.round(fullHeight * (0.24 + 0.76 * ratio))
 }
+
+/** The height of the whole bag in a coffee page's header. */
+export const PORTRAIT_HEIGHT = 360
+
+/** Its width there, in the proportions of its drawn size. */
+export function portraitWidth(purchasedMg: number | null | undefined): number {
+  const size = bagSize(purchasedMg)
+  return Math.round((PORTRAIT_HEIGHT * size.width) / size.height)
+}

@@ -116,13 +116,18 @@ export interface PhotoUploadParams {
 
 export const photos = {
   list: (coffeeId: number) => request<PhotoList>(`${API}/coffees/${coffeeId}/photos`),
-  upload: (coffeeId: number, file: File, params: PhotoUploadParams, onProgress?: (f: number) => void) =>
+  upload: (coffeeId: number, file: File, params: PhotoUploadParams, onProgress?: (f: number) => void, signal?: AbortSignal) =>
     uploadFile<Photo>(
       withQuery(`${API}/coffees/${coffeeId}/photos`, { ...params, filename: file.name } as Query),
       file,
       onProgress,
+      signal,
     ),
-  update: (id: number, data: { kind?: PhotoKind; caption?: string | null; bag_id?: number | null; is_primary?: true }) =>
+  get: (id: number) => request<Photo>(`${API}/photos/${id}`),
+  update: (
+    id: number,
+    data: { kind?: PhotoKind; caption?: string | null; bag_id?: number | null; is_primary?: true; outline?: Photo['outline'] },
+  ) =>
     request<Photo>(`${API}/photos/${id}`, { method: 'PATCH', body: data }),
   remove: (id: number) => request<void>(`${API}/photos/${id}`, { method: 'DELETE' }),
 }

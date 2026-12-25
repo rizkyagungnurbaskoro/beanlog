@@ -15,13 +15,16 @@ import { invalidateCatalog } from '../../lib/hooks'
 import { CoffeeBrewingSection } from '../brewing/CoffeeBrewing'
 import { RegisterBagDialog } from '../inventory/BagDialogs'
 import { PhotoManager } from '../photos/PhotoManager'
+import { flavourFamily } from '../shelf/flavourFamily'
+import { PORTRAIT_HEIGHT, portraitWidth } from '../shelf/bagHeight'
+import { useBagPicture, useShelfPhoto } from '../photos/useBagPicture'
 import { FavoriteButton } from './CoffeeCard'
 import './library.css'
 import './coffee-page.css'
 import { comparedQuery } from './brewComparison'
 import { BrewComparison } from './ComparedBrews'
 import { CoffeeBagPanel } from './CoffeeBagPanel'
-import { CoffeeHero } from './CoffeeHero'
+import { CoffeeHero, CoffeeLabel } from './CoffeeHero'
 import { lab } from '../../api/brewing'
 import { CoffeeIntelCard } from '../intelligence/Contextual'
 import { TasteDnaExplainer } from '../assistant/TasteDnaExplainer'
@@ -191,6 +194,12 @@ export function CoffeeDetailPage() {
   // Shared with the brewing section below, so both "Brew" actions start from the same recipe.
   const brewing = useQuery({ queryKey: ['coffee-brewing', id], queryFn: () => lab.coffee(id), enabled: valid })
   const compared = useQuery({ ...comparedQuery(id), enabled: valid })
+  const shelfPhoto = useShelfPhoto(coffee.data?.primary_photo_id)
+  // The header keeps the bag after the last one is finished, at the size of the newest.
+  const known = bagList.data?.items ?? []
+  const sized = known.find((b) => b.status === 'active' && b.remaining_weight_mg > 0) ?? known[0]
+  const portrait = portraitWidth(sized?.purchased_weight_mg)
+  const picture = useBagPicture(shelfPhoto, portrait, PORTRAIT_HEIGHT)
   const [wishOpen, setWishOpen] = useState(false)
   const unwish = useMutation({
     mutationFn: () => coffees.update(id, { is_wishlisted: false }),
@@ -219,6 +228,7 @@ export function CoffeeDetailPage() {
       <CoffeeHero
         coffee={c}
         bag={bag}
+        portrait={picture && { picture, width: portrait }}
         actions={
           <>
             {c.is_wishlisted ? (
@@ -243,6 +253,8 @@ export function CoffeeDetailPage() {
         )}
 
         <div className="record-main">
+          {/* The label gives its place in the header to the photo, not its facts. */}
+          {picture && <CoffeeLabel coffee={c} bag={bag} />}
           <CoffeeIntelCard coffeeId={c.id} />
           <TasteDnaExplainer key={c.id} coffeeId={c.id} />
           {c.is_wishlisted && (
@@ -297,7 +309,7 @@ export function CoffeeDetailPage() {
 
           <section className="record-block" aria-labelledby="photos-h">
             <div className="record-block__head"><h2 id="photos-h">Photos</h2><span className="muted num">{c.photo_count} of 10</span></div>
-            <PhotoManager coffeeId={c.id} coffeeName={c.name} bags={allBags.filter((b) => b.status !== 'cancelled')} />
+            <PhotoManager key={c.id} coffeeId={c.id} coffeeName={c.name} family={flavourFamily([...c.tasting_notes].sort((a, b) => a.position - b.position)[0]?.note)} bags={allBags.filter((b) => b.status !== 'cancelled')} />
           </section>
 
           {bagList.isSuccess && <Danger coffee={c} bagCount={bagList.data.total} />}

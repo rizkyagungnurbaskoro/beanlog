@@ -4,6 +4,7 @@ import { CoffeeBag } from '../../components/CoffeeBag'
 import { FreshnessMark, StatusMark } from '../../components/Inventory'
 import { formatDate, formatGrams } from '../../lib/format'
 import { bagHeight, bagSize } from '../shelf/bagHeight'
+import { useShelfPhoto } from '../photos/useBagPicture'
 import { flavourFamily } from '../shelf/flavourFamily'
 
 function story({ freshness, opened_on }: Bag): string {
@@ -15,16 +16,18 @@ function story({ freshness, opened_on }: Bag): string {
   return opened ? `${age} You ${opened}.` : age
 }
 
-/** The bag in use, drawn as tall as what is left in it. */
+/** The bag in use, shown as tall as what is left in it. */
 export function CoffeeBagPanel({ coffee, bag, others }: { coffee: Coffee; bag: Bag; others: number }) {
   const size = bagSize(bag.purchased_weight_mg)
   const first = [...coffee.tasting_notes].sort((a, b) => a.position - b.position)[0]
   const { freshness } = bag
+  const photo = useShelfPhoto(coffee.primary_photo_id)
   return (
     <section className="coffee-bag-panel" aria-labelledby="bag-h">
       <h2 id="bag-h">The bag</h2>
       <div className="coffee-bag-panel__shelf">
         <CoffeeBag
+          photo={photo}
           width={size.width}
           fullHeight={size.height}
           height={bagHeight(size.height, bag.remaining_weight_mg, bag.purchased_weight_mg)}

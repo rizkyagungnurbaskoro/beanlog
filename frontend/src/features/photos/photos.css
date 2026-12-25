@@ -41,53 +41,103 @@
   color: var(--color-accent);
   font-weight: 600;
 }
-.uploader {
-  display: grid;
-  gap: var(--space-3);
-}
-.uploader__pick {
+.uploader__start {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-3);
 }
+.uploader__start .btn,
+.uploader .btn,
+.uploader .select {
+  min-height: var(--tap);
+}
+/* The bag on its shelf beside the choosing or uploading of its photo. */
+.uploader {
+  display: grid;
+  grid-template-columns: minmax(0, 14rem) minmax(0, 1fr);
+  gap: var(--space-5);
+}
+.uploader__bag {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  margin: 0;
+  padding: var(--space-5) var(--space-4) var(--space-4);
+  background: var(--color-hero);
+  color: var(--color-hero-muted);
+  font-size: var(--text-sm);
+  text-align: center;
+}
+.uploader__bag figcaption {
+  align-self: stretch;
+  padding-top: var(--space-3);
+  border-top: var(--space-2) solid var(--shelf-board);
+}
+.uploader__main {
+  display: grid;
+  align-content: start;
+  justify-items: start;
+  gap: var(--space-3);
+  min-width: 0;
+}
+.uploader__main h3 {
+  font-size: var(--text-lg);
+}
+.uploader__main .form-grid {
+  justify-self: stretch;
+}
+.uploader__drop {
+  display: grid;
+  justify-items: start;
+  justify-self: stretch;
+  gap: var(--space-4);
+  padding: var(--space-5);
+  border: 2px dashed var(--color-border-strong);
+  background: var(--color-surface);
+}
+.uploader__lead {
+  display: grid;
+  gap: var(--space-1);
+  font-size: var(--text-lg);
+  font-weight: 700;
+}
+.uploader__lead span {
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+  font-weight: 400;
+}
 .uploader__pick:focus-within .btn {
   outline: 2px solid var(--color-focus);
   outline-offset: 2px;
 }
-.uploader__staged {
-  display: grid;
-  grid-template-columns: 120px minmax(0, 1fr);
-  gap: var(--space-4);
-  padding: var(--space-4);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-md);
-  background: var(--color-surface);
-}
-@media (max-width: 520px) {
-  .uploader__staged {
-    grid-template-columns: 1fr;
-  }
-}
 .uploader__preview {
-  width: 120px;
-  aspect-ratio: 4 / 5;
-  object-fit: cover;
+  max-width: 100%;
+  max-height: 12rem;
   border: 1px solid var(--color-border);
 }
-.uploader__options {
-  display: grid;
-  gap: var(--space-3);
-  align-content: start;
-  min-width: 0;
+.uploader__tips {
+  margin: 0;
+}
+.uploader__tips dt {
+  font-weight: 700;
+}
+.uploader__tips dd {
+  margin: 0 0 var(--space-3);
+  color: var(--color-text-muted);
 }
 .uploader__file {
   font-size: var(--text-sm);
   overflow-wrap: anywhere;
 }
+.uploader__percent {
+  font-size: var(--text-2xl);
+}
 .uploader__progress {
-  height: 4px;
-  background: var(--color-border);
+  justify-self: stretch;
+  height: var(--space-2);
+  background: var(--color-surface-sunken);
 }
 .uploader__progress div {
   height: 100%;
@@ -98,4 +148,119 @@
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-2);
+}
+@media (max-width: 640px) {
+  .uploader {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.photo-tile__meta .btn {
+  min-height: var(--tap);
+}
+
+/* ---------- fitting the outline ---------- */
+.outline-editor {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+}
+.outline-editor h3 {
+  font-size: var(--text-lg);
+}
+.outline-editor__stage {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-5);
+}
+.outline-editor__work {
+  display: grid;
+  gap: var(--space-3);
+  min-width: 0;
+  max-width: 100%;
+  /* Room for the points that sit on the photo's own edge. */
+  padding: 22px;
+}
+/* As large as the photo itself, so the points are fractions of it. */
+.outline-editor__frame {
+  position: relative;
+  justify-self: start;
+  max-width: 100%;
+}
+.outline-editor__frame img {
+  display: block;
+  max-width: 100%;
+  max-height: 70vh;
+}
+.outline-editor__frame svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.outline-editor__outside {
+  fill: color-mix(in srgb, var(--color-hero) 55%, transparent);
+}
+.outline-editor__frame polygon {
+  fill: none;
+  stroke: var(--color-hero-ink);
+  stroke-width: 2px;
+  vector-effect: non-scaling-stroke;
+}
+.outline-editor__point {
+  position: absolute;
+  width: var(--tap);
+  height: var(--tap);
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  cursor: grab;
+  touch-action: none;
+  transform: translate(-50%, -50%);
+}
+.outline-editor__point:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+.outline-editor__point::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 16px;
+  height: 16px;
+  border: 2px solid var(--color-hero);
+  border-radius: 50%;
+  background: var(--color-hero-ink);
+  transform: translate(-50%, -50%);
+}
+.outline-editor__point:focus-visible::after {
+  width: 22px;
+  height: 22px;
+  background: var(--color-hero-accent);
+}
+.outline-editor__preview {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-6);
+  margin: 0;
+  padding: var(--space-4) var(--space-5);
+  background: var(--color-hero);
+  color: var(--color-hero-muted);
+  font-size: var(--text-sm);
+}
+.outline-editor__soft {
+  display: grid;
+  font-size: var(--text-sm);
+}
+.outline-editor__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+.outline-editor__actions .btn {
+  min-height: var(--tap);
 }
