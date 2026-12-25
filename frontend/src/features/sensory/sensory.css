@@ -196,6 +196,7 @@
   color: var(--cup-ink);
   font-size: var(--text-xl);
 }
+.cup--waiting { border-color: var(--color-border); outline: 0; background: var(--color-surface-sunken); box-shadow: none; }
 .cup--empty { border: 1px dashed var(--color-border-strong); outline: 0; background: none; box-shadow: none; }
 
 .taste-more > summary { min-height: var(--tap); padding: var(--space-3) 0; cursor: pointer; font-weight: 600; border-bottom: 1px solid var(--color-border); }
@@ -218,8 +219,17 @@
 .taste-meter { display: block; height: 5px; margin-top: var(--space-1); background: var(--color-surface-sunken); }
 .taste-meter > span { display: block; height: 100%; background: var(--color-border-strong); }
 .taste-meter--lead > span { background: var(--color-accent); }
+/* the button carries the sample's own label, which can be long */
+.taste-actions .btn { min-width: 0; max-width: 100%; padding-block: var(--space-2); line-height: var(--leading-tight); text-align: center; white-space: normal; overflow-wrap: anywhere; }
 .taste-unfinished__cups { display: flex; flex-wrap: wrap; gap: var(--space-3); margin: 0; padding: 0; list-style: none; }
-.taste-unfinished__cup { display: grid; justify-items: center; gap: var(--space-1); color: inherit; text-decoration: none; }
+.taste-unfinished__cups li { min-width: 0; max-width: 100%; }
+.taste-unfinished__cup { display: grid; grid-template-columns: minmax(0, 8rem); justify-content: start; justify-items: center; gap: var(--space-1); color: inherit; text-align: center; text-decoration: none; overflow-wrap: anywhere; }
+/* titles and purposes are the user's own words */
+.taste-lower { overflow-wrap: anywhere; }
+/* tasting and visit pages: the small buttons keep a full target */
+.sx-page :is(.btn, .visit-photos button) { min-height: var(--tap); }
+/* links that stand on their own line, not inside a sentence */
+.sx-page .page-header a.link, .taste-page .ix-context__more a { display: inline-flex; align-items: center; min-height: var(--tap); }
 
 .places { margin: 0; padding: 0; list-style: none; }
 .places li { border-bottom: 1px solid var(--color-border); }
@@ -236,7 +246,4 @@
   .taste-band__head h1 { font-size: var(--text-title); }
   .taste-band__head .btn { width: 100%; }
   .taste-tables, .taste-lower { grid-template-columns: minmax(0, 1fr); }
-  /* the cup still waiting comes before the finished session */
-  .taste-lower__side { display: contents; }
-  .taste-unfinished { order: -1; }
 }

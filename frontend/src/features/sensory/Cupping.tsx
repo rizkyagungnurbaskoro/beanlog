@@ -14,7 +14,8 @@ import { formatDate, formatGrams, mgToGramsInput, parseGramsToMg } from '../../l
 import { fieldError } from '../../lib/hooks'
 import { StagesEditor } from './Journal'
 import { AssessmentFields, CoffeeIdentity, DescriptorInput, Notes, SensoryNav } from './parts'
-import { type Assessment, DIMENSION_LABELS, entryName, invalidateSensory, SCALE_NOTE } from './sensoryFormat'
+import { lettered, shownLabel, wasTasted } from './cups'
+import { type Assessment, DIMENSION_LABELS, entryName, invalidateSensory, SCALE_NOTE, sessionSaved } from './sensoryFormat'
 
 const PAGE = 25
 
@@ -264,7 +265,7 @@ function EditSession({ c, open, onClose }: { c: Cupping; open: boolean; onClose:
   const [problem, setProblem] = useState<string | null>(null)
   const save = useMutation({
     mutationFn: (body: CuppingInput) => cupping.update(c.id, c.status === 'draft' ? { ...body, blind: d.blind } : body),
-    onSuccess: () => { invalidateSensory(qc); notify('Session updated'); onClose() },
+    onSuccess: (updated) => { void sessionSaved(qc, updated); notify('Session updated'); onClose() },
   })
   return (
     <Dialog open={open} title="Session details" onClose={onClose} busy={save.isPending} size="wide">
@@ -287,7 +288,7 @@ function CompleteDialog({ c, open, onClose }: { c: Cupping; open: boolean; onClo
     mutationFn: () => cupping.complete(c.id, { conclusion: conclusion.trim() || null, preferred_sample_id: preferred ? Number(preferred) : null }),
     onSuccess: () => { invalidateSensory(qc); notify('Session completed'); onClose() },
   })
-  const unassessed = c.sample_count - c.assessed_count
+  const unassessed = c.samples.filter((t) => !wasTasted(t)).length
   return (
     <Dialog open={open} title="Complete the session" description="After this, samples can no longer be added or removed. You can still refine each assessment." onClose={onClose} busy={complete.isPending}>
       <form className="stack" style={{ gap: 16 }} onSubmit={(e) => { e.preventDefault(); complete.mutate() }}>
@@ -295,7 +296,7 @@ function CompleteDialog({ c, open, onClose }: { c: Cupping; open: boolean; onClo
         <Field label="Preferred sample">
           <select className="select" value={preferred} onChange={(e) => setPreferred(e.target.value)}>
             <option value="">No preference</option>
-            {c.samples.map((t) => <option key={t.id} value={t.id}>{t.sample_label}{!t.identity_hidden && (t.coffee?.name ?? t.coffee_label) ? ` — ${t.coffee?.name ?? t.coffee_label}` : ''}</option>)}
+            {lettered(c.samples).map((t) => <option key={t.id} value={t.id}>{shownLabel(t)}{!t.identity_hidden && (t.coffee?.name ?? t.coffee_label) ? ` — ${t.coffee?.name ?? t.coffee_label}` : ''}</option>)}
           </select>
         </Field>
         <Field label="Conclusion" hint="What did you learn?">
@@ -357,17 +358,18 @@ function SampleCard({ t, c }: { t: Tasting; c: Cupping }) {
       if (stages.some((s) => !s.label.trim())) throw new Error('Give every stage a name or remove it.')
       return tastings.update(t.id, { ...v, observed_notes: notes, stages, notes: comment.trim() || null, would_buy: explore ? true : t.would_buy === true ? null : t.would_buy })
     },
-    onSuccess: () => { invalidateSensory(qc); notify(`Sample ${t.sample_label} saved`) },
+    onSuccess: () => { invalidateSensory(qc); notify(`Sample ${label} saved`) },
   })
-  const removeSample = useMutation({ mutationFn: () => tastings.remove(t.id), onSuccess: () => { invalidateSensory(qc); notify(`Sample ${t.sample_label} removed`) }, onError: (e) => notify(errorMessage(e), 'error') })
+  const removeSample = useMutation({ mutationFn: () => tastings.remove(t.id), onSuccess: () => { invalidateSensory(qc); notify(`Sample ${label} removed`) }, onError: (e) => notify(errorMessage(e), 'error') })
   const wish = useMutation({ mutationFn: () => coffees.update(t.coffee!.id, { is_wishlisted: true }), onSuccess: () => { void qc.invalidateQueries({ queryKey: ['coffees'] }); notify('Added to your wishlist') }, onError: (e) => notify(errorMessage(e), 'error') })
   const preferred = c.preferred_sample_id === t.id
+  const label = shownLabel(lettered(c.samples).find((s) => s.id === t.id) ?? t)
   return (
     <article className={`cup-sample${preferred ? ' is-preferred' : ''}`} aria-labelledby={`s-${t.id}`}>
       <header className="cup-sample__head">
-        <span className="cup-sample__label" aria-hidden="true">{t.sample_label}</span>
+        <span className="cup-sample__label" aria-hidden="true">{label}</span>
         <div className="cup-sample__name">
-          <h3 id={`s-${t.id}`}><span className="visually-hidden">Sample {t.sample_label}: </span>{entryName(t)}</h3>
+          <h3 id={`s-${t.id}`}><span className="visually-hidden">Sample {label}: </span>{entryName(t)}</h3>
           <p className="muted" style={{ fontSize: 'var(--text-sm)' }}>
             {[!t.identity_hidden && (t.roaster?.name ?? t.roaster_label), preferred && 'preferred', t.would_buy && 'worth exploring',
               t.enjoyment !== null && `${t.enjoyment}/10`].filter(Boolean).join(' · ') || 'not assessed yet'}
@@ -395,7 +397,7 @@ function SampleCard({ t, c }: { t: Tasting; c: Cupping }) {
           <Field label="Notes"><textarea className="textarea" rows={2} maxLength={5000} value={comment} onChange={(e) => setComment(e.target.value)} /></Field>
           <label className="check"><input type="checkbox" checked={explore} onChange={(e) => setExplore(e.target.checked)} /> Worth exploring further</label>
           <div className="sx-actions">
-            <Button type="submit" variant="primary" pending={save.isPending}>Save sample {t.sample_label}</Button>
+            <Button type="submit" variant="primary" pending={save.isPending}>Save sample {label}</Button>
             <ButtonLink size="sm" variant="quiet" to={`/journal/tastings/${t.id}`}>Full record</ButtonLink>
             {t.coffee && !t.identity_hidden && <Button size="sm" pending={wish.isPending} onClick={() => wish.mutate()}>Add coffee to wishlist</Button>}
             {c.status === 'draft' && <Button size="sm" variant="danger" pending={removeSample.isPending} onClick={() => removeSample.mutate()}>Remove sample</Button>}
@@ -414,7 +416,7 @@ function CompareTable({ c }: { c: Cupping }) {
       <table className="cup-table">
         <caption className="visually-hidden">Samples side by side. A dash means not assessed.</caption>
         <thead>
-          <tr><th scope="col">Sample</th>{c.samples.map((t) => <th key={t.id} scope="col">{t.sample_label}{c.preferred_sample_id === t.id && ' ★'}<div className="muted" style={{ fontWeight: 400 }}>{entryName(t)}</div></th>)}</tr>
+          <tr><th scope="col">Sample</th>{lettered(c.samples).map((t) => <th key={t.id} scope="col">{shownLabel(t)}{c.preferred_sample_id === t.id && ' ★'}<div className="muted" style={{ fontWeight: 400 }}>{entryName(t)}</div></th>)}</tr>
         </thead>
         <tbody>
           {([...INTENSITIES, 'balance'] as const).map((k) => (

@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useState, type FormEvent } from 'react'
+import { useState, useSyncExternalStore, type FormEvent } from 'react'
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import { errorMessage } from '../../api/client'
 import { coffees } from '../../api/endpoints'
@@ -20,7 +20,7 @@ import { Button, ButtonLink } from '../../components/Button'
 import { Dialog } from '../../components/Dialog'
 import { Field } from '../../components/Field'
 import { PageHeader, Pagination } from '../../components/Layout'
-import { EmptyState, ErrorState, LoadingRows } from '../../components/States'
+import { EmptyState, ErrorState, LoadingRows, StaleNotice } from '../../components/States'
 import { useToast } from '../../components/toast-context'
 import { fieldError } from '../../lib/hooks'
 import { todayISO } from '../../lib/format'
@@ -29,10 +29,24 @@ import { AssessmentFields, CoffeeIdentity, DescriptorInput, Notes, OriginTag, Pl
 import { type Assessment, CONTEXT_LABELS, invalidateSensory, contextOptions, entryHref, entryName, hasProfile, normalizeNote, ORIGIN_LABELS, SCALE_NOTE, STAGE_SUGGESTIONS, whenText } from './sensoryFormat'
 import { TasteStrip } from '../intelligence/Contextual'
 import { CupList } from './Cup'
-import { CUP_TABLES, cupName, journalCup, tableOf, tasteHeadline } from './cups'
+import { REREAD, useConfirmed, useEntryRecords } from './cupSessions'
+import { CUP_TABLES, cupName, plainSampleName, shownLabel, tableOf, tasteHeadline, whileRereading } from './cups'
 import { FinishedCupping, UnfinishedCupping } from './LastCupping'
 
 const PAGE = 24
+const PHONE = '(max-width: 859px)'
+
+function usePhone(): boolean {
+  return useSyncExternalStore(
+    (changed) => {
+      const media = window.matchMedia(PHONE)
+      media.addEventListener('change', changed)
+      return () => media.removeEventListener('change', changed)
+    },
+    () => window.matchMedia(PHONE).matches,
+    () => false,
+  )
+}
 
 // --- the table -------------------------------------------------------------------
 
@@ -53,8 +67,8 @@ export function JournalPage() {
     limit: PAGE,
     offset,
   }
-  const list = useQuery({ queryKey: ['journal', query], queryFn: () => journal.list(query) })
-  const summary = useQuery({ queryKey: ['journal-summary'], queryFn: journal.summary })
+  const list = useQuery({ queryKey: ['journal', query], queryFn: () => journal.list(query), ...REREAD })
+  const summary = useQuery({ queryKey: ['journal-summary'], queryFn: journal.summary, ...REREAD })
   const options = useCoffeeOptions()
   const [q, setQ] = useState(get('q'))
   const [lastQ, setLastQ] = useState(get('q'))
@@ -69,7 +83,16 @@ export function JournalPage() {
   const badRange = !!(query.date_from && query.date_to && query.date_from > query.date_to)
   const [open, setOpen] = useState(filtered)
   const headline = tasteHeadline(summary.data)
-  const cups = list.data?.items.map((e) => ({ table: tableOf(e.context), cup: journalCup(e) })) ?? []
+  const entries = list.data?.items ?? []
+  const lookup = useEntryRecords(entries)
+  const listConfirmed = useConfirmed(list, ['journal', query])
+  const summaryConfirmed = useConfirmed(summary, ['journal-summary'])
+  const cups = entries.map((e) => ({ table: tableOf(e.context), cup: whileRereading(lookup.cupOf(e), !listConfirmed || lookup.rereading) }))
+  const phone = usePhone()
+  // A link elsewhere on the page can set a filter: open the disclosure that shows it.
+  const search = params.toString()
+  const [lastSearch, setLastSearch] = useState(search)
+  if (search !== lastSearch) { setLastSearch(search); if (filtered) setOpen(true) }
 
   return (
     <div className="taste-page">
@@ -93,6 +116,8 @@ export function JournalPage() {
           )
         ) : (
           <>
+            {lookup.failed && <StaleNotice title="Could not load your notes" error={lookup.failed.error} onRetry={() => void lookup.failed!.refetch()} />}
+            <p className="muted num" aria-live="polite">{list.data.total} {list.data.total === 1 ? 'entry' : 'entries'}</p>
             <div className="taste-tables">
               {CUP_TABLES.map(([table, title]) => {
                 const shown = cups.filter((c) => c.table === table).map((c) => c.cup)
@@ -157,9 +182,11 @@ export function JournalPage() {
       </details>
 
       <div className="taste-lower">
+        {/* On a phone the cup still waiting comes first, in focus order too. */}
+        {phone && <UnfinishedCupping />}
         <div className="taste-lower__main"><FinishedCupping /></div>
         <div className="taste-lower__side">
-          <UnfinishedCupping />
+          {!phone && <UnfinishedCupping />}
           <RecentPlaces />
         </div>
       </div>
@@ -168,7 +195,7 @@ export function JournalPage() {
       {summary.data?.entries !== 0 && (
         <details className="taste-more">
           <summary>More from your journal</summary>
-          <SummaryAside summary={summary} />
+          <SummaryAside summary={summary} confirmed={summaryConfirmed} />
         </details>
       )}
     </div>
@@ -192,7 +219,7 @@ function RecentPlaces() {
   )
 }
 
-function SummaryAside({ summary }: { summary: ReturnType<typeof useQuery<Awaited<ReturnType<typeof journal.summary>>>> }) {
+function SummaryAside({ summary, confirmed }: { confirmed: boolean; summary: ReturnType<typeof useQuery<Awaited<ReturnType<typeof journal.summary>>>> }) {
   if (summary.isPending) return <aside className="sx-aside"><LoadingRows rows={4} label="Loading summary" /></aside>
   if (summary.isError) return <aside className="sx-aside"><ErrorState error={summary.error} onRetry={() => void summary.refetch()} title="Summary unavailable" /></aside>
   const s = summary.data
@@ -217,7 +244,7 @@ function SummaryAside({ summary }: { summary: ReturnType<typeof useQuery<Awaited
       {s.highest_rated.length > 0 && (
         <section>
           <h2>Highest enjoyment</h2>
-          <ol>{s.highest_rated.map((h) => <li key={`${h.source}-${h.id}`} className="sx-stat"><Link className="link" to={entryHref(h)}>{h.name}</Link><span className="num muted">{h.enjoyment}/10</span></li>)}</ol>
+          <ol>{s.highest_rated.map((h) => <li key={`${h.source}-${h.id}`} className="sx-stat"><Link className="link" to={entryHref(h)}>{h.origin === 'cupping' && !confirmed ? plainSampleName(null) : h.name}</Link><span className="num muted">{h.enjoyment}/10</span></li>)}</ol>
         </section>
       )}
       {(s.countries.length > 0 || s.processes.length > 0) && (
@@ -229,7 +256,8 @@ function SummaryAside({ summary }: { summary: ReturnType<typeof useQuery<Awaited
           </ul>
         </section>
       )}
-      {s.favorite_coffees.length > 0 && (
+      {/* A favourite can be known only from a sample that has since turned blind. */}
+      {confirmed && s.favorite_coffees.length > 0 && (
         <section>
           <h2>Favourites you have tasted</h2>
           <ul>{s.favorite_coffees.map((c) => <li key={c.id}><Link className="link" to={`/coffees/${c.id}`}>{c.name}</Link></li>)}</ul>
@@ -371,7 +399,7 @@ function TastingForm({ existing }: { existing?: Tasting }) {
   const coffee = useCoffeeOptions().data?.items.find((c) => c.id === coffeeId)
   return (
     <>
-      <PageHeader eyebrow={isSample ? `Cupping · ${existing!.cupping!.title}` : 'Sensory Journal'} title={existing ? (isSample ? `Sample ${existing.sample_label}` : 'Edit tasting') : 'Add a tasting'}>
+      <PageHeader eyebrow={isSample ? `Cupping · ${existing!.cupping!.title}` : 'Sensory Journal'} title={existing ? (isSample ? (shownLabel(existing) ? `Sample ${shownLabel(existing)}` : 'Blind sample') : 'Edit tasting') : 'Add a tasting'}>
         {isSample ? 'Assess this sample. Its date and context come from the cupping session.' : 'Only what you remember matters. Everything except the date is optional — you can return and add more.'}
       </PageHeader>
       <form className="lab-form" onSubmit={submit} noValidate>
@@ -482,7 +510,7 @@ export function TastingPage() {
   const origin: Origin = x.cupping ? 'cupping' : x.visit ? 'visit' : 'tasting'
   const completedSample = x.cupping?.status === 'completed'
   return (
-    <>
+    <div className="sx-page">
       <PageHeader
         title={x.identity_hidden ? cupName(x, x.sample_label) : entryName(x)}
         actions={<ButtonLink to={`/journal/tastings/${x.id}/edit`} variant="primary">{x.cupping ? 'Assess' : 'Edit'}</ButtonLink>}
@@ -490,7 +518,7 @@ export function TastingPage() {
         <p><OriginTag origin={origin} /> {CONTEXT_LABELS[x.context]}, {whenText(x.tasted_at, x.time_known)}</p>
         {!x.identity_hidden && (x.roaster || x.roaster_label) && <p>{x.roaster ? <Link className="link" to={`/roasters/${x.roaster.id}`}>{x.roaster.name}</Link> : x.roaster_label}</p>}
         {!x.identity_hidden && x.coffee && x.coffee_label && x.coffee_label !== x.coffee.name && <p>Recorded as “{x.coffee_label}”</p>}
-        {x.cupping && <p><Link className="link" to={`/journal/cupping/${x.cupping.id}`}>{x.cupping.title}</Link>, sample {x.sample_label}{x.is_preferred && ' (preferred)'}</p>}
+        {x.cupping && <p><Link className="link" to={`/journal/cupping/${x.cupping.id}`}>{x.cupping.title}</Link>{shownLabel(x) && `, sample ${shownLabel(x)}`}{x.is_preferred && ' (preferred)'}</p>}
         {x.visit && <p>At <Link className="link" to={`/explore/${x.visit.id}`}>{x.visit.name}</Link></p>}
         {x.is_archived && <p>Archived</p>}
       </PageHeader>
@@ -551,6 +579,6 @@ export function TastingPage() {
           <Button variant="danger-solid" pending={remove.isPending} onClick={() => remove.mutate()}>Delete</Button>
         </div>
       </Dialog>
-    </>
+    </div>
   )
 }

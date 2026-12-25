@@ -8,12 +8,13 @@ import { Button, ButtonLink } from '../../components/Button'
 import { Dialog } from '../../components/Dialog'
 import { Field } from '../../components/Field'
 import { PageHeader, Pagination } from '../../components/Layout'
-import { EmptyState, ErrorState, LoadingRows } from '../../components/States'
+import { EmptyState, ErrorState, LoadingRows, StaleNotice } from '../../components/States'
 import { useToast } from '../../components/toast-context'
 import { formatDate, todayISO } from '../../lib/format'
 import { fieldError } from '../../lib/hooks'
 import { CupList } from './Cup'
-import { journalCup, sampleCup } from './cups'
+import { useEntryRecords, visitSessions } from './cupSessions'
+import { recordCup, sampleCup, whileRereading } from './cups'
 import { PlaceRow, SensoryNav } from './parts'
 import { entryName, invalidateSensory, VISIT_KIND_LABELS } from './sensoryFormat'
 
@@ -91,14 +92,27 @@ export function VisitsPage() {
   )
 }
 
-/** The latest cups poured at the places below. */
+const VISIT_CUPS = 12
+
+/** The latest cups poured at the places below, tasted on their own or at a cupping table there. */
 function VisitCups() {
-  const query = { origin: 'visit' as const, limit: 12 }
+  const query = { origin: 'visit' as const, limit: VISIT_CUPS }
   const list = useQuery({ queryKey: ['journal', query], queryFn: () => journal.list(query) })
-  if (list.isPending) return <LoadingRows rows={2} label="Loading cups" />
-  if (list.isError) return <ErrorState error={list.error} onRetry={() => void list.refetch()} title="Could not load your cups" />
-  if (list.data.items.length === 0) return <p className="muted">No cups from a visit yet.</p>
-  return <CupList cups={list.data.items.map(journalCup)} label="Cups from your visits" />
+  // Cupping samples carry no visit of their own; only their session does.
+  const sessions = useQuery({ queryKey: ['cuppings', 'at-visits'], queryFn: () => visitSessions(VISIT_CUPS) })
+  const lookup = useEntryRecords(list.data?.items ?? [], sessions.data?.map((s) => s.id) ?? [])
+  const unread = list.isError ? list : sessions.isError ? sessions : null
+  if (unread) return <ErrorState error={unread.error} onRetry={() => void unread.refetch()} title="Could not load your cups" />
+  if (!list.data || !sessions.data || lookup.pending) return <LoadingRows rows={2} label="Loading cups" />
+  const cups = [
+    ...list.data.items.map((e) => ({ at: e.tasted_at, cup: lookup.cupOf(e) })),
+    // The session list is cached; the session just read says whether it is still at a visit.
+    ...lookup.fromSessions.filter((h) => h.atVisit).map((h) => ({ at: h.record.tasted_at, cup: whileRereading(recordCup(h.record, h.trusted, h.failed), lookup.rereading) })),
+  ].sort((a, b) => b.at.localeCompare(a.at)).slice(0, VISIT_CUPS).map((c) => c.cup)
+  const failed = lookup.failed
+  const notice = failed && <StaleNotice title="Could not load your notes" error={failed.error} onRetry={() => void failed.refetch()} />
+  if (cups.length === 0) return notice || <p className="muted">No cups from a visit yet.</p>
+  return <>{notice}<CupList cups={cups} label="Cups from your visits" /></>
 }
 
 // --- form ------------------------------------------------------------------------
@@ -221,7 +235,7 @@ function VisitView({ v }: { v: VisitDetail }) {
   const hasRecords = v.tastings.length > 0 || v.cupping.length > 0
   const purchased = v.tastings.filter((t) => t.purchased)
   return (
-    <>
+    <div className="sx-page">
       <PageHeader
         title={v.venue_name}
         actions={<ButtonLink variant="primary" to={`/journal/new?visit=${v.id}&context=${KIND_CONTEXT[v.kind]}&date=${v.visited_on}`}>Add a tasting</ButtonLink>}
@@ -264,7 +278,7 @@ function VisitView({ v }: { v: VisitDetail }) {
         {v.cupping.length > 0 && (
           <section aria-labelledby="vc-h">
             <h2 id="vc-h" className="label" style={{ marginBottom: 8 }}>Cupping here</h2>
-            <ul className="stack" style={{ gap: 4 }}>{v.cupping.map((c) => <li key={c.id}><Link className="link" to={`/journal/cupping/${c.id}`}>{c.title}</Link> <span className="muted">({c.sample_count} {c.sample_count === 1 ? 'sample' : 'samples'})</span></li>)}</ul>
+            <ul className="stack" style={{ gap: 4 }}>{v.cupping.map((c) => <li key={c.id}><Link className="taste-link" to={`/journal/cupping/${c.id}`}>{c.title}</Link> <span className="muted">({c.sample_count} {c.sample_count === 1 ? 'sample' : 'samples'})</span></li>)}</ul>
           </section>
         )}
         <div><ButtonLink size="sm" to={`/journal/cupping/new?visit=${v.id}`}>Start a cupping session here</ButtonLink></div>
@@ -287,7 +301,7 @@ function VisitView({ v }: { v: VisitDetail }) {
             : <Button variant="danger-solid" pending={remove.isPending} onClick={() => remove.mutate()}>Delete</Button>}
         </div>
       </Dialog>
-    </>
+    </div>
   )
 }
 
