@@ -122,7 +122,7 @@ export function InsightList({ insights }: { insights: Insight[] }) {
     <ul className="ix-insights">
       {insights.map((i) => (
         <li key={i.id} className={`ix-insight ix-insight--${i.severity}`}>
-          <h3>{i.title}</h3>
+          <h3>{i.severity === 'attention' && <span className="visually-hidden">Needs attention: </span>}{i.title}</h3>
           <p>{i.text}</p>
           <Evidence items={i.evidence} />
           <ActionLink action={i.action} />

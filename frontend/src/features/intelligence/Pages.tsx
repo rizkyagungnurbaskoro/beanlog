@@ -1,12 +1,16 @@
+import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router'
 import { intelligence, type BagRow, type DnaRow, type Money, type Recommendations, type SpendRow } from '../../api/intelligence'
 import { PageHeader } from '../../components/Layout'
+import { ErrorState, LoadingRows, StaleNotice } from '../../components/States'
 import { formatDate, formatGrams, plural } from '../../lib/format'
 import {
   ActionLink, BarList, Basis, Evidence, Figures, InsightList, IntelNav, Loaded, NoRecords, PeriodNote,
   RangeFilter, Sample, Section, Sparse, TrendChart,
 } from './parts'
 import { mean1, monthLabel, useIntel, useRange } from './intelState'
+import { RoastScores } from './RoastChart'
+import { roastScores, scoredCoffeesQuery } from './roastScores'
 import './intelligence.css'
 
 const kg = (mg: number) => (mg >= 1_000_000 ? `${(mg / 1_000_000).toFixed(2).replace(/\.?0+$/, '')} kg` : formatGrams(mg))
@@ -18,10 +22,12 @@ const money = (m: Money) => `${m.display} ${m.currency}`
 function Shell({ title, lede, children, range }: { title: string; lede: string; children: React.ReactNode; range?: ReturnType<typeof useRange> }) {
   return (
     <>
-      <PageHeader eyebrow="Intelligence" title={title}>{lede}</PageHeader>
+      <PageHeader title={title}>{lede}</PageHeader>
       <IntelNav />
-      {range && <RangeFilter state={range} />}
-      {children}
+      <div className="ix-page">
+        {range && <RangeFilter state={range} />}
+        {children}
+      </div>
     </>
   )
 }
@@ -31,8 +37,20 @@ function Shell({ title, lede, children, range }: { title: string; lede: string; 
 export function IntelOverviewPage() {
   const r = useRange()
   const q = useIntel(['overview', r.range], () => intelligence.overview(r.range))
+  const coffees = useQuery(scoredCoffeesQuery)
+  const byRoast = coffees.data && roastScores(coffees.data)
   return (
-    <Shell title="What your records say" lede="Counts, trends and next steps drawn only from what you have recorded. Nothing is guessed." range={r}>
+    <Shell title={(!coffees.isError && byRoast?.title) || 'Scores by roast'} lede={(coffees.isError ? byRoast?.staleLede : byRoast?.lede) ?? 'Your coffees by roast level, each on the score you gave it.'}>
+      {coffees.isPending && <LoadingRows rows={4} label="Loading scores" />}
+      {coffees.isError && (byRoast
+        ? <StaleNotice title="Showing your scores as last loaded" error={coffees.error} onRetry={() => void coffees.refetch()} />
+        : <ErrorState error={coffees.error} onRetry={() => void coffees.refetch()} title="Could not load your scores" />)}
+      {byRoast && (byRoast.scored === 0
+        ? <NoRecords title="No coffee has a score yet" to="/library" label="Open your coffees">Give a coffee your enjoyment score and it appears here under its roast.</NoRecords>
+        : <RoastScores model={byRoast} />)}
+      <h2 className="ix-section__title">What your records say</h2>
+      <p className="ix-section__note">Counts, trends and next steps drawn only from what you have recorded. Nothing is guessed.</p>
+      <RangeFilter state={r} />
       <Loaded query={q}>
         {(d) => {
           const empty = d.explored.coffees === 0 && d.tasting.rated === 0 && d.consumption.events === 0
@@ -44,9 +62,9 @@ export function IntelOverviewPage() {
             <>
               <PeriodNote period={d.period} />
               <Figures items={[
-                { label: 'Coffees explored', value: d.explored.coffees, hint: `${d.explored.countries} origins · ${d.explored.processes} processes · ${d.explored.roasters} roasters` },
-                { label: 'Brews completed', value: d.brewing.completed, hint: `${d.brewing.reviewed} reviewed${d.brewing.voided_excluded ? ` · ${d.brewing.voided_excluded} voided, not counted` : ''}` },
-                { label: 'Assessments', value: d.tasting.brew_reviews + d.tasting.tastings + d.tasting.cupping_samples, hint: `${d.tasting.brew_reviews} brew reviews · ${d.tasting.tastings} tastings · ${d.tasting.cupping_samples} cupping` },
+                { label: 'Coffees explored', value: d.explored.coffees, hint: `${d.explored.countries} origins, ${d.explored.processes} processes, ${d.explored.roasters} roasters` },
+                { label: 'Brews completed', value: d.brewing.completed, hint: `${d.brewing.reviewed} reviewed${d.brewing.voided_excluded ? `, ${d.brewing.voided_excluded} voided and not counted` : ''}` },
+                { label: 'Assessments', value: d.tasting.brew_reviews + d.tasting.tastings + d.tasting.cupping_samples, hint: `${d.tasting.brew_reviews} brew reviews, ${d.tasting.tastings} tastings, ${d.tasting.cupping_samples} cupping` },
                 { label: 'Coffee consumed', value: formatGrams(d.consumption.total_mg), hint: `${plural(d.consumption.events, 'event')}, net of corrections` },
               ]} />
               <Section title="What deserves attention" note="Each item links to the records behind it and to the place to act. Nothing changes until you do.">
