@@ -69,7 +69,7 @@ def get_photo(photo_id: EntityId, db: DB) -> PhotoRead:
 
 @router.patch("/photos/{photo_id}", response_model=PhotoRead)
 def update_photo(photo_id: EntityId, data: PhotoUpdate, db: DB) -> PhotoRead:
-    return PhotoRead.model_validate(service.update_photo(db, photo_id, data))
+    return service.update_photo(db, photo_id, data)
 
 
 @router.delete("/photos/{photo_id}", status_code=204)

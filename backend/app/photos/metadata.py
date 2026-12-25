@@ -3,23 +3,25 @@
 A photo taken on a phone carries EXIF (often GPS coordinates, device model, timestamps), XMP and
 IPTC text. Every upload is rewritten without them before it is stored, so a friend's home
 location never reaches the volume or the backups. Pixel data is copied byte for byte (nothing is
-re-encoded). The one EXIF value that affects how the picture looks, JPEG orientation, is kept as
-a minimal EXIF block that holds only that tag. A file that cannot be parsed is refused rather than
+re-encoded). The one EXIF value that affects how the picture looks, orientation, is kept as a
+minimal EXIF block that holds only that tag, so a stored photo is turned the same way as the file
+that was chosen (its bag outline is fitted on that file). A file that cannot be parsed is refused rather than
 stored unchanged.
 
 JPEG: APP1 (EXIF, XMP), APP3-APP13 (IPTC, Photoshop, vendor data), APP15 and COM are dropped;
 JFIF, ICC profile (APP2) and Adobe colour (APP14) are kept.
-PNG: eXIf, tEXt, zTXt, iTXt and tIME chunks are dropped.
-WebP: EXIF and XMP chunks are dropped and the VP8X flags cleared.
+PNG: tEXt, zTXt, iTXt and tIME chunks are dropped; eXIf is dropped or cut down to the orientation.
+WebP: XMP is dropped, EXIF is dropped or cut down to the orientation; the VP8X flags follow.
 """
 
 import struct
+import zlib
 
 from app.photos.storage import InvalidImage
 
 _STANDALONE = {0x01, *range(0xD0, 0xD8), 0xD8, 0xD9}
 _DROP_JPEG = {0xE1, *range(0xE3, 0xEE), 0xEF, 0xFE}   # APP1, APP3-APP13, APP15, COM
-_DROP_PNG = {b"eXIf", b"tEXt", b"zTXt", b"iTXt", b"tIME"}
+_DROP_PNG = {b"tEXt", b"zTXt", b"iTXt", b"tIME"}
 
 
 def _orientation(exif: bytes) -> int:
@@ -40,9 +42,12 @@ def _orientation(exif: bytes) -> int:
     return 1
 
 
+def _minimal_tiff(orientation: int) -> bytes:
+    return b"MM\x00\x2a\x00\x00\x00\x08" + struct.pack(">H", 1) + struct.pack(">HHIHH", 0x0112, 3, 1, orientation, 0) + b"\x00\x00\x00\x00"
+
+
 def _minimal_exif(orientation: int) -> bytes:
-    tiff = b"MM\x00\x2a\x00\x00\x00\x08" + struct.pack(">H", 1) + struct.pack(">HHIHH", 0x0112, 3, 1, orientation, 0) + b"\x00\x00\x00\x00"
-    payload = b"Exif\x00\x00" + tiff
+    payload = b"Exif\x00\x00" + _minimal_tiff(orientation)
     return b"\xff\xe1" + struct.pack(">H", len(payload) + 2) + payload
 
 
@@ -111,6 +116,7 @@ def strip_png(data: bytes) -> bytes:
     out = bytearray(data[:8])
     pos = 8
     seen_end = False
+    seen_exif = False
     while pos < len(data):
         if pos + 12 > len(data):
             raise InvalidImage("invalid_image")
@@ -119,7 +125,14 @@ def strip_png(data: bytes) -> bytes:
         end = pos + 12 + length
         if end > len(data):
             raise InvalidImage("invalid_image")
-        if kind not in _DROP_PNG:
+        if kind == b"eXIf":
+            # The payload is bare TIFF. It stays where it was, so viewers treat it as before.
+            orientation = 1 if seen_exif else _orientation(b"Exif\x00\x00" + data[pos + 8:end - 4])
+            seen_exif = True
+            if orientation != 1:
+                tiff = _minimal_tiff(orientation)
+                out += struct.pack(">I", len(tiff)) + kind + tiff + struct.pack(">I", zlib.crc32(kind + tiff))
+        elif kind not in _DROP_PNG:
             out += data[pos:end]
         seen_end = kind == b"IEND"
         pos = end
@@ -138,6 +151,8 @@ def strip_webp(data: bytes) -> bytes:
         raise InvalidImage("invalid_image")
     data = data[:declared + 8]   # bytes after the RIFF container are dropped
     body = bytearray()
+    flags_at = None
+    oriented = False
     pos = 12
     while pos < len(data):
         if pos + 8 > len(data):
@@ -150,11 +165,22 @@ def strip_webp(data: bytes) -> bytes:
         if end > len(data):
             raise InvalidImage("invalid_image")
         chunk = bytearray(data[pos:end])
-        if kind not in (b"EXIF", b"XMP "):
+        if kind == b"EXIF" and not oriented:
+            payload = bytes(data[pos + 8:pos + 8 + size])
+            prefix = b"Exif\x00\x00" if payload.startswith(b"Exif\x00\x00") else b""
+            orientation = _orientation(b"Exif\x00\x00" + payload[len(prefix):])
+            if orientation != 1:
+                oriented = True
+                kept = prefix + _minimal_tiff(orientation)
+                body += kind + struct.pack("<I", len(kept)) + kept + b"\x00" * (len(kept) & 1)
+        elif kind not in (b"EXIF", b"XMP "):
             if kind == b"VP8X" and size >= 10:
                 chunk[8] &= ~(0x08 | 0x04) & 0xFF   # no EXIF, no XMP
+                flags_at = len(body) + 8
             body += chunk
         pos = end
+    if oriented and flags_at is not None:
+        body[flags_at] |= 0x08
     return b"RIFF" + struct.pack("<I", len(body) + 4) + b"WEBP" + bytes(body)
 
 

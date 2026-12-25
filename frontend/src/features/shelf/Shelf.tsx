@@ -1,10 +1,11 @@
 import { useQuery } from '@tanstack/react-query'
-import type { CSSProperties, ReactNode } from 'react'
+import type { ComponentProps, CSSProperties, ReactNode } from 'react'
 import { Link } from 'react-router'
 import { ApiError, errorMessage } from '../../api/client'
 import { Button, ButtonLink } from '../../components/Button'
 import { CoffeeBag } from '../../components/CoffeeBag'
 import { StaleNotice } from '../../components/States'
+import { useShelfPhoto } from '../photos/useBagPicture'
 import { bagHeight, bagSize } from './bagHeight'
 import { bagLabel, shelfHeadline, stockLine, type ShelfItem } from './shelfItems'
 import { historyQuery, useShelf } from './useShelf'
@@ -19,6 +20,10 @@ function reveal(link: HTMLAnchorElement | null) {
   if (bag.left < view.left || bag.right > view.right) {
     scroller.scrollLeft += bag.left - view.left - (view.width - bag.width) / 2
   }
+}
+
+function ShelfBag({ photoId, ...bag }: Omit<ComponentProps<typeof CoffeeBag>, 'photo'> & { photoId: number | null }) {
+  return <CoffeeBag {...bag} photo={useShelfPhoto(photoId)} />
 }
 
 function Bags({ items, currentId }: { items: ShelfItem[]; currentId?: number }) {
@@ -43,7 +48,8 @@ function Bags({ items, currentId }: { items: ShelfItem[]; currentId?: number }) 
                   ref={current ? reveal : undefined}
                 >
                   <span className="shelf__stand">
-                    <CoffeeBag
+                    <ShelfBag
+                      photoId={bag.coffee.primary_photo_id}
                       width={size.width}
                       fullHeight={size.height}
                       height={bagHeight(size.height, bag.remaining_weight_mg, bag.purchased_weight_mg)}

@@ -56,7 +56,7 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any, Iterable, Optional
 
-SQLITE_HEAD = "e7b2c9d4a186"
+SQLITE_HEAD = "a3c9e1f47b20"
 MARKER = ".beanlog-import-incomplete"
 NOT_COPIED = ("auth_refresh_token", "auth_throttle")  # sign-in state does not travel
 PHOTO_TABLES = ("coffee_photo", "visit_photo")
@@ -257,6 +257,22 @@ def _require_empty(cur, tables: list[str]) -> None:
         raise ImportRefused(f"target database is not empty ({', '.join(non_empty[:5])}); import only into a new database")
 
 
+def _read_rows(src: sqlite3.Connection, t: str, cols: list[tuple[str, str]], pk: list[str], now: datetime) -> list[tuple]:
+    """One source table as the rows to copy, in the target's column order and types."""
+    names = [c for c, _ in cols]
+    rows = []
+    for raw in src.execute(f"SELECT {', '.join(names)} FROM {t} ORDER BY {', '.join(pk)}"):
+        row = {c: _to_pg(v, dt, f"{t}.{c}") for (c, dt), v in zip(cols, raw)}
+        if t == "auth_session":
+            if row["revoked_at"] is None:
+                row["revoked_at"], row["revoke_reason"] = now, "operator"
+            row["access_token_hash"] = row["previous_access_token_hash"] = None
+        elif t in ("registration_invite", "recovery_token") and row["used_at"] is None:
+            row["expires_at"] = min(row["expires_at"], now)
+        rows.append(tuple(row[c] for c in names))
+    return rows
+
+
 # --- photos -------------------------------------------------------------------------------
 
 
@@ -350,16 +366,7 @@ def run(source: Path, target_url: str, photos_from: Optional[Path], photos_to: O
                 cols = _columns(cur, t)
                 names = [c for c, _ in cols]
                 pk = _primary_key(cur, t)
-                rows = []
-                for raw in src.execute(f"SELECT {', '.join(names)} FROM {t} ORDER BY {', '.join(pk)}"):
-                    row = {c: _to_pg(v, dt, f"{t}.{c}") for (c, dt), v in zip(cols, raw)}
-                    if t == "auth_session":
-                        if row["revoked_at"] is None:
-                            row["revoked_at"], row["revoke_reason"] = now, "operator"
-                        row["access_token_hash"] = row["previous_access_token_hash"] = None
-                    elif t in ("registration_invite", "recovery_token") and row["used_at"] is None:
-                        row["expires_at"] = min(row["expires_at"], now)
-                    rows.append(tuple(row[c] for c in names))
+                rows = _read_rows(src, t, cols, pk, now)
                 with cur.copy(f"COPY {t} ({', '.join(names)}) FROM STDIN") as copy:
                     for r in rows:
                         copy.write_row(r)

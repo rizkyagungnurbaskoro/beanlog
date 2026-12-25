@@ -18,7 +18,7 @@ class Populated:
     coffee: dict
     bag: dict
     brew_id: int
-    photo: dict
+    photo: dict | None
     equipment: dict
     recipe: dict
     sync_coffee: str
@@ -30,10 +30,11 @@ class Populated:
         return f"Marker-{self.tag}"
 
 
-def populate(api, tag: str, seed: int = 1) -> Populated:
+def populate(api, tag: str, seed: int = 1, photo: bool = True) -> Populated:
     """Roaster, coffee, 250 g bag, equipment, recipe, a completed and reviewed brew (rating), a
     photo, a tasting, a sync coffee with its own brew and a favourite operation. ``tag`` makes every
-    name unique so leaks are searchable in raw JSON."""
+    name unique so leaks are searchable in raw JSON. ``photo=False`` leaves the photo out, for a
+    database at an older revision whose photo table lacks today's columns."""
     roaster = make_roaster(api, f"Marker-{tag} Roasters")
     coffee = make_coffee(api, f"Marker-{tag} Coffee", roaster_id=roaster["id"])
     bag = mk_bag(api, coffee["id"], 250_000)["bag"]
@@ -42,11 +43,11 @@ def populate(api, tag: str, seed: int = 1) -> Populated:
     draft = post(api, S, {"bag_id": bag["id"], "method": "pour_over"}).json()
     assert complete(api, draft["id"], dose=20_000).status_code == 200
     assert api.put(f"{S}/{draft['id']}/review", json={"enjoyment": 8, "next_time": f"Marker-{tag} note"}).status_code == 200
-    photo = upload(api, coffee["id"], png(3, 2, seed=seed), kind="label", filename=f"{tag}.png").json()
+    shot = upload(api, coffee["id"], png(3, 2, seed=seed), kind="label", filename=f"{tag}.png").json() if photo else None
     assert api.post("/api/v1/tastings", json={"context": "home", "coffee_id": coffee["id"], "enjoyment": 7,
                                               "notes": f"Marker-{tag} tasting"}).status_code == 201
     sync_coffee, sync_bag = register_coffee(api, name=f"Marker-{tag} Sync Coffee")
     one(api, "complete_brew", brew_payload(sync_coffee, sync_bag))
     shared = op("set_recipe_favorite", {"template_id": "hoffmann", "favorite": True})
     submit(api, shared)
-    return Populated(tag, roaster, coffee, bag, draft["id"], photo, equipment, recipe, sync_coffee, shared["op_id"])
+    return Populated(tag, roaster, coffee, bag, draft["id"], shot, equipment, recipe, sync_coffee, shared["op_id"])

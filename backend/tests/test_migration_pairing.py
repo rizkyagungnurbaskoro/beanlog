@@ -12,7 +12,8 @@ from app.ops.schema import BACKEND_DIR
 # function revisions listed in PG_FUNCTION_ONLY may extend that revision without changing the pair.
 # A new SQLite revision needs a PostgreSQL revision and a new entry here (and pg_import.SQLITE_HEAD).
 PAIRS = {"9b2f6d1c7e45": "7b1e0c4a9d20", "c4f1a2b9d3e7": "8c2d5e7f1a30",
-         "d6a3f8c1e592": "9e4b7a2d6c15", "e7b2c9d4a186": "c48ba6e2d709"}
+         "d6a3f8c1e592": "9e4b7a2d6c15", "e7b2c9d4a186": "c48ba6e2d709",
+         "a3c9e1f47b20": "b5d2f8a16c43"}
 # PostgreSQL revisions that change functions only, never the schema. Anything else needs a pair.
 PG_FUNCTION_ONLY = {"d54ac7812e30"}
 

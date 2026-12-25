@@ -166,10 +166,24 @@ export async function download(path: string, retried = false): Promise<{ blob: B
 }
 
 /** Raw-body upload through XHR so the UI can show real upload progress. */
-export function uploadFile<T>(path: string, file: Blob, onProgress?: (fraction: number) => void, retried = false): Promise<T> {
+export function uploadFile<T>(
+  path: string,
+  file: Blob,
+  onProgress?: (fraction: number) => void,
+  signal?: AbortSignal,
+  retried = false,
+): Promise<T> {
   const startedIn = identityEpoch()
   return new Promise<T>((resolve, reject) => {
     const xhr = new XMLHttpRequest()
+    const stopped = () => new DOMException('The upload was stopped.', 'AbortError')
+    if (signal?.aborted) return reject(stopped())
+    // Rejects by itself too: while a session is being recovered the request has already
+    // finished, so aborting it says nothing.
+    signal?.addEventListener('abort', () => {
+      reject(stopped())
+      xhr.abort()
+    }, { once: true })
     xhr.open('POST', path)
     xhr.setRequestHeader('Content-Type', file.type)
     xhr.setRequestHeader('Accept', 'application/json')
@@ -184,9 +198,11 @@ export function uploadFile<T>(path: string, file: Blob, onProgress?: (fraction: 
       const error = parseError(xhr.status, parsed)
       // an upload rejected for an expired token stored nothing: safe to send again once
       if (retried) return reject(error)
-      void recover(error.status, error.code, path, startedIn).then((ok) =>
-        ok ? uploadFile<T>(path, file, onProgress, true).then(resolve, reject) : reject(error),
-      )
+      void recover(error.status, error.code, path, startedIn).then((ok) => {
+        if (!ok) return reject(error)
+        onProgress?.(0) // the replacement request has sent nothing yet
+        uploadFile<T>(path, file, onProgress, signal, true).then(resolve, reject)
+      })
     }
     xhr.send(file)
   })

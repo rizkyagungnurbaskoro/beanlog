@@ -11,6 +11,7 @@ maintenance command reports and removes. Deletion commits first and unlinks
 afterwards for the same reason.
 """
 
+import json
 import os
 from dataclasses import dataclass
 from pathlib import Path
@@ -18,6 +19,7 @@ from typing import Any, Optional
 
 from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.attributes import flag_modified
 
 from app.core.errors import (
     AppError, ConflictError, DomainValidationError, NotFoundError, commit, guarded,
@@ -27,7 +29,7 @@ from app.inventory.models import CoffeeBag
 from app.library.models import Coffee
 from app.photos import storage
 from app.photos.models import MAX_PHOTO_BYTES, MAX_PHOTOS_PER_COFFEE, CoffeePhoto
-from app.photos.schemas import PhotoUpdate
+from app.photos.schemas import PhotoRead, PhotoUpdate
 
 
 class PayloadTooLargeError(AppError):
@@ -174,7 +176,7 @@ def get_photo(db: Session, photo_id: int) -> CoffeePhoto:
     return photo
 
 
-def update_photo(db: Session, photo_id: int, data: PhotoUpdate) -> CoffeePhoto:
+def update_photo(db: Session, photo_id: int, data: PhotoUpdate) -> PhotoRead:
     photo = get_photo(db, photo_id)
     fields = data.model_dump(exclude_unset=True)
     if "bag_id" in fields:
@@ -186,11 +188,18 @@ def update_photo(db: Session, photo_id: int, data: PhotoUpdate) -> CoffeePhoto:
             photo.kind = fields["kind"]
         if "caption" in fields:
             photo.caption = fields["caption"]
+        if "outline" in fields:
+            points = fields["outline"]
+            photo.outline = None if points is None else json.dumps([[p["x"], p["y"]] for p in points])
+            # Written even when unchanged here: another request may have changed the row since.
+            flag_modified(photo, "outline")
         if fields.get("is_primary"):
             _set_primary(db, photo)
+        db.flush()
+        # Read before the commit: afterwards another request may already have replaced the row.
+        saved = PhotoRead.model_validate(photo)
     commit(db)
-    db.refresh(photo)
-    return photo
+    return saved
 
 
 def delete_photo(db: Session, photo_id: int) -> None:

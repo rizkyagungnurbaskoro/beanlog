@@ -104,6 +104,8 @@ def source(tmp_path_factory, pg_cluster):
             photo = a.post(f"/api/v1/coffees/{coffee['id']}/photos", content=png(4, 3, seed=7),
                            headers={"Content-Type": "image/png"})
             assert photo.status_code == 201, photo.text
+            outline = [{"x": x, "y": y} for x, y in ((0.2, 0.1), (0.8, 0.1), (0.9, 0.4), (0.9, 0.9), (0.1, 0.9), (0.1, 0.4))]
+            assert a.patch(f"/api/v1/photos/{photo.json()['id']}", json={"outline": outline}).status_code == 200
             vphoto = a.post(f"/api/v1/visits/{visit}/photos", content=png(2, 2, seed=8),
                             headers={"Content-Type": "image/png"})
             assert vphoto.status_code == 201, vphoto.text
@@ -111,7 +113,7 @@ def source(tmp_path_factory, pg_cluster):
                 coffee=coffee["id"], bag=bag["id"], cookies=dict(a.cookies),
                 bag_json=a.get(f"{B}/{bag['id']}").json(), coffees=a.get("/api/v1/coffees").json(),
                 journal=a.get("/api/v1/journal").json(), cupping=a.get(f"/api/v1/cupping/{cup}").json(),
-                photo_id=photo.json()["id"], photo_bytes=png(4, 3, seed=7),
+                photo_id=photo.json()["id"], photo_bytes=png(4, 3, seed=7), outline=outline,
             )
         with TestClient(app, headers=CSRF) as b:
             login(b, "bob@example.test")
@@ -193,6 +195,14 @@ def test_import_preserves_everything_and_revokes_sign_in(pg_cluster, target, sou
     with TestClient(app, headers=CSRF) as c:
         login(c, "legacy@example.test")
         assert [r["name"] for r in c.get("/api/v1/roasters").json()["items"]] == ["Legacy roaster"]
+
+
+def test_photo_outline_is_read_back_after_the_import(pg_cluster, target, source, tmp_path, monkeypatch):
+    assert _run(pg_cluster, target, source, tmp_path / "data" / "photos").status == "committed"
+    _use_pg(monkeypatch, pg_cluster, target, tmp_path / "data")
+    with TestClient(app, headers=CSRF) as a:
+        login(a, "alice@example.test")
+        assert a.get(f"/api/v1/photos/{source['photo_id']}").json()["outline"] == source["outline"]
 
 
 _RLS_FLAGS = """

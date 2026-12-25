@@ -52,13 +52,14 @@ def _triggers(path) -> dict[str, str]:
 
 
 def _data(path, tables=OWNED_TABLES + ("idempotency_key",)) -> dict:
-    """Every row of every owned table, without the 7A columns (and the 7E ``rating_5`` that
-    older revisions lack: it is verified by tests/test_sync_rating5_migration.py)."""
+    """Every row of every owned table, without the 7A columns (and the later columns that older
+    revisions lack: ``rating_5``, verified by tests/test_sync_rating5_migration.py, and the photo
+    ``outline``, verified by tests/test_photo_outline.py)."""
     con = _con(path)
     try:
         out = {}
         for t in tables:
-            cols = [r[1] for r in con.execute(f"PRAGMA table_info({t})") if r[1] not in ("workspace_id", "public_id") and not (t == "brew_review" and r[1] == "rating_5")]
+            cols = [r[1] for r in con.execute(f"PRAGMA table_info({t})") if r[1] not in ("workspace_id", "public_id") and (t, r[1]) not in (("brew_review", "rating_5"), ("coffee_photo", "outline"))]
             out[t] = con.execute(f"SELECT {', '.join(cols)} FROM {t} ORDER BY {', '.join(cols[:2])}").fetchall()
         return out
     finally:

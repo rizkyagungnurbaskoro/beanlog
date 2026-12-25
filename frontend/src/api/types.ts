@@ -266,6 +266,8 @@ export interface Photo {
   position: number
   created_at: ISODateTime
   file_url: string
+  /** Six points around the bag, as fractions of the photo (features/photos/photoOutline). */
+  outline: { x: number; y: number }[] | null
 }
 
 export interface PhotoList {

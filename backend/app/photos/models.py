@@ -8,7 +8,7 @@ enforce the per-coffee limit, bag ownership and immutable file identity.
 from datetime import datetime
 from typing import Optional
 
-from sqlalchemy import CheckConstraint, ForeignKey, Index, Integer, String, UniqueConstraint, text
+from sqlalchemy import CheckConstraint, ForeignKey, Index, Integer, String, Text, UniqueConstraint, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.clock import utcnow
@@ -91,4 +91,7 @@ class CoffeePhoto(WorkspaceOwned, HasPublicId, Base):
     original_filename: Mapped[Optional[str]] = mapped_column(String)
     is_primary: Mapped[bool] = mapped_column(default=False, nullable=False)
     position: Mapped[int] = mapped_column(Integer, nullable=False)
+    # Where the bag sits in the photo: JSON of six [x, y] fractions, or NULL. Display
+    # metadata only; the stored file is never changed, so it can be redrawn at any time.
+    outline: Mapped[Optional[str]] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, nullable=False, default=utcnow)
