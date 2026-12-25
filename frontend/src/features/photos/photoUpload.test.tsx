@@ -148,7 +148,7 @@ describe('photoOutline upload', () => {
     await sending(62)
     await act(async () => FakeXhr.last.answer(500, { code: 'internal', detail: 'Failed' }))
     await settle()
-    await press('Try the upload again')
+    await press('Try again')
     expect(host.textContent).toContain('0%')
     expect(host.textContent).not.toContain('62%')
     expect(bagHeightNow()).toBe(0)

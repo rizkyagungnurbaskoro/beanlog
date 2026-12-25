@@ -342,7 +342,7 @@ describe('photoOutline keyboard', () => {
     const { host, root, fetch } = await editor(outline)
     await act(async () => props(byText(host, 'button', 'Save the outline')!).onClick())
     expect(fetch).not.toHaveBeenCalled()
-    expect(byClass(host, 'p', 'field__error')[0].textContent).toContain('These points don’t outline a bag')
+    expect(byText(host, 'h3', 'Two points have crossed')).toBeDefined()
     await act(async () => root.unmount())
     vi.unstubAllGlobals()
   })

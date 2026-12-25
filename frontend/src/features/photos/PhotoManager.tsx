@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
-import { errorMessage } from '../../api/client'
+import { useContext, useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from 'react'
+import { ApiError, errorMessage } from '../../api/client'
 import { photos } from '../../api/endpoints'
 import type { Bag, Photo, PhotoKind } from '../../api/types'
 import { Button } from '../../components/Button'
@@ -16,8 +16,18 @@ import { bagSize } from '../shelf/bagHeight'
 import { OutlineEditor, OutlineFitter } from './OutlineEditor'
 import type { Point } from './photoOutline'
 import { cachePhoto, useBagPicture } from './useBagPicture'
+import { probePhoto } from './probePhoto'
 import type { FlavourFamily } from '../shelf/flavourFamily'
-import { MAX_PHOTOS, PHOTO_TYPES, photoFileProblem } from './photoRules'
+import { MAX_PHOTOS, PHOTO_TYPES, photoFileKind } from './photoRules'
+import { AuthContext } from '../../auth/auth-context'
+import { isLeaving } from '../../auth/session'
+import { holdUpload, takeUpload } from './pendingUpload'
+import { PhotoProblem } from './PhotoProblem'
+import { maybeStored, problemCopy, sniffType, uploadProblem, type ProblemKind } from './problemCopy'
+
+const isGone = (error: unknown) => error instanceof ApiError && error.status === 404
+
+const focusOnShow = (element: HTMLElement | null) => element?.focus()
 
 const KIND_LABEL: Record<PhotoKind, string> = { package: 'Packaging', label: 'Label', other: 'Other' }
 
@@ -85,10 +95,36 @@ interface UploadProps {
   /** `unsaved` holds the fitted points when the photo arrived but its outline did not. */
   onUploaded: (photo: Photo, unsaved: Point[] | null) => void
   disabled?: boolean
+  /** Filled with a way for the list to open the chooser. */
+  openerRef?: RefObject<(() => void) | null>
+  /** Takes the person to the photos' delete buttons. */
+  onPickDelete?: () => void
+}
+
+interface Attempt {
+  file: File
+  outline: Point[] | null
+  kind: PhotoKind
+  bagId: string
+}
+
+
+/** The coffee's photos, to say which one a chosen file is. */
+function PhotoChoices({ photos: items, disabled, onPick }: { photos: Photo[]; disabled: boolean; onPick: (photo: Photo) => void }) {
+  return (
+    <div className="photo-problem__choices" role="group" aria-label="Which photo is it?">
+      <p>Which one is it? Choose it to put it on the shelf.</p>
+      {items.map((p, i) => (
+        <button key={p.id} type="button" disabled={disabled} aria-label={`Put photo ${i + 1} on the shelf`} onClick={() => onPick(p)}>
+          <img src={p.file_url} alt="" />
+        </button>
+      ))}
+    </div>
+  )
 }
 
 /** Choose (or drop) a photo, then watch the bag fill while it uploads. Server validation remains authoritative. */
-export function PhotoUploader({ coffeeId, coffeeName, bags, family, another, onUploaded, disabled }: UploadProps) {
+export function PhotoUploader({ coffeeId, coffeeName, bags, family, another, onUploaded, disabled, openerRef, onPickDelete }: UploadProps) {
   const qc = useQueryClient()
   const { notify } = useToast()
   const inputId = useId()
@@ -96,7 +132,17 @@ export function PhotoUploader({ coffeeId, coffeeName, bags, family, another, onU
   const abort = useRef<AbortController | null>(null)
   const [open, setOpen] = useState(false)
   const [file, setFile] = useState<File | null>(null)
-  const [problem, setProblem] = useState<string | null>(null)
+  /** A file refused before it was sent. */
+  const [refused, setRefused] = useState<{ kind: ProblemKind; file: File } | null>(null)
+  /** What the bytes of the last failed file really are. */
+  const [actual, setActual] = useState<string | null>(null)
+  // A file whose first attempt may have arrived: its "duplicate" answer is a success.
+  const unsure = useRef<File | null>(null)
+  const account = useContext(AuthContext)?.state.account.public_id
+  /** The photos to pick the duplicate from, when there is more than one it could be. */
+  const [choices, setChoices] = useState<Photo[] | null>(null)
+  /** The photo is stored, but which one it is must be picked before its outline can follow. */
+  const [added, setAdded] = useState(false)
   const [kind, setKind] = useState<PhotoKind>('package')
   const [bagId, setBagId] = useState('')
   const [progress, setProgress] = useState(0)
@@ -121,31 +167,60 @@ export function PhotoUploader({ coffeeId, coffeeName, bags, family, another, onU
     void qc.invalidateQueries({ queryKey: ['photos', coffeeId] })
     invalidateCatalog(qc)
   }
+  const saveOutline = async (photo: Photo, outline: Point[] | null) => {
+    if (!outline) return { photo, unsaved: null }
+    setSavingOutline(true)
+    try {
+      await cachePhoto(qc, await photos.update(photo.id, { outline }))
+      return { photo, unsaved: null }
+    } catch {
+      return { photo, unsaved: outline }
+    }
+  }
   const upload = useMutation({
-    mutationFn: async ({ file, outline }: { file: File; outline: Point[] | null }) => {
+    mutationFn: async ({ file, outline, kind, bagId }: Attempt) => {
       setProgress(0)
       setSavingOutline(false)
+      setActual(null)
       abort.current = new AbortController()
       const meta = { kind, bag_id: bagId ? Number(bagId) : undefined }
-      const photo = await photos.upload(coffeeId, file, meta, setProgress, abort.current.signal)
-      if (!outline) return { photo, unsaved: null }
-      setSavingOutline(true)
       try {
-        await cachePhoto(qc, await photos.update(photo.id, { outline }))
-        return { photo, unsaved: null }
-      } catch {
-        return { photo, unsaved: outline }
+        return await saveOutline(await photos.upload(coffeeId, file, meta, setProgress, abort.current.signal), outline)
+      } catch (error) {
+        const problem = uploadProblem(error)
+        if (problem === 'duplicate' && unsure.current === file) {
+          // Without an outline there is nothing more to write, so which photo matched does not matter.
+          if (!outline) return { photo: null, unsaved: null }
+          // The server does not say which photo matched, and names repeat: only a lone photo is certain.
+          // Otherwise it still counts as added, and the person picks it with the outline kept.
+          const items = await photos.list(coffeeId).then((list) => list.items, () => null)
+          if (items?.length === 1) return saveOutline(items[0], outline)
+          return { photo: null, unsaved: outline, items }
+        }
+        if (problem === 'limit') refresh() // the list here is behind
+        if (maybeStored(error) || (error as Error).name === 'AbortError') unsure.current = file
+        if (problem === 'mismatch') setActual(await sniffType(file))
+        // Held here, not in a callback: signing out unmounts this component.
+        if (problem === 'signedOut' && account && !isLeaving()) holdUpload({ account, coffeeId, file, outline, kind, bagId })
+        throw error
       }
     },
     retry: false,
     // Offline the send fails at once. A queued one would start later, out of Stop's reach.
     networkMode: 'always',
-    onSuccess: ({ photo, unsaved }) => {
+    onSuccess: (result) => {
+      const { photo, unsaved } = result
+      if (!photo && unsaved) {
+        notify('Photo added')
+        setChoices(('items' in result && result.items) || null)
+        setAdded(true)
+        return refresh()
+      }
       if (unsaved) notify('Photo added, but its outline was not saved. Save it again below.', 'error')
       else notify('Photo added')
       close()
       refresh()
-      onUploaded(photo, unsaved)
+      if (photo) onUploaded(photo, unsaved)
     },
     onError: (error) => {
       if (error.name !== 'AbortError') return
@@ -156,17 +231,74 @@ export function PhotoUploader({ coffeeId, coffeeName, bags, family, another, onU
       refresh() // the server may already have had the whole file
     },
   })
+  const shelved = (photo: Photo) => {
+    if (outline) notify('Check the outline below, then save it')
+    else notify(photo.is_primary ? 'It is already on your shelf' : 'Shelf photo changed')
+    // The points fitted to the file go on to that photo's editor, to be saved there.
+    const draft = outline
+    close()
+    refresh()
+    if (draft) onUploaded(photo, draft)
+  }
+  const shelve = useMutation({
+    mutationFn: async (picked: Photo | null) => {
+      let photo = picked
+      if (!photo) {
+        const { items } = await photos.list(coffeeId)
+        if (items.length !== 1) return { photo: null, items }
+        photo = items[0]
+      }
+      if (!photo.is_primary) await photos.update(photo.id, { is_primary: true })
+      return { photo, items: [] }
+    },
+    networkMode: 'always',
+    onSuccess: ({ photo, items }) => (photo ? shelved(photo) : setChoices(items)),
+    onError: (e) => notify(errorMessage(e), 'error'),
+  })
 
   function choose(f: File | undefined) {
     upload.reset()
+    setChoices(null)
+    setAdded(false)
     setProgress(0)
-    const p = f ? photoFileProblem(f) : null
-    setProblem(p)
-    setFile(f && !p ? f : null)
-    setPreview(f && !p ? f : null)
+    const kind = f ? photoFileKind(f) : null
+    setRefused(f && kind ? { kind, file: f } : null)
+    setFile(f && !kind ? f : null)
+    setPreview(f && !kind ? f : null)
     setOutline(null)
-    if (!f && inputRef.current) inputRef.current.value = ''
+    // Cleared so the same file, once renamed or fixed, can be chosen again.
+    if ((!f || kind) && inputRef.current) inputRef.current.value = ''
   }
+
+  useEffect(() => {
+    if (!openerRef) return
+    openerRef.current = () => {
+      refocus.current = true
+      setOpen(true)
+    }
+    return () => {
+      openerRef.current = null
+    }
+  }, [openerRef])
+
+  // An upload that a sign-out cut off starts again. Deferred, so a double-run effect sends it once.
+  useEffect(() => {
+    if (!account) return
+    const timer = setTimeout(() => {
+      const held = takeUpload(account, coffeeId)
+      if (!held) return
+      setOpen(true)
+      setFile(held.file)
+      setPreview(held.file)
+      setOutline(held.outline)
+      setKind(held.kind)
+      setBagId(held.bagId)
+      upload.mutate(held)
+    })
+    return () => clearTimeout(timer)
+    // Only the identity of what is shown starts this.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [account, coffeeId])
 
   function close() {
     refocus.current = true
@@ -174,7 +306,7 @@ export function PhotoUploader({ coffeeId, coffeeName, bags, family, another, onU
     setOpen(false)
   }
 
-  if (disabled) return <p className="field__hint">This coffee already has {MAX_PHOTOS} photos. Delete one to add another.</p>
+  if (disabled && !file) return <p className="field__hint">This coffee already has {MAX_PHOTOS} photos. Delete one to add another.</p>
   const title = another ? 'Add another photo' : 'Add a photo of the bag'
   if (!open) {
     return (
@@ -192,7 +324,22 @@ export function PhotoUploader({ coffeeId, coffeeName, bags, family, another, onU
   const number = days === null || days === undefined ? '?' : String(days)
   // The first photo stands on the shelf, so its bag is fitted before it is sent.
   const unfitted = !another && !outline
-  const send = (f: File, points: Point[] | null) => upload.mutate({ file: f, outline: points })
+  const send = (f: File, points: Point[] | null) => upload.mutate({ file: f, outline: points, kind, bagId })
+  const failure = refused?.kind ?? (upload.isError && upload.error.name !== 'AbortError' ? uploadProblem(upload.error) : null)
+  const pick = () => inputRef.current?.click?.()
+  const retrying = failure === 'network' || failure === 'busy' || failure === 'server' || failure === 'signedOut' || failure === 'other'
+  function onPrimary() {
+    if (retrying) return void (file && send(file, outline))
+    if (failure === 'duplicate') return shelve.mutate(null)
+    if (failure !== 'limit') return pick()
+    // Only the message goes: the file and its outline wait for the room to be made.
+    upload.reset()
+    onPickDelete?.()
+  }
+  function onSecondary() {
+    if (failure === 'duplicate' || failure === 'network') return pick()
+    close()
+  }
   const leaveFitting = () => {
     refocus.current = true
     setFitting(false)
@@ -215,6 +362,11 @@ export function PhotoUploader({ coffeeId, coffeeName, bags, family, another, onU
         onCancel={() => {
           leaveFitting()
           choose(undefined)
+        }}
+        onBroken={() => {
+          leaveFitting()
+          choose(undefined)
+          setRefused({ kind: 'damaged', file })
         }}
       />
     )
@@ -242,12 +394,42 @@ export function PhotoUploader({ coffeeId, coffeeName, bags, family, another, onU
           <p className="uploader__file muted">{file.name}. Keep this page open until it finishes.</p>
           <Button variant="quiet" disabled={savingOutline} onClick={() => abort.current?.abort()}>Stop the upload</Button>
         </div>
+      ) : added ? (
+        <div className="uploader__main photo-problem">
+          <h3 ref={focusOnShow} tabIndex={-1}>Photo added</h3>
+          <p>Choose which photo it is, and the outline you fitted opens on it to be saved.</p>
+          {choices && <PhotoChoices photos={choices} disabled={shelve.isPending} onPick={(p) => shelve.mutate(p)} />}
+          <div className="photo-problem__actions">
+            {!choices?.length && <Button variant="primary" pending={shelve.isPending} onClick={() => shelve.mutate(null)}>Choose the photo</Button>}
+            <Button variant="quiet" disabled={shelve.isPending} onClick={close}>Leave the outline</Button>
+          </div>
+        </div>
       ) : (
         <div className="uploader__main">
-          <h3 ref={takeFocus} tabIndex={-1}>{title}</h3>
-          <p>{another ? 'The label, the back, or the beans.' : 'It stands on your shelf in place of the drawn bag. You can change it or take it off at any time.'}</p>
+          {failure ? (
+            <PhotoProblem
+              key={failure}
+              kind={failure}
+              context={{
+                file: refused?.file ?? file ?? undefined,
+                actual,
+                percent,
+                message: upload.error ? errorMessage(upload.error) : undefined,
+              }}
+              pending={shelve.isPending}
+              onPrimary={onPrimary}
+              onSecondary={onSecondary}
+            >
+              {failure === 'duplicate' && choices && <PhotoChoices photos={choices} disabled={shelve.isPending} onPick={(p) => shelve.mutate(p)} />}
+            </PhotoProblem>
+          ) : (
+            <>
+              <h3 ref={takeFocus} tabIndex={-1}>{title}</h3>
+              <p>{another ? 'The label, the back, or the beans.' : 'It stands on your shelf in place of the drawn bag. You can change it or take it off at any time.'}</p>
+            </>
+          )}
           <div
-            className="uploader__drop"
+            className={failure ? undefined : 'uploader__drop'}
             onDragOver={(e) => e.preventDefault()}
             onDrop={(e) => {
               e.preventDefault()
@@ -257,24 +439,27 @@ export function PhotoUploader({ coffeeId, coffeeName, bags, family, another, onU
             {preview ? (
               <img src={preview} alt="Preview of the selected photo" className="uploader__preview" />
             ) : (
-              <p className="uploader__lead">Drop a photo here<span>or pick one from this device</span></p>
+              !failure && <p className="uploader__lead">Drop a photo here<span>or pick one from this device</span></p>
             )}
             <div className="uploader__pick">
-              <label htmlFor={inputId} className={file ? 'btn btn--secondary' : 'btn btn--primary'}>
-                {file ? 'Choose another photo' : 'Choose a photo'}
-              </label>
+              {!failure && (
+                <label htmlFor={inputId} className={file ? 'btn btn--secondary' : 'btn btn--primary'}>
+                  {file ? 'Choose another photo' : 'Choose a photo'}
+                </label>
+              )}
               <input
                 ref={inputRef}
                 id={inputId}
                 className="visually-hidden"
                 type="file"
+                tabIndex={failure ? -1 : undefined}
+                aria-label={failure ? 'Photo file' : undefined}
                 accept={PHOTO_TYPES.join(',')}
                 onChange={(e) => choose(e.target.files?.[0])}
               />
             </div>
           </div>
-          <p className="field__hint">JPEG, PNG or WebP, up to 10 MB.</p>
-          {problem && <p className="field__error" role="alert">{problem}</p>}
+          {!failure && <p className="field__hint">JPEG, PNG or WebP, up to 10 MB.</p>}
           {file && (
             <>
               <p className="uploader__file">{file.name}, {sizeLabel(file.size)}</p>
@@ -299,10 +484,9 @@ export function PhotoUploader({ coffeeId, coffeeName, bags, family, another, onU
                   </Field>
                 )}
               </div>
-              {upload.isError && <p className="field__error" role="alert">{errorMessage(upload.error)}</p>}
             </>
           )}
-          {!another && (
+          {!another && !failure && (
             <dl className="uploader__tips">
               <dt>Stand the bag upright and get close</dt>
               <dd>You trim the background in the next step, so a busy counter is fine.</dd>
@@ -311,13 +495,13 @@ export function PhotoUploader({ coffeeId, coffeeName, bags, family, another, onU
             </dl>
           )}
           <div className="uploader__actions">
-            {file && (
+            {file && !failure && (
               <Button variant="primary" onClick={() => (unfitted ? setFitting(true) : send(file, outline))}>
-                {unfitted ? 'Fit the outline' : upload.isError ? 'Try the upload again' : 'Upload photo'}
+                {unfitted ? 'Fit the outline' : 'Upload photo'}
               </Button>
             )}
-            {file && outline && <Button variant="quiet" onClick={() => setFitting(true)}>Adjust the outline</Button>}
-            <Button variant="quiet" onClick={close}>{another ? 'Cancel' : 'Keep the drawn bag'}</Button>
+            {file && outline && !failure && <Button variant="quiet" onClick={() => setFitting(true)}>Adjust the outline</Button>}
+            {!failure && <Button variant="quiet" onClick={close}>{another ? 'Cancel' : 'Keep the drawn bag'}</Button>}
           </div>
         </div>
       )}
@@ -338,6 +522,10 @@ export function PhotoManager({ coffeeId, coffeeName, bags, family }: {
   const [outlining, setOutlining] = useState<{ id: number; draft?: Point[]; photo?: Photo } | null>(null)
   const outlineButton = useRef<HTMLSpanElement>(null)
   const [broken, setBroken] = useState<Set<number>>(new Set())
+  const [issue, setIssue] = useState<{ kind: 'removed' | 'fileMissing'; photo: Photo } | null>(null)
+  const openerRef = useRef<(() => void) | null>(null)
+  const grid = useRef<HTMLUListElement>(null)
+  const deleteTitle = useRef<HTMLHeadingElement>(null)
 
   const refresh = () => {
     void qc.invalidateQueries({ queryKey: ['photos', coffeeId] })
@@ -349,21 +537,60 @@ export function PhotoManager({ coffeeId, coffeeName, bags, family }: {
       refresh()
       notify('Shelf photo changed')
     },
-    onError: (e) => notify(errorMessage(e), 'error'),
-  })
-  const remove = useMutation({
-    mutationFn: (id: number) => photos.remove(id),
-    onSuccess: (_, id) => {
-      if (outlining?.id === id) setOutlining(null)
-      setToDelete(null)
-      refresh()
-      notify('Photo deleted')
+    onError: (e, id) => {
+      const photo = list.data?.items.find((p) => p.id === id)
+      if (photo && isGone(e)) setIssue({ kind: 'removed', photo })
+      else notify(errorMessage(e), 'error')
     },
   })
+  const remove = useMutation({
+    mutationFn: ({ photo }: { photo: Photo; addAgain?: boolean }) => photos.remove(photo.id),
+    networkMode: 'always', // offline it says so at once
+    onSuccess: (_, { photo, addAgain }) => {
+      if (outlining?.id === photo.id) setOutlining(null)
+      setToDelete(null)
+      setIssue(null)
+      refresh()
+      notify('Photo deleted')
+      if (addAgain) openerRef.current?.()
+    },
+    onError: (e, { photo }) => {
+      if (isGone(e)) {
+        setToDelete(null)
+        setIssue({ kind: 'removed', photo })
+      } else {
+        setToDelete(photo)
+      }
+    },
+  })
+  useEffect(() => {
+    if (remove.isError) deleteTitle.current?.focus()
+  }, [remove.isError, remove.failureCount])
 
   if (list.isError && !list.data) return <ErrorState error={list.error} onRetry={() => void list.refetch()} />
   const items = list.data?.items ?? []
   const outlined = items.find((p) => p.id === outlining?.id) ?? outlining?.photo
+  /** An image that did not load: find out whether its entry or only its file is gone. */
+  const inspect = async (photo: Photo) => {
+    const kind = await probePhoto(photo)
+    if (kind) setIssue({ kind, photo })
+  }
+  /** Leaves a problem about a photo that is gone and reads the list again. */
+  const showCurrent = () => {
+    setIssue(null)
+    setOutlining(null)
+    refresh()
+  }
+  const addNew = () => {
+    showCurrent()
+    openerRef.current?.()
+  }
+  const deletion = toDelete && {
+    onShelf: toDelete.is_primary,
+    returnsDrawn: toDelete.is_primary && !items.some((p) => p.id !== toDelete.id),
+    answered: remove.error instanceof ApiError && remove.error.kind !== 'network',
+  }
+  const dialogCopy = problemCopy(remove.isError ? 'deleteFailed' : 'delete', deletion ?? {})
   const closeOutline = () => {
     setOutlining(null)
     outlineButton.current?.querySelector('button')?.focus()
@@ -372,8 +599,17 @@ export function PhotoManager({ coffeeId, coffeeName, bags, family }: {
   return (
     <div className="photo-manager">
       {list.isError && <StaleNotice title="Photos could not be refreshed" error={list.error} onRetry={() => void list.refetch()} />}
+      {issue && (
+        <PhotoProblem
+          key={`${issue.kind}-${issue.photo.id}`}
+          kind={issue.kind}
+          pending={remove.isPending}
+          onPrimary={issue.kind === 'removed' ? showCurrent : () => remove.mutate({ photo: issue.photo, addAgain: true })}
+          onSecondary={issue.kind === 'removed' ? addNew : () => remove.mutate({ photo: issue.photo })}
+        />
+      )}
       {items.length > 0 ? (
-        <ul className="photo-grid">
+        <ul className="photo-grid" ref={grid}>
           {items.map((p) => (
             <li key={p.id} className="photo-tile">
               {broken.has(p.id) ? (
@@ -384,7 +620,10 @@ export function PhotoManager({ coffeeId, coffeeName, bags, family }: {
                   alt={`${KIND_LABEL[p.kind]} photo of ${coffeeName}${p.caption ? `: ${p.caption}` : ''}`}
                   loading="lazy"
                   decoding="async"
-                  onError={() => setBroken((s) => new Set(s).add(p.id))}
+                  onError={() => {
+                    setBroken((s) => new Set(s).add(p.id))
+                    void inspect(p)
+                  }}
                 />
               )}
               <div className="photo-tile__meta">
@@ -396,7 +635,7 @@ export function PhotoManager({ coffeeId, coffeeName, bags, family }: {
                   <>
                     <span className="photo-tile__primary">On your shelf</span>
                     <span ref={outlineButton}>
-                      <Button size="sm" variant="quiet" aria-expanded={outlining?.id === p.id} onClick={() => setOutlining({ id: p.id })}>
+                      <Button size="sm" variant="quiet" aria-expanded={outlining?.id === p.id} onClick={() => setOutlining({ id: p.id, photo: p })}>
                         {p.outline ? 'Adjust the outline' : 'Fit the outline'}
                       </Button>
                     </span>
@@ -425,6 +664,8 @@ export function PhotoManager({ coffeeId, coffeeName, bags, family }: {
           purchasedMg={bags.find((b) => b.status === 'active')?.purchased_weight_mg}
           family={family}
           onClose={closeOutline}
+          onShowCurrent={showCurrent}
+          onAddNew={addNew}
         />
       )}
       <PhotoUploader
@@ -437,22 +678,24 @@ export function PhotoManager({ coffeeId, coffeeName, bags, family }: {
           if (unsaved) setOutlining({ id: photo.id, draft: unsaved, photo })
         }}
         disabled={items.length >= MAX_PHOTOS}
+        openerRef={openerRef}
+        onPickDelete={() => grid.current?.querySelector?.<HTMLButtonElement>('button[aria-label^="Delete"]')?.focus()}
       />
 
       <Dialog
         open={toDelete !== null}
-        title="Delete this photo?"
-        description="The image file is removed from this computer. This cannot be undone."
+        title={dialogCopy.headline}
+        titleRef={deleteTitle}
+        description={dialogCopy.fix}
         onClose={() => setToDelete(null)}
         busy={remove.isPending}
       >
-        {remove.isError && <p className="form-banner">{errorMessage(remove.error)}</p>}
-        <div className="dialog__actions">
+        <div className="dialog__actions photo-dialog">
           <Button variant="quiet" onClick={() => setToDelete(null)} disabled={remove.isPending}>
-            Keep photo
+            {dialogCopy.secondary}
           </Button>
-          <Button variant="danger-solid" pending={remove.isPending} onClick={() => toDelete && remove.mutate(toDelete.id)}>
-            Delete photo
+          <Button variant={remove.isError ? 'primary' : 'danger-solid'} pending={remove.isPending} onClick={() => toDelete && remove.mutate({ photo: toDelete })}>
+            {dialogCopy.primary}
           </Button>
         </div>
       </Dialog>

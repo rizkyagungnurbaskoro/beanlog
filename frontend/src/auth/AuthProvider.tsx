@@ -3,6 +3,8 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { auth, type AuthState } from '../api/auth'
 import { ApiError } from '../api/client'
 import { ErrorState } from '../components/States'
+import { usePendingUpload } from '../features/photos/pendingUpload'
+import { PhotoSignIn } from '../features/photos/PhotoSignIn'
 import { AuthContext } from './auth-context'
 import { announce, isLeaving, markRefreshed, onAuthNotice, setLeaving, startProactiveRefresh } from './session'
 import { SignInPage } from './SignInPage'
@@ -113,6 +115,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [session.data, signOut, signOutEverywhere, endSession],
   )
 
+  const waiting = usePendingUpload()
+
   if (session.isPending) return <div className="auth-loading" aria-busy="true" aria-label="Checking your session" />
   if (session.isError)
     return (
@@ -120,6 +124,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         <ErrorState error={session.error} onRetry={() => void session.refetch()} title="Could not reach BeanLog" />
       </main>
     )
+  if (!value && waiting) return <PhotoSignIn onSignedIn={onSignedIn} />
   if (!value) return <SignInPage onSignedIn={onSignedIn} notice={expired ? 'Your session ended, so you were signed out. Sign in again to continue.' : undefined} />
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }

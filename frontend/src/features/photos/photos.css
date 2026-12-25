@@ -264,3 +264,69 @@
 .outline-editor__actions .btn {
   min-height: var(--tap);
 }
+
+/* ---------- photo problems ---------- */
+.photo-problem {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-3);
+  min-width: 0;
+  max-width: 34rem;
+  overflow-wrap: anywhere;
+}
+.photo-problem h2,
+.photo-problem h3 {
+  font-size: var(--text-xl);
+  font-weight: 700;
+  font-stretch: 116%;
+  line-height: var(--leading-tight);
+  overflow-wrap: normal;
+}
+.photo-problem__note {
+  color: var(--color-danger);
+  font-weight: 700;
+}
+.photo-problem__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+.photo-problem .btn,
+.photo-problem .input,
+.photo-dialog .btn {
+  min-height: var(--tap);
+}
+.photo-signin {
+  display: grid;
+  justify-content: center;
+  align-content: center;
+  min-height: 100vh;
+  padding: var(--space-5);
+}
+.photo-signin__fields {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+}
+.photo-problem__choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+}
+.photo-problem__choices p {
+  flex-basis: 100%;
+}
+.photo-problem__choices button {
+  min-width: var(--tap);
+  min-height: var(--tap);
+  padding: 0;
+  border: 1px solid var(--color-border-strong);
+  background: var(--color-surface-sunken);
+  cursor: pointer;
+}
+.photo-problem__choices img {
+  display: block;
+  width: 5rem;
+  aspect-ratio: 4 / 5;
+  object-fit: cover;
+}

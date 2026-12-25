@@ -1,9 +1,11 @@
-import { useContext, useEffect, useId, useRef, type ReactNode } from 'react'
+import { useContext, useEffect, useId, useRef, type ReactNode, type Ref } from 'react'
 import { DialogNotice } from './dialog-notice'
 
 interface DialogProps {
   open: boolean
   title: string
+  /** Lets the owner move the focus to a title that has changed. */
+  titleRef?: Ref<HTMLHeadingElement>
   description?: ReactNode
   onClose: () => void
   /** Prevent closing (Esc / backdrop) while a request is in flight. */
@@ -14,7 +16,7 @@ interface DialogProps {
 }
 
 /** Native modal <dialog>: the browser traps focus, Esc closes, focus returns to the opener. */
-export function Dialog({ open, title, description, onClose, busy = false, size, children }: DialogProps) {
+export function Dialog({ open, title, titleRef, description, onClose, busy = false, size, children }: DialogProps) {
   const ref = useRef<HTMLDialogElement>(null)
   const titleId = useId()
   const notice = useContext(DialogNotice)
@@ -47,7 +49,7 @@ export function Dialog({ open, title, description, onClose, busy = false, size, 
       {open && (
         <div className="dialog__inner">
           <div className="dialog__head">
-            <h2 id={titleId}>{title}</h2>
+            <h2 id={titleId} ref={titleRef} tabIndex={titleRef ? -1 : undefined}>{title}</h2>
             {description && <p>{description}</p>}
           </div>
           {notice}
