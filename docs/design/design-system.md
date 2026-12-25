@@ -94,6 +94,8 @@ An espresso header in both themes holds the wordmark, five sections (Shelf, Coff
 - The flavour strip filters by the family of the first note; each segment grows with its count and is written with its name and number. Process and stock chips follow. Each is a toggle (`aria-pressed`, one per kind).
 - The address holds the filters (`flavour`, `process`, `stock`, `q`, `roaster`, `country`, `fav`, plus `status` and `sort`). A chosen filter or search adds a history entry, so Back undoes it. Flavour, process and stock are applied in the browser over the whole list; counts are of the searched list.
 - The default order is grouped by region; any other sort is one list.
+- All nine flavour segments always show, with a zero where a family has none, and the strip stays above the message when nothing matches, so a chip never disappears under a press or a focus.
+- Rows have no favorite toggle; it is on the coffee's own page.
 - When filters match nothing, the headline says so, the filters are named and each can be removed.
 
 ## Coffee page

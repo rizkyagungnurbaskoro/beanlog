@@ -1,3 +1,4 @@
+import type { MouseEvent } from 'react'
 import { Link } from 'react-router'
 import type { Coffee } from '../../api/types'
 import { roastTone } from '../../components/roastTone'
@@ -7,7 +8,8 @@ import { capitalise, familyOf, NO_PROCESS, processKey } from './coffeeFilters'
 
 const BAG_HEIGHT = 32
 
-function markKind(key: string): string {
+function markKind(process: string): string {
+  const key = process.toLowerCase()
   if (key === NO_PROCESS) return 'unknown'
   if (key.includes('anaerobic')) return 'anaerobic'
   if (key.includes('wet') && key.includes('hull')) return 'hulled'
@@ -25,11 +27,19 @@ export function ProcessMark({ process }: { process: string }) {
   )
 }
 
-export function CoffeeLine({ coffee }: { coffee: Coffee }) {
+export function CoffeeLine({ coffee, apart, open }: {
+  coffee: Coffee
+  /** Set when another coffee has this name. */
+  apart?: string[]
+  /** Runs before the link follows; preventing the event takes the navigation over. */
+  open: (event: MouseEvent, to: string) => void
+}) {
+  const to = `/coffees/${coffee.id}`
   const left = coffee.remaining_weight_mg
   const notes = coffee.tasting_notes.map((n) => n.note).join(', ')
   const roast = coffee.roast_level?.trim()
-  const tone = roastTone(roast)
+  // "Light-medium" is the same roast as the mapper's "Medium-light".
+  const tone = roastTone(roast?.replace(/^light([\s-]+)medium$/i, 'medium-light'))
   return (
     <li className="coffee-line">
       <span className="coffee-line__bag" aria-hidden="true">
@@ -43,8 +53,16 @@ export function CoffeeLine({ coffee }: { coffee: Coffee }) {
       </span>
       <div className="coffee-line__main">
         <h3>
-          <Link to={`/coffees/${coffee.id}`} className="link-plain coffee-line__link">{coffee.name}</Link>
+          <Link
+            to={to}
+            className="link-plain coffee-line__link"
+            aria-label={apart && [coffee.name, ...apart].join(', ')}
+            onClick={(event) => open(event, to)}
+          >
+            {coffee.name}
+          </Link>
         </h3>
+        {apart?.map((words) => <p key={words}>{words}</p>)}
         <p>
           {notes || 'No notes yet'}
         </p>
@@ -52,7 +70,7 @@ export function CoffeeLine({ coffee }: { coffee: Coffee }) {
       </div>
       <p className="coffee-line__process">
         <ProcessMark process={processKey(coffee.process)} />
-        <span><span className="visually-hidden">Process: </span>{coffee.process?.trim() || 'Not recorded'}</span>
+        <span><span className="visually-hidden">Process: </span>{coffee.process || 'Not recorded'}</span>
       </p>
       <p className="coffee-line__roast">
         <span
