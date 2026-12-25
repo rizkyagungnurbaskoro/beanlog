@@ -27,6 +27,8 @@ import { maybeStored, problemCopy, sniffType, uploadProblem, type ProblemKind } 
 
 const isGone = (error: unknown) => error instanceof ApiError && error.status === 404
 
+const focusOnShow = (element: HTMLElement | null) => element?.focus()
+
 const KIND_LABEL: Record<PhotoKind, string> = { package: 'Packaging', label: 'Label', other: 'Other' }
 
 function sizeLabel(bytes: number): string {
@@ -107,6 +109,20 @@ interface Attempt {
 }
 
 
+/** The coffee's photos, to say which one a chosen file is. */
+function PhotoChoices({ photos: items, disabled, onPick }: { photos: Photo[]; disabled: boolean; onPick: (photo: Photo) => void }) {
+  return (
+    <div className="photo-problem__choices" role="group" aria-label="Which photo is it?">
+      <p>Which one is it? Choose it to put it on the shelf.</p>
+      {items.map((p, i) => (
+        <button key={p.id} type="button" disabled={disabled} aria-label={`Put photo ${i + 1} on the shelf`} onClick={() => onPick(p)}>
+          <img src={p.file_url} alt="" />
+        </button>
+      ))}
+    </div>
+  )
+}
+
 /** Choose (or drop) a photo, then watch the bag fill while it uploads. Server validation remains authoritative. */
 export function PhotoUploader({ coffeeId, coffeeName, bags, family, another, onUploaded, disabled, openerRef, onPickDelete }: UploadProps) {
   const qc = useQueryClient()
@@ -125,6 +141,8 @@ export function PhotoUploader({ coffeeId, coffeeName, bags, family, another, onU
   const account = useContext(AuthContext)?.state.account.public_id
   /** The photos to pick the duplicate from, when there is more than one it could be. */
   const [choices, setChoices] = useState<Photo[] | null>(null)
+  /** The photo is stored, but which one it is must be picked before its outline can follow. */
+  const [added, setAdded] = useState(false)
   const [kind, setKind] = useState<PhotoKind>('package')
   const [bagId, setBagId] = useState('')
   const [progress, setProgress] = useState(0)
@@ -171,10 +189,13 @@ export function PhotoUploader({ coffeeId, coffeeName, bags, family, another, onU
       } catch (error) {
         const problem = uploadProblem(error)
         if (problem === 'duplicate' && unsure.current === file) {
+          // Without an outline there is nothing more to write, so which photo matched does not matter.
+          if (!outline) return { photo: null, unsaved: null }
           // The server does not say which photo matched, and names repeat: only a lone photo is certain.
-          const items = await photos.list(coffeeId).then((list) => list.items, () => [])
-          if (items.length === 1) return saveOutline(items[0], outline)
-          return { photo: null, unsaved: outline }
+          // Otherwise it still counts as added, and the person picks it with the outline kept.
+          const items = await photos.list(coffeeId).then((list) => list.items, () => null)
+          if (items?.length === 1) return saveOutline(items[0], outline)
+          return { photo: null, unsaved: outline, items }
         }
         if (problem === 'limit') refresh() // the list here is behind
         if (maybeStored(error) || (error as Error).name === 'AbortError') unsure.current = file
@@ -187,10 +208,16 @@ export function PhotoUploader({ coffeeId, coffeeName, bags, family, another, onU
     retry: false,
     // Offline the send fails at once. A queued one would start later, out of Stop's reach.
     networkMode: 'always',
-    onSuccess: ({ photo, unsaved }) => {
-      if (!unsaved) notify('Photo added')
-      else if (photo) notify('Photo added, but its outline was not saved. Save it again below.', 'error')
-      else notify('Photo added, but its outline was not saved. Put that photo on the shelf, then fit it again.', 'error')
+    onSuccess: (result) => {
+      const { photo, unsaved } = result
+      if (!photo && unsaved) {
+        notify('Photo added')
+        setChoices(('items' in result && result.items) || null)
+        setAdded(true)
+        return refresh()
+      }
+      if (unsaved) notify('Photo added, but its outline was not saved. Save it again below.', 'error')
+      else notify('Photo added')
       close()
       refresh()
       if (photo) onUploaded(photo, unsaved)
@@ -205,9 +232,13 @@ export function PhotoUploader({ coffeeId, coffeeName, bags, family, another, onU
     },
   })
   const shelved = (photo: Photo) => {
-    notify(photo.is_primary ? 'It is already on your shelf' : 'Shelf photo changed')
+    if (outline) notify('Check the outline below, then save it')
+    else notify(photo.is_primary ? 'It is already on your shelf' : 'Shelf photo changed')
+    // The points fitted to the file go on to that photo's editor, to be saved there.
+    const draft = outline
     close()
     refresh()
+    if (draft) onUploaded(photo, draft)
   }
   const shelve = useMutation({
     mutationFn: async (picked: Photo | null) => {
@@ -228,6 +259,7 @@ export function PhotoUploader({ coffeeId, coffeeName, bags, family, another, onU
   function choose(f: File | undefined) {
     upload.reset()
     setChoices(null)
+    setAdded(false)
     setProgress(0)
     const kind = f ? photoFileKind(f) : null
     setRefused(f && kind ? { kind, file: f } : null)
@@ -362,6 +394,16 @@ export function PhotoUploader({ coffeeId, coffeeName, bags, family, another, onU
           <p className="uploader__file muted">{file.name}. Keep this page open until it finishes.</p>
           <Button variant="quiet" disabled={savingOutline} onClick={() => abort.current?.abort()}>Stop the upload</Button>
         </div>
+      ) : added ? (
+        <div className="uploader__main photo-problem">
+          <h3 ref={focusOnShow} tabIndex={-1}>Photo added</h3>
+          <p>Choose which photo it is, and the outline you fitted opens on it to be saved.</p>
+          {choices && <PhotoChoices photos={choices} disabled={shelve.isPending} onPick={(p) => shelve.mutate(p)} />}
+          <div className="photo-problem__actions">
+            {!choices?.length && <Button variant="primary" pending={shelve.isPending} onClick={() => shelve.mutate(null)}>Choose the photo</Button>}
+            <Button variant="quiet" disabled={shelve.isPending} onClick={close}>Leave the outline</Button>
+          </div>
+        </div>
       ) : (
         <div className="uploader__main">
           {failure ? (
@@ -378,16 +420,7 @@ export function PhotoUploader({ coffeeId, coffeeName, bags, family, another, onU
               onPrimary={onPrimary}
               onSecondary={onSecondary}
             >
-              {failure === 'duplicate' && choices && (
-                <div className="photo-problem__choices" role="group" aria-label="Which photo is it?">
-                  <p>Which one is it? Choose it to put it on the shelf.</p>
-                  {choices.map((p, i) => (
-                    <button key={p.id} type="button" disabled={shelve.isPending} aria-label={`Put photo ${i + 1} on the shelf`} onClick={() => shelve.mutate(p)}>
-                      <img src={p.file_url} alt="" />
-                    </button>
-                  ))}
-                </div>
-              )}
+              {failure === 'duplicate' && choices && <PhotoChoices photos={choices} disabled={shelve.isPending} onPick={(p) => shelve.mutate(p)} />}
             </PhotoProblem>
           ) : (
             <>

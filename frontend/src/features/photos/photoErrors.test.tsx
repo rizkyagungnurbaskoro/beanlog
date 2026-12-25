@@ -12,6 +12,7 @@ import { ToastContext } from '../../components/toast-context'
 import { props, type FakeElement } from '../inventory/fakeDom.testutil'
 import { cssRules, declared } from '../shelf/cssRules.testutil'
 import { holdUpload, pendingUpload, takeUpload } from './pendingUpload'
+import { DEFAULT_OUTLINE } from './photoOutline'
 import { byClass, byText, mount, photoDom, settle } from './photoDom.testutil'
 import { PhotoManager, PhotoUploader } from './PhotoManager'
 import { PhotoProblem } from './PhotoProblem'
@@ -173,7 +174,7 @@ describe('photoErrors in the uploader', () => {
     expect(byClass(view.host.all('figure')[0], 'span', 'coffee-bag__body')).toHaveLength(1) // the drawn bag
     await view.press('Try again')
     expect(view.notify).toHaveBeenCalledWith('Photo added')
-    expect(view.uploaded).toHaveBeenCalledWith(stored, null)
+    expect(view.headline()).toBeUndefined()
     await view.done()
   })
 
@@ -196,8 +197,15 @@ describe('photoErrors in the uploader', () => {
     await view.done()
   })
 
-  it('writes no outline on a guess when a lost upload could be either of two photos', async () => {
-    const fetch = vi.fn(async () => json({ items: [stored, { ...stored, id: 9 }] }))
+  it.each([
+    ['the lookup fails', true],
+    ['it could be either of two photos', false],
+  ])('counts a retried upload as added and keeps its outline for the picked photo when %s', async (_, offline) => {
+    let fail = offline
+    const fetch = vi.fn(async (_: unknown, init?: RequestInit) => {
+      if (fail) throw new TypeError('offline')
+      return json(init?.method === 'PATCH' ? stored : { items: [stored, { ...stored, id: 9 }] })
+    })
     vi.stubGlobal('fetch', fetch)
     answers = [[0, null], [409, { code: 'photo_duplicate', detail: 'Already' }]]
     const view = await page(({ uploaded }) => (
@@ -208,9 +216,19 @@ describe('photoErrors in the uploader', () => {
     await view.press('Fit the outline')
     await view.press('Use this bag')
     await view.press('Try again')
-    expect(fetch.mock.calls).toHaveLength(1) // the list was read, nothing was written
+    expect(view.notify).toHaveBeenCalledWith('Photo added')
+    expect(view.headline()).toBe('Photo added') // a success, not the duplicate problem
+    expect(view.focused()).toBe('Photo added')
+    expect(view.host.textContent).not.toContain('You already added this photo')
     expect(view.uploaded).not.toHaveBeenCalled()
-    expect(view.notify).toHaveBeenCalledWith(expect.stringContaining('outline was not saved'), 'error')
+    fail = false
+    if (offline) await view.press('Choose the photo') // the lookup failed, so it is read now
+    const choice = view.host.all('button').find((b) => b.getAttribute('aria-label') === 'Put photo 1 on the shelf')!
+    await act(async () => props(choice).onClick())
+    await settle()
+    expect(view.uploaded).toHaveBeenCalledWith(stored, DEFAULT_OUTLINE)
+    const writes = fetch.mock.calls.filter(([, init]) => init?.method === 'PATCH')
+    expect(writes.map(([, init]) => JSON.parse(String(init!.body)))).toEqual([{ is_primary: true }]) // no outline on a guess
     await view.done()
   })
 
