@@ -103,10 +103,63 @@ export function JournalPage() {
             <p className="taste-band__lede">{headline.basis && `${headline.basis} `}Cup colour is the first note noticed, the number is your enjoyment out of 10.</p>
           </div>
           <div className="taste-band__aside">
-            <SensoryNav className="page-header__links" />
+            <div className="taste-band__tools">
+              <SensoryNav className="page-header__links" />
+              <details className="taste-filter__control" open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
+                <summary className="taste-filter__toggle" aria-expanded={open} aria-controls="taste-filter-panel">Search and filter</summary>
+              </details>
+            </div>
             <ButtonLink to="/journal/new" variant="primary">Record a tasting</ButtonLink>
           </div>
         </header>
+
+        {open && (
+          <div className="taste-filter" id="taste-filter-panel">
+            <form className="sx-filters" role="search" aria-label="Filter the journal" onSubmit={(e) => { e.preventDefault(); update({ q: q.trim() }) }}>
+              <div className="sx-filters__row">
+                <Field label="Search" className="field--wide">
+                  <input className="input" type="search" value={q} maxLength={200} placeholder="Coffee, roaster, note, venue" onChange={(e) => setQ(e.target.value)} />
+                </Field>
+                <Field label="Coffee">
+                  <select className="select" value={get('coffee')} onChange={(e) => update({ coffee: e.target.value })}>
+                    <option value="">Any coffee</option>
+                    {options.data?.items.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+                  </select>
+                </Field>
+                <Field label="Context">
+                  <select className="select" value={get('context')} onChange={(e) => update({ context: e.target.value })}>
+                    <option value="">Any context</option>
+                    {(Object.keys(CONTEXT_LABELS) as JournalContext[]).map((c) => <option key={c} value={c}>{CONTEXT_LABELS[c]}</option>)}
+                  </select>
+                </Field>
+                <Field label="Record">
+                  <select className="select" value={get('origin')} onChange={(e) => update({ origin: e.target.value })}>
+                    <option value="">All records</option>
+                    {(Object.keys(ORIGIN_LABELS) as Origin[]).map((o) => <option key={o} value={o}>{ORIGIN_LABELS[o]}</option>)}
+                  </select>
+                </Field>
+              </div>
+              <div className="sx-filters__row">
+                <Field label="Enjoyment at least">
+                  <select className="select" value={get('min')} onChange={(e) => update({ min: e.target.value })}>
+                    <option value="">Any</option>
+                    {[9, 8, 7, 6, 5].map((n) => <option key={n} value={n}>{n} / 10</option>)}
+                  </select>
+                </Field>
+                <Field label="Observed note">
+                  <input className="input" value={get('note')} maxLength={60} placeholder="e.g. jasmine" onChange={(e) => update({ note: normalizeNote(e.target.value) })} />
+                </Field>
+                <Field label="From"><input className="input" type="date" value={get('from')} onChange={(e) => update({ from: e.target.value })} /></Field>
+                <Field label="To" error={badRange ? 'The end date is before the start date.' : undefined}><input className="input" type="date" value={get('to')} onChange={(e) => update({ to: e.target.value })} /></Field>
+              </div>
+              <div className="sx-filters__row">
+                <label className="check"><input type="checkbox" checked={get('archived') === '1'} onChange={(e) => update({ archived: e.target.checked ? '1' : '' })} /> Include archived</label>
+                <Button type="submit" size="sm">Search</Button>
+                {filtered && <Button size="sm" variant="quiet" onClick={() => { setQ(''); setParams(new URLSearchParams()) }}>Clear filters</Button>}
+              </div>
+            </form>
+          </div>
+        )}
 
         {badRange ? <p>The end date is before the start date. Change it under search and filter.</p> : list.isPending ? <LoadingRows rows={4} label="Loading journal" /> : list.isError ? (
           <ErrorState error={list.error} onRetry={() => void list.refetch()} />
@@ -135,53 +188,6 @@ export function JournalPage() {
           </>
         )}
       </section>
-
-      <details className="taste-more" open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
-        <summary>Search and filter</summary>
-        <form className="sx-filters" role="search" aria-label="Filter the journal" onSubmit={(e) => { e.preventDefault(); update({ q: q.trim() }) }}>
-          <div className="sx-filters__row">
-            <Field label="Search" className="field--wide">
-              <input className="input" type="search" value={q} maxLength={200} placeholder="Coffee, roaster, note, venue" onChange={(e) => setQ(e.target.value)} />
-            </Field>
-            <Field label="Coffee">
-              <select className="select" value={get('coffee')} onChange={(e) => update({ coffee: e.target.value })}>
-                <option value="">Any coffee</option>
-                {options.data?.items.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-              </select>
-            </Field>
-            <Field label="Context">
-              <select className="select" value={get('context')} onChange={(e) => update({ context: e.target.value })}>
-                <option value="">Any context</option>
-                {(Object.keys(CONTEXT_LABELS) as JournalContext[]).map((c) => <option key={c} value={c}>{CONTEXT_LABELS[c]}</option>)}
-              </select>
-            </Field>
-            <Field label="Record">
-              <select className="select" value={get('origin')} onChange={(e) => update({ origin: e.target.value })}>
-                <option value="">All records</option>
-                {(Object.keys(ORIGIN_LABELS) as Origin[]).map((o) => <option key={o} value={o}>{ORIGIN_LABELS[o]}</option>)}
-              </select>
-            </Field>
-          </div>
-          <div className="sx-filters__row">
-            <Field label="Enjoyment at least">
-              <select className="select" value={get('min')} onChange={(e) => update({ min: e.target.value })}>
-                <option value="">Any</option>
-                {[9, 8, 7, 6, 5].map((n) => <option key={n} value={n}>{n} / 10</option>)}
-              </select>
-            </Field>
-            <Field label="Observed note">
-              <input className="input" value={get('note')} maxLength={60} placeholder="e.g. jasmine" onChange={(e) => update({ note: normalizeNote(e.target.value) })} />
-            </Field>
-            <Field label="From"><input className="input" type="date" value={get('from')} onChange={(e) => update({ from: e.target.value })} /></Field>
-            <Field label="To" error={badRange ? 'The end date is before the start date.' : undefined}><input className="input" type="date" value={get('to')} onChange={(e) => update({ to: e.target.value })} /></Field>
-          </div>
-          <div className="sx-filters__row">
-            <label className="check"><input type="checkbox" checked={get('archived') === '1'} onChange={(e) => update({ archived: e.target.checked ? '1' : '' })} /> Include archived</label>
-            <Button type="submit" size="sm">Search</Button>
-            {filtered && <Button size="sm" variant="quiet" onClick={() => { setQ(''); setParams(new URLSearchParams()) }}>Clear filters</Button>}
-          </div>
-        </form>
-      </details>
 
       <div className="taste-lower">
         {/* On a phone the cup still waiting comes first, in focus order too. */}

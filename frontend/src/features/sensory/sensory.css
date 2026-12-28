@@ -170,6 +170,13 @@
 .taste-band__head h1 { max-width: 14em; font-size: var(--text-display-phone); line-height: 1.05; overflow-wrap: anywhere; }
 .taste-band__lede { max-width: 48ch; margin-top: var(--space-3); color: var(--color-hero-muted); }
 .taste-band__aside { display: flex; flex-direction: column; align-items: flex-end; gap: var(--space-4); }
+.taste-band__tools { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 0 var(--space-3); width: 100%; max-width: 100%; }
+.taste-band__tools .page-header__links { margin: 0; }
+.taste-filter__control { flex: none; }
+.taste-filter__toggle { flex: none; min-height: var(--tap); padding: 0; border: 0; background: none; color: inherit; font: inherit; font-size: var(--text-sm); font-weight: 600; cursor: pointer; }
+.taste-filter__toggle:hover { text-decoration: underline; text-underline-offset: 3px; }
+.taste-filter { min-width: 0; }
+.taste-filter .sx-filters { margin-bottom: 0; }
 @media (min-width: 860px) {
   .taste-band__head { flex-wrap: nowrap; }
   .taste-band__head > div:first-child { flex: 1 1 0; min-width: 0; }
@@ -216,7 +223,7 @@
 .taste-lower__side, .taste-result, .taste-unfinished, .taste-places { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); align-content: start; }
 .taste-lower__side { gap: var(--space-8); }
 .taste-lower h2 { font-size: var(--text-lg); }
-.taste-result h2 { font-size: var(--text-2xl); font-stretch: 116%; font-weight: 700; }
+.taste-result h2 { font-size: var(--text-title); font-stretch: 116%; font-weight: 700; }
 /* positioned, so the table's visually hidden text scrolls with it instead of widening the page */
 .taste-result__scroll { position: relative; overflow-x: auto; }
 .taste-table { width: 100%; border-collapse: collapse; font-size: var(--text-sm); }
@@ -251,6 +258,7 @@
   .main > .taste-page:first-child > .taste-band:first-child { margin-top: calc(-1 * var(--space-5)); }
   .taste-band__head h1 { font-size: var(--text-title); }
   .taste-band__aside { width: 100%; align-items: flex-start; }
+  .taste-band__tools { justify-content: flex-start; }
   .taste-band__head .btn { width: 100%; }
   .taste-tables, .taste-lower { grid-template-columns: minmax(0, 1fr); }
 }
