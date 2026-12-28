@@ -6,7 +6,7 @@
 .save-brew :is(h2, p) { margin: 0; }
 .save-brew h2 {
   font-family: var(--font-display);
-  font-size: var(--text-display-phone);
+  font-size: var(--text-headline);
   font-weight: 700;
   font-stretch: 116%;
   letter-spacing: -0.015em;
@@ -71,7 +71,7 @@
 .save-bag__stage { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--space-4); padding-bottom: var(--space-1); border-bottom: 2px solid var(--color-text); }
 .save-bag__figure { display: block; flex: none; }
 .save-bag__figure .coffee-bag__ghost { background: var(--bag-ghost-on-light); }
-.save-bag__figures { font-size: var(--text-2xl); line-height: 1; }
+.save-bag__figures { font-size: var(--text-figure-md); line-height: 1; }
 .save-bag__sum { margin-top: var(--space-3) !important; color: var(--color-text-muted); font-size: var(--text-sm); }
 
 .not-saved { display: grid; gap: var(--space-5); justify-items: start; }
@@ -100,7 +100,7 @@
   .save-brew .save-bag { order: -1; }
 }
 @media (max-width: 600px) {
-  .save-brew h2 { font-size: var(--text-title); }
+  .save-brew h2 { font-size: var(--text-headline-phone); }
   .save-brew__fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .save-brew__more, .save-brew__pair { grid-template-columns: minmax(0, 1fr); }
   .save-scale--10 .save-scale__options { grid-template-columns: repeat(5, minmax(0, 1fr)); }

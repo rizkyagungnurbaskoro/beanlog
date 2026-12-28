@@ -48,7 +48,7 @@
   font-stretch: 116%;
   font-weight: 700;
   max-width: 16em;
-  font-size: 3.375rem;
+  font-size: var(--text-headline);
   line-height: 1.05;
   overflow-wrap: anywhere;
 }
@@ -138,6 +138,7 @@
   gap: var(--space-1);
   align-self: stretch;
   font-size: var(--text-sm);
+  line-height: var(--leading-normal);
   overflow-wrap: anywhere;
 }
 .shelf__name {
@@ -188,7 +189,7 @@
   margin-bottom: var(--space-8);
 }
 .shelf-failed h1 {
-  font-size: 3.375rem;
+  font-size: var(--text-headline);
   line-height: 1.05;
 }
 .shelf-failed h2 {
@@ -223,7 +224,7 @@
   min-width: 0;
 }
 .next-brew h2 {
-  font-size: var(--text-2xl);
+  font-size: var(--text-title);
   font-stretch: 116%;
   font-weight: 700;
   overflow-wrap: anywhere;
@@ -349,6 +350,9 @@
   }
   .shelf-band__title,
   .shelf-failed h1 {
-    font-size: 2.125rem;
+    font-size: var(--text-headline-phone);
+  }
+  .next-brew h2 {
+    font-size: var(--text-title-phone);
   }
 }

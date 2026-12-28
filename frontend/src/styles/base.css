@@ -15,7 +15,7 @@ body {
   color: var(--color-text);
   font-family: var(--font-sans);
   font-size: var(--text-base);
-  line-height: var(--leading-normal);
+  line-height: var(--leading-body);
   font-feature-settings: "tnum" 1;
   -webkit-font-smoothing: antialiased;
 }

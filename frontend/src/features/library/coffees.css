@@ -9,9 +9,14 @@
 .coffees__head h1 {
   flex: 1 1 18rem;
   min-width: 0;
-  font-size: var(--text-3xl);
+  font-size: var(--text-headline);
   overflow-wrap: anywhere;
   text-wrap: balance;
+}
+@media (max-width: 859px) {
+  .coffees__head h1 {
+    font-size: var(--text-headline-phone);
+  }
 }
 .coffees__search {
   flex: 0 1 22rem;
