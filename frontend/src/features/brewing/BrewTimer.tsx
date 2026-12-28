@@ -8,6 +8,7 @@ import { FreshnessMark } from '../../components/Inventory'
 import { formatDateTime } from '../../lib/format'
 import { freshnessSummary } from '../../lib/freshness'
 import { METHOD_LABELS, objectiveLabel, stepClock, ticketParams } from './brewFormat'
+import { PourChart } from './PourChart'
 import { currentStep, figureEm, pourCallout, startAtTop, stepTitle } from './timerSteps'
 
 /** What a draft belongs to, under the title on the timer surface. */
@@ -47,6 +48,7 @@ export function BrewTimer({ session: s, seconds, running, onStart, onPause, onRe
   // Before the start, the first step is what comes up.
   const shown = current >= 0 ? current : 0
   const step = steps[shown]
+  const next = current >= 0 ? steps[current + 1] : undefined
   const callout = pourCallout(step, s.planned_water_mg, seconds)
   const clock = stepClock(seconds)
   const target = s.planned_time_s
@@ -71,6 +73,8 @@ export function BrewTimer({ session: s, seconds, running, onStart, onPause, onRe
             ))}
           </dl>
         )}
+        {/* Close the timer view at the save form, keeping its stopwatch and unsaved edits mounted. */}
+        <a href="#actual-h" className="brew-stage__close">Close</a>
       </header>
 
       <div className="brew-stage__main">
@@ -87,14 +91,37 @@ export function BrewTimer({ session: s, seconds, running, onStart, onPause, onRe
             </div>
           )}
         </div>
+        <PourChart steps={steps} plannedTimeS={target} seconds={seconds} />
         <p className="brew-stage__time">{target === null ? 'No planned time' : `Planned ${stepClock(target)}${seconds === 0 ? '' : seconds <= target ? `, ${stepClock(target - seconds)} to go` : `, ${stepClock(seconds - target)} over`}`}</p>
+
+        {/* Phone only: the next step is in the flow, after the chart. The current step stays
+            available to assistive technology without repeating the large pour callout. */}
+        {(running || seconds > 0) && current >= 0 && (
+          <div ref={(box) => startAtTop(box, current)} className="brew-now" role="region" aria-label="Current step" tabIndex={0}>
+            <span className="brew-now__clock figure-type visually-hidden">{clock}</span>
+            <span className="brew-now__step visually-hidden">
+              <strong>{stepTitle(steps[current])}</strong>
+              {steps[current].instruction && <span>{steps[current].instruction}</span>}
+            </span>
+            {next && (
+              <span className="brew-now__next">
+                <span className="brew-now__at">{next.start_s === null ? '' : stepClock(next.start_s)}</span>
+                <span className="brew-now__step">
+                  <span className="visually-hidden">Next step: </span>
+                  <strong>{stepTitle(next)}</strong>
+                  {next.instruction && <span>{next.instruction}</span>}
+                </span>
+              </span>
+            )}
+          </div>
+        )}
         <div className="brew-stage__buttons">
           {running
             ? <Button className="brew-stage__go" onClick={onPause}>Pause</Button>
             : <Button className="brew-stage__go" onClick={onStart}>{seconds ? 'Resume' : 'Start'}</Button>}
           <Button onClick={onReset} disabled={seconds === 0 && !running}>Start over</Button>
-          <Button onClick={onUse} disabled={seconds === 0}>Use as brew time</Button>
         </div>
+        <button type="button" className="brew-stage__use link" onClick={onUse} disabled={seconds === 0}>Use as brew time</button>
         <p className="brew-stage__note">The timer is optional. You can record a brew without it.</p>
       </div>
 
@@ -111,18 +138,6 @@ export function BrewTimer({ session: s, seconds, running, onStart, onPause, onRe
             </li>
           ))}
         </ol>
-      )}
-
-      {/* Phone only: the current step stays on screen while the page is scrolled. It takes
-          keyboard focus so a long instruction can be scrolled with the arrow keys. */}
-      {(running || seconds > 0) && current >= 0 && (
-        <div ref={(box) => startAtTop(box, current)} className="brew-now" role="region" aria-label="Current step" tabIndex={0}>
-          <span className="brew-now__clock figure-type">{clock}</span>
-          <span className="brew-now__step">
-            <strong>{stepTitle(steps[current])}</strong>
-            {steps[current].instruction && <span>{steps[current].instruction}</span>}
-          </span>
-        </div>
       )}
     </section>
   )
