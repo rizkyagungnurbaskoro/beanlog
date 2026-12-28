@@ -89,6 +89,16 @@ export function OutlineFitter({ src, initial, coffeeName, purchasedMg, family, s
     }))
   }
 
+  // A photo wider than its view (the phone layout) opens with the outline in the middle.
+  function centreOutline() {
+    const box = frame.current
+    const view = box?.parentElement
+    if (!box || !view) return
+    const xs = outline.map((p) => p.x)
+    const middle = (Math.min(...xs) + Math.max(...xs)) / 2
+    view.scrollLeft = (view.scrollWidth - box.offsetWidth) / 2 + middle * box.offsetWidth - view.clientWidth / 2
+  }
+
   const size = bagSize(purchasedMg)
   // Sharp enough for the coffee page header on a screen with two pixels per CSS pixel.
   const across = Math.round((Math.max(...outline.map((p) => p.x)) - Math.min(...outline.map((p) => p.x))) * naturalWidth)
@@ -102,81 +112,85 @@ export function OutlineFitter({ src, initial, coffeeName, purchasedMg, family, s
   const shape = outline.map((p) => `${p.x * 100},${p.y * 100}`).join(' ')
 
   return (
-    <section className="outline-editor" aria-labelledby={headingId}>
-      <h3 id={headingId} ref={heading} tabIndex={-1}>Fit the outline to your bag</h3>
-      <p>Pull the six points to the edges of one bag. Everything outside is left off the shelf.</p>
-      {broken ? (
-        <p className="field__error" role="alert">This photo didn’t load, so there is nothing to outline. Close this and try again.</p>
-      ) : (
-        <div className="outline-editor__stage">
-          <div className="outline-editor__work">
-            <div className="outline-editor__frame" ref={frame}>
-              <img src={src} alt={`Photo of ${coffeeName} being outlined`} onError={() => { setBroken(true); onBroken?.() }} onLoad={(event) => setNaturalWidth(event.currentTarget.naturalWidth)} />
-              <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
-                <path className="outline-editor__outside" fillRule="evenodd" d={`M0 0H100V100H0Z M${shape}Z`} />
-                <polygon points={shape} />
-              </svg>
-              {outline.map((point, index) => (
-                <button
-                  key={POINT_NAMES[index]}
-                  type="button"
-                  className="outline-editor__point"
-                  style={{ left: percent(point.x), top: percent(point.y) }}
-                  aria-label={where(POINT_NAMES[index], point)}
-                  onKeyDown={(event) => {
-                    const next = moveByKey(outline, index, event.key, event.shiftKey)
-                    if (!next) return
-                    event.preventDefault()
-                    move(index, next)
-                  }}
-                  disabled={pending}
-                  onPointerDown={(event) => press(index, event)}
-                  onPointerMove={drag}
-                />
-              ))}
+    <section className={broken ? 'outline-editor outline-editor--broken' : 'outline-editor'} aria-labelledby={headingId}>
+      {!broken && (
+        <figure className="outline-editor__preview">
+          <CoffeeBag
+            width={size.width}
+            fullHeight={size.height}
+            height={size.height}
+            family={family}
+            opened={false}
+            number=""
+            photo={{ src, outline }}
+          />
+          <figcaption>How it will stand on your shelf</figcaption>
+        </figure>
+      )}
+      <div className="outline-editor__main">
+        <h3 id={headingId} ref={heading} tabIndex={-1}>Fit the outline to your bag</h3>
+        <p>Pull the six points to the edges of one bag. Everything outside is left off the shelf.</p>
+        {broken ? (
+          <p className="field__error" role="alert">This photo didn’t load, so there is nothing to outline. Close this and try again.</p>
+        ) : (
+          <div className="outline-editor__stage">
+            <div className="outline-editor__work">
+              <div className="outline-editor__frame" ref={frame}>
+                <img src={src} alt={`Photo of ${coffeeName} being outlined`} onError={() => { setBroken(true); onBroken?.() }} onLoad={(event) => { setNaturalWidth(event.currentTarget.naturalWidth); centreOutline() }} />
+                <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+                  <path className="outline-editor__outside" fillRule="evenodd" d={`M0 0H100V100H0Z M${shape}Z`} />
+                  <polygon points={shape} />
+                </svg>
+                {outline.map((point, index) => (
+                  <button
+                    key={POINT_NAMES[index]}
+                    type="button"
+                    className="outline-editor__point"
+                    style={{ left: percent(point.x), top: percent(point.y) }}
+                    aria-label={where(POINT_NAMES[index], point)}
+                    onKeyDown={(event) => {
+                      const next = moveByKey(outline, index, event.key, event.shiftKey)
+                      if (!next) return
+                      event.preventDefault()
+                      move(index, next)
+                    }}
+                    disabled={pending}
+                    onPointerDown={(event) => press(index, event)}
+                    onPointerMove={drag}
+                  />
+                ))}
+              </div>
+              <p className="field__hint">Use Tab to reach a point and the arrow keys to move it. Hold Shift to move further.</p>
             </div>
-            <p className="field__hint">Use Tab to reach a point and the arrow keys to move it. Hold Shift to move further.</p>
           </div>
-          <figure className="outline-editor__preview">
-            <CoffeeBag
-              width={size.width}
-              fullHeight={size.height}
-              height={size.height}
-              family={family}
-              opened={false}
-              number=""
-              photo={{ src, outline }}
-            />
-            <figcaption>How it will stand on your shelf</figcaption>
-          </figure>
-        </div>
-      )}
-      <p className="visually-hidden" role="status">{moved}</p>
-      {soft && !broken && (
-        <p className="outline-editor__soft">
-          <strong>This bag is only {across} pixels wide in the photo</strong>
-          It will look soft when shown large. A closer photo is sharper, but you can use this one.
-        </p>
-      )}
-      {crossed && (
-        <PhotoProblem
-          kind="crossed"
-          level="h3"
-          onPrimary={reset}
-          onSecondary={() => {
-            setRefused(false)
-            frame.current?.querySelector?.('button')?.focus()
-          }}
-        />
-      )}
-      {Boolean(error) && <p className="form-banner" role="alert">{errorMessage(error)}</p>}
-      <div className="outline-editor__actions">
-        <Button variant="primary" disabled={broken} pending={pending} onClick={() => (outlineUsable(outline) ? submit(() => onSave(outline)) : setRefused(true))}>{saveLabel}</Button>
-        <Button variant="quiet" disabled={pending} onClick={onCancel}>{cancelLabel}</Button>
-        {!crossed && <Button variant="quiet" disabled={broken || pending} onClick={reset}>Reset the outline</Button>}
-        {onRemove && (
-          <Button variant="quiet" disabled={pending} onClick={() => submit(onRemove)}>Use the drawn bag</Button>
         )}
+        <p className="visually-hidden" role="status">{moved}</p>
+        {soft && !broken && (
+          <p className="outline-editor__soft">
+            <strong>This bag is only {across} pixels wide in the photo</strong>
+            It will look soft when shown large. A closer photo is sharper, but you can use this one.
+          </p>
+        )}
+        {crossed && (
+          <PhotoProblem
+            kind="crossed"
+            level="h3"
+            onPrimary={reset}
+            onSecondary={() => {
+              setRefused(false)
+              frame.current?.querySelector?.('button')?.focus()
+            }}
+          />
+        )}
+        {Boolean(error) && <p className="form-banner" role="alert">{errorMessage(error)}</p>}
+        <div className="outline-editor__actions">
+          <Button variant="primary" disabled={broken} pending={pending} onClick={() => (outlineUsable(outline) ? submit(() => onSave(outline)) : setRefused(true))}>{saveLabel}</Button>
+          <Button variant="quiet" disabled={pending} onClick={onCancel}>{cancelLabel}</Button>
+          {!crossed && <Button variant="quiet" disabled={broken || pending} onClick={reset}>Reset the outline</Button>}
+          {onRemove && (
+            <Button variant="quiet" disabled={pending} onClick={() => submit(onRemove)}>Use the drawn bag</Button>
+          )}
+        </div>
       </div>
     </section>
   )

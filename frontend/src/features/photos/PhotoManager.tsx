@@ -429,7 +429,7 @@ export function PhotoUploader({ coffeeId, coffeeName, bags, family, another, onU
             </>
           )}
           <div
-            className={failure ? undefined : 'uploader__drop'}
+            className={failure ? undefined : `uploader__drop${preview ? '' : ' uploader__drop--empty'}`}
             onDragOver={(e) => e.preventDefault()}
             onDrop={(e) => {
               e.preventDefault()
@@ -439,7 +439,12 @@ export function PhotoUploader({ coffeeId, coffeeName, bags, family, another, onU
             {preview ? (
               <img src={preview} alt="Preview of the selected photo" className="uploader__preview" />
             ) : (
-              !failure && <p className="uploader__lead">Drop a photo here<span>or pick one from this device</span></p>
+              !failure && (
+                <>
+                  <p className="uploader__lead">Drop a photo here<span>or pick one from this device</span></p>
+                  <span className="uploader__ghost" aria-hidden="true" />
+                </>
+              )
             )}
             <div className="uploader__pick">
               {!failure && (

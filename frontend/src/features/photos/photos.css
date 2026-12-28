@@ -55,8 +55,8 @@
 /* The bag on its shelf beside the choosing or uploading of its photo. */
 .uploader {
   display: grid;
-  grid-template-columns: minmax(0, 14rem) minmax(0, 1fr);
-  gap: var(--space-5);
+  grid-template-columns: minmax(20rem, 36%) minmax(0, 1fr);
+  min-height: 30rem;
 }
 .uploader__bag {
   display: flex;
@@ -81,9 +81,13 @@
   justify-items: start;
   gap: var(--space-3);
   min-width: 0;
+  padding: var(--space-8);
+  container-type: inline-size;
 }
 .uploader__main h3 {
-  font-size: var(--text-lg);
+  font-size: var(--text-headline);
+  font-stretch: 116%;
+  line-height: var(--leading-tight);
 }
 .uploader__main .form-grid {
   justify-self: stretch;
@@ -96,6 +100,38 @@
   padding: var(--space-5);
   border: 2px dashed var(--color-border-strong);
   background: var(--color-surface);
+}
+.uploader__drop--empty {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: var(--space-7);
+}
+.uploader__drop--empty .uploader__lead {
+  grid-column: 1;
+  grid-row: 1;
+}
+.uploader__drop--empty .uploader__pick {
+  grid-column: 1;
+  grid-row: 2;
+}
+.uploader__ghost {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+  justify-self: end;
+  width: 3.5rem;
+  height: 6rem;
+  background: var(--color-hero);
+  clip-path: polygon(10% 0, 90% 0, 100% 7%, 100% 100%, 0 100%, 0 7%);
+}
+@container (max-width: 20rem) {
+  .uploader__drop--empty {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .uploader__drop--empty .uploader__ghost {
+    grid-column: 1;
+    grid-row: 3;
+    justify-self: start;
+  }
 }
 .uploader__lead {
   display: grid;
@@ -132,7 +168,10 @@
   overflow-wrap: anywhere;
 }
 .uploader__percent {
-  font-size: var(--text-2xl);
+  font-size: var(--text-figure-lg);
+  font-stretch: 80%;
+  font-weight: 700;
+  line-height: 1;
 }
 .uploader__progress {
   justify-self: stretch;
@@ -152,6 +191,19 @@
 @media (max-width: 640px) {
   .uploader {
     grid-template-columns: minmax(0, 1fr);
+    min-height: 0;
+  }
+  .uploader__main {
+    padding: var(--space-6) var(--space-4);
+  }
+  .uploader__main h3 {
+    font-size: var(--text-headline-phone);
+  }
+  .uploader__percent {
+    font-size: var(--text-figure-md);
+  }
+  .uploader__drop--empty {
+    column-gap: var(--space-4);
   }
 }
 
@@ -162,17 +214,32 @@
 /* ---------- fitting the outline ---------- */
 .outline-editor {
   display: grid;
-  gap: var(--space-3);
+  grid-template-columns: minmax(20rem, 36%) minmax(0, 1fr);
   min-width: 0;
 }
+.outline-editor__main {
+  grid-column: 2;
+  grid-row: 1;
+  display: grid;
+  align-content: start;
+  justify-items: start;
+  gap: var(--space-3);
+  min-width: 0;
+  padding: var(--space-7) var(--space-8);
+}
+.outline-editor--broken .outline-editor__main {
+  grid-column: 1 / -1;
+}
 .outline-editor h3 {
-  font-size: var(--text-lg);
+  font-size: var(--text-headline);
+  font-stretch: 116%;
+  line-height: var(--leading-tight);
 }
 .outline-editor__stage {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  gap: var(--space-5);
+  display: grid;
+  justify-self: stretch;
+  min-width: 0;
+  max-width: 100%;
 }
 .outline-editor__work {
   display: grid;
@@ -243,17 +310,28 @@
   background: var(--color-hero-accent);
 }
 .outline-editor__preview {
+  grid-column: 1;
+  grid-row: 1;
   display: grid;
+  align-content: end;
   justify-items: center;
   gap: var(--space-6);
+  min-width: 0;
   margin: 0;
-  padding: var(--space-4) var(--space-5);
+  padding: var(--space-7) var(--space-5) var(--space-4);
   background: var(--color-hero);
   color: var(--color-hero-muted);
   font-size: var(--text-sm);
 }
+.outline-editor__preview figcaption {
+  align-self: stretch;
+  padding-top: var(--space-3);
+  border-top: var(--space-2) solid var(--shelf-board);
+  text-align: center;
+}
 .outline-editor__soft {
   display: grid;
+  justify-self: stretch;
   font-size: var(--text-sm);
 }
 .outline-editor__actions {
@@ -263,6 +341,58 @@
 }
 .outline-editor__actions .btn {
   min-height: var(--tap);
+}
+@media (max-width: 640px) {
+  .outline-editor {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .outline-editor__main {
+    grid-column: 1;
+    grid-template-columns: minmax(0, 1fr);
+    padding: var(--space-5) var(--space-4);
+  }
+  .outline-editor h3 {
+    font-size: var(--text-headline-phone);
+  }
+  .outline-editor__preview {
+    display: none;
+  }
+  .outline-editor__stage {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  /* Tall and out to the screen edges (past the page and panel padding); a wide photo scrolls. */
+  .outline-editor__work {
+    max-width: none;
+    margin-inline: calc(-2 * var(--space-4));
+    overflow-x: auto;
+  }
+  .outline-editor__frame {
+    justify-self: safe center;
+    max-width: none;
+  }
+  .outline-editor__frame img {
+    height: 28.75rem;
+    max-width: none;
+    max-height: none;
+  }
+  .outline-editor__work > .field__hint {
+    display: none;
+  }
+  .outline-editor__actions {
+    display: grid;
+    justify-self: stretch;
+  }
+}
+
+@media (min-width: 641px) and (max-width: 900px) {
+  .uploader__main,
+  .outline-editor__main {
+    padding: var(--space-6) var(--space-4);
+  }
+  .uploader__main h3,
+  .outline-editor h3 {
+    font-size: var(--text-headline-phone);
+  }
 }
 
 /* ---------- photo problems ---------- */
