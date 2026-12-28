@@ -1,7 +1,7 @@
 /* Adding a coffee: the bag on espresso beside the label being written. */
 .register {
   display: grid;
-  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  grid-template-columns: minmax(0, 4fr) minmax(0, 8fr);
   gap: var(--space-9);
   margin-bottom: calc(-1 * var(--space-10));
 }
@@ -126,6 +126,31 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
   align-items: start;
   gap: var(--space-4);
+}
+/* DOM and keyboard order follow the phone: roaster, bag facts, then roast. */
+.register__essentials {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-5);
+}
+/* On desktop the roast sits beside the roaster without changing that focus order. */
+@media (min-width: 860px) {
+  .register__essentials {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: var(--space-4);
+  }
+  .register__identity {
+    display: contents;
+  }
+  .register__identity > .field:first-child,
+  .register__identity > .register__pair,
+  .register__bag {
+    grid-column: 1 / -1;
+  }
+  .register__roast {
+    grid-column: 2;
+    grid-row: 2;
+  }
 }
 
 /* "Only the name is required" says it once; screen readers still hear each one. */

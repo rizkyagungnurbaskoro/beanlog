@@ -1,4 +1,3 @@
-import type { ReactNode } from 'react'
 import { Link } from 'react-router'
 import type { Bag, Coffee } from '../../api/types'
 import '../../components/CoffeeBag.css'
@@ -60,12 +59,11 @@ export function CoffeeLabel({ coffee: c, bag }: { coffee: Coffee; bag: Bag | und
 }
 
 /** The coffee's name on its flavour colour, with its bag photo beside it, or else its label. */
-export function CoffeeHero({ coffee: c, bag, portrait, actions }: {
+export function CoffeeHero({ coffee: c, bag, portrait }: {
   coffee: Coffee
   bag: Bag | undefined
   /** The straightened shelf photo once ready, with the width it was straightened at. */
   portrait?: { picture: HTMLCanvasElement; width: number } | null
-  actions: ReactNode
 }) {
   const tasting = notes(c)
   const family = flavourFamily(tasting[0])
@@ -86,7 +84,6 @@ export function CoffeeHero({ coffee: c, bag, portrait, actions }: {
           <p className="coffee-hero__notes">No roaster tasting notes recorded</p>
         )}
         {c.is_archived && <p>Archived</p>}
-        <div className="coffee-hero__actions">{actions}</div>
       </div>
       {portrait ? (
         <span

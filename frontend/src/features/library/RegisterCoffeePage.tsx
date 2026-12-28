@@ -211,11 +211,11 @@ export function RegisterCoffeePage() {
         </header>
         <CoffeeDatalists />
 
-        <fieldset className="register__group" disabled={coffeeLocked}>
-          <Field label="Coffee name" required error={err('name')}>
-            <input className="input" maxLength={200} autoFocus value={values.name} onChange={(e) => set({ name: e.target.value })} />
-          </Field>
-          <div className="register__pair">
+        <div className="register__essentials">
+          <fieldset className="register__group register__identity" disabled={coffeeLocked}>
+            <Field label="Coffee name" required error={err('name')}>
+              <input className="input" maxLength={200} autoFocus value={values.name} onChange={(e) => set({ name: e.target.value })} />
+            </Field>
             <Field label="Roaster" error={err('roaster_id')}>
               <select className="select" value={values.roaster_id} onChange={(e) => set({ roaster_id: e.target.value })}>
                 <option value="">Not recorded</option>
@@ -227,23 +227,26 @@ export function RegisterCoffeePage() {
                 ))}
               </select>
             </Field>
-            <RoastSwatches value={values.roast_level} onChange={(roast_level) => set({ roast_level })} error={err('roast_level')} />
-          </div>
-          {values.roaster_id === 'new' && (
-            <div className="register__pair">
-              <Field label="New roaster name" required error={errors.new_roaster_name}>
-                <input className="input" maxLength={200} value={newRoaster.name} onChange={(e) => setNewRoaster({ ...newRoaster, name: e.target.value })} />
-              </Field>
-              <Field label="Roaster country">
-                <input className="input" maxLength={200} value={newRoaster.country} onChange={(e) => setNewRoaster({ ...newRoaster, country: e.target.value })} />
-              </Field>
-            </div>
-          )}
-        </fieldset>
+            {values.roaster_id === 'new' && (
+              <div className="register__pair">
+                <Field label="New roaster name" required error={errors.new_roaster_name}>
+                  <input className="input" maxLength={200} value={newRoaster.name} onChange={(e) => setNewRoaster({ ...newRoaster, name: e.target.value })} />
+                </Field>
+                <Field label="Roaster country">
+                  <input className="input" maxLength={200} value={newRoaster.country} onChange={(e) => setNewRoaster({ ...newRoaster, country: e.target.value })} />
+                </Field>
+              </div>
+            )}
+          </fieldset>
 
-        <fieldset className="register__group" disabled={bagLocked}>
-          <BagBasics {...bagProps} />
-        </fieldset>
+          <fieldset className="register__group register__bag" disabled={bagLocked}>
+            <BagBasics {...bagProps} />
+          </fieldset>
+
+          <fieldset className="register__group register__roast" disabled={coffeeLocked}>
+            <RoastSwatches value={values.roast_level} onChange={(roast_level) => set({ roast_level })} error={err('roast_level')} />
+          </fieldset>
+        </div>
 
         <fieldset className="register__group" disabled={coffeeLocked}>
           <div className="field">
