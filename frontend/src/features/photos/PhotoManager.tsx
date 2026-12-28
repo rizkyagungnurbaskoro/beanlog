@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useContext, useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from 'react'
+import { useContext, useEffect, useId, useRef, useState, useSyncExternalStore, type RefObject } from 'react'
 import { ApiError, errorMessage } from '../../api/client'
 import { photos } from '../../api/endpoints'
 import type { Bag, Photo, PhotoKind } from '../../api/types'
@@ -15,15 +15,16 @@ import './photos.css'
 import { bagSize } from '../shelf/bagHeight'
 import { OutlineEditor, OutlineFitter } from './OutlineEditor'
 import type { Point } from './photoOutline'
-import { cachePhoto, useBagPicture } from './useBagPicture'
+import { cachePhoto } from './useBagPicture'
 import { probePhoto } from './probePhoto'
+import { FillingBag, PhotoProblemPicture } from './PhotoProblemPicture'
 import type { FlavourFamily } from '../shelf/flavourFamily'
 import { MAX_PHOTOS, PHOTO_TYPES, photoFileKind } from './photoRules'
 import { AuthContext } from '../../auth/auth-context'
 import { isLeaving } from '../../auth/session'
 import { holdUpload, takeUpload } from './pendingUpload'
 import { PhotoProblem } from './PhotoProblem'
-import { maybeStored, problemCopy, sniffType, uploadProblem, type ProblemKind } from './problemCopy'
+import { maybeStored, problemCopy, sniffType, uploadProblem, type ProblemContext, type ProblemKind } from './problemCopy'
 
 const isGone = (error: unknown) => error instanceof ApiError && error.status === 404
 
@@ -33,6 +34,20 @@ const KIND_LABEL: Record<PhotoKind, string> = { package: 'Packaging', label: 'La
 
 function sizeLabel(bytes: number): string {
   return bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`
+}
+
+const PHONE = '(max-width: 640px)'
+function usePhone(): boolean {
+  return useSyncExternalStore(
+    (changed) => {
+      if (typeof window.matchMedia !== 'function') return () => {}
+      const media = window.matchMedia(PHONE)
+      media.addEventListener('change', changed)
+      return () => media.removeEventListener('change', changed)
+    },
+    () => typeof window.matchMedia === 'function' && window.matchMedia(PHONE).matches,
+    () => false,
+  )
 }
 
 /** Object URL for a local preview, created in the event handler and revoked on replace/unmount. */
@@ -48,41 +63,6 @@ function usePreviewUrl(): [string | null, (file: File | null) => void] {
     setUrl(current.current)
   }
   return [url, set]
-}
-
-/**
- * The bag rising in its full-size shape: as much of its bottom as has been sent.
- * It is the outlined bag of the chosen photo, or the drawn colour without an outline.
- */
-function FillingBag({ src, outline, width, fullHeight, progress, family }: {
-  src: string | null
-  outline: Point[] | null
-  width: number
-  fullHeight: number
-  progress: number
-  family: FlavourFamily
-}) {
-  const picture = useBagPicture(src && outline ? { src, outline } : null, width, fullHeight)
-  const canvas = useRef<HTMLCanvasElement>(null)
-  const height = Math.round(fullHeight * progress)
-  useLayoutEffect(() => {
-    if (picture) canvas.current?.getContext('2d')?.drawImage(picture, 0, 0)
-  }, [picture])
-  return (
-    <span className="coffee-bag" style={{ width, height: fullHeight }} aria-hidden="true">
-      <span className="coffee-bag__ghost" />
-      <span className="coffee-bag__body" style={{ height }}>
-        <span className="coffee-bag__window" style={{ top: 0 }}>
-          {picture ? (
-            <canvas ref={canvas} width={picture.width} height={picture.height} style={{ width, height: fullHeight }} />
-          ) : (
-            <span className="coffee-bag__skin" style={{ top: height - fullHeight, backgroundColor: `var(--flavour-${family})` }} />
-          )}
-        </span>
-        {height > 0 && <span className="coffee-bag__tie" style={{ top: -3 }} />}
-      </span>
-    </span>
-  )
 }
 
 interface UploadProps {
@@ -139,6 +119,7 @@ export function PhotoUploader({ coffeeId, coffeeName, bags, family, another, onU
   // A file whose first attempt may have arrived: its "duplicate" answer is a success.
   const unsure = useRef<File | null>(null)
   const account = useContext(AuthContext)?.state.account.public_id
+  const phone = usePhone()
   /** The photos to pick the duplicate from, when there is more than one it could be. */
   const [choices, setChoices] = useState<Photo[] | null>(null)
   /** The photo is stored, but which one it is must be picked before its outline can follow. */
@@ -147,6 +128,7 @@ export function PhotoUploader({ coffeeId, coffeeName, bags, family, another, onU
   const [bagId, setBagId] = useState('')
   const [progress, setProgress] = useState(0)
   const [preview, setPreview] = usePreviewUrl()
+  const [measured, setMeasured] = useState<{ src: string; width: number; height: number } | null>(null)
   const [outline, setOutline] = useState<Point[] | null>(null)
   const [fitting, setFitting] = useState(false)
   const [savingOutline, setSavingOutline] = useState(false)
@@ -162,6 +144,15 @@ export function PhotoUploader({ coffeeId, coffeeName, bags, family, another, onU
     refocus.current = false
     start.querySelector?.('button')?.focus()
   }
+  useEffect(() => {
+    if (!preview || typeof Image === 'undefined') return
+    const image = new Image()
+    image.onload = () => setMeasured({ src: preview, width: image.naturalWidth, height: image.naturalHeight })
+    image.src = preview
+    return () => {
+      image.onload = null
+    }
+  }, [preview])
 
   const refresh = () => {
     void qc.invalidateQueries({ queryKey: ['photos', coffeeId] })
@@ -257,6 +248,7 @@ export function PhotoUploader({ coffeeId, coffeeName, bags, family, another, onU
   })
 
   function choose(f: File | undefined) {
+    inputRef.current?.removeAttribute('capture')
     upload.reset()
     setChoices(null)
     setAdded(false)
@@ -326,9 +318,17 @@ export function PhotoUploader({ coffeeId, coffeeName, bags, family, another, onU
   const unfitted = !another && !outline
   const send = (f: File, points: Point[] | null) => upload.mutate({ file: f, outline: points, kind, bagId })
   const failure = refused?.kind ?? (upload.isError && upload.error.name !== 'AbortError' ? uploadProblem(upload.error) : null)
-  const pick = () => inputRef.current?.click?.()
+  const phoneFormat = phone && failure === 'format'
+  const pick = (camera = false) => {
+    const input = inputRef.current
+    if (!input) return
+    if (camera) input.setAttribute('capture', 'environment')
+    else input.removeAttribute('capture')
+    input.click?.()
+  }
   const retrying = failure === 'network' || failure === 'busy' || failure === 'server' || failure === 'signedOut' || failure === 'other'
   function onPrimary() {
+    if (phoneFormat) return pick(true)
     if (retrying) return void (file && send(file, outline))
     if (failure === 'duplicate') return shelve.mutate(null)
     if (failure !== 'limit') return pick()
@@ -337,7 +337,7 @@ export function PhotoUploader({ coffeeId, coffeeName, bags, family, another, onU
     onPickDelete?.()
   }
   function onSecondary() {
-    if (failure === 'duplicate' || failure === 'network') return pick()
+    if (phoneFormat || failure === 'duplicate' || failure === 'network') return pick()
     close()
   }
   const leaveFitting = () => {
@@ -371,16 +371,46 @@ export function PhotoUploader({ coffeeId, coffeeName, bags, family, another, onU
       />
     )
   }
+  const problemContext: ProblemContext = {
+    file: refused?.file ?? file ?? undefined,
+    actual,
+    percent,
+    message: upload.error ? errorMessage(upload.error) : undefined,
+    phone,
+    maxDimension: measured?.src === preview ? Math.max(measured.width, measured.height) : undefined,
+  }
+  const retainedPicture = failure === 'network' || failure === 'duplicate' || failure === 'busy'
   return (
     <div className="uploader">
-      <figure className="uploader__bag">
-        {upload.isPending ? (
-          <FillingBag src={preview} outline={outline} width={size.width} fullHeight={size.height} progress={progress} family={family} />
+      <figure className="uploader__bag" data-photo-problem={failure ?? undefined}>
+        {upload.isPending || retainedPicture ? (
+          <FillingBag
+            src={preview}
+            outline={outline}
+            width={size.width}
+            fullHeight={size.height}
+            progress={upload.isPending || failure === 'network' ? progress : 1}
+            family={family}
+            className={failure ? `photo-problem-picture photo-problem-picture--${failure}` : ''}
+            picture={failure ?? undefined}
+          />
+        ) : failure ? (
+          <PhotoProblemPicture
+            kind={failure}
+            context={problemContext}
+            preview={preview}
+            outline={outline}
+            progress={progress}
+            width={size.width}
+            fullHeight={size.height}
+            family={family}
+            number={number}
+          />
         ) : (
           <CoffeeBag width={size.width} fullHeight={size.height} height={size.height} family={family} opened={false} number={number} />
         )}
         <figcaption>
-          {upload.isPending ? 'The bag fills as the photo uploads' : 'The drawn bag stays until your photo is ready'}
+          {upload.isPending ? 'The bag fills as the photo uploads' : failure ? '' : 'The drawn bag stays until your photo is ready'}
         </figcaption>
       </figure>
       {upload.isPending && file ? (
@@ -410,15 +440,11 @@ export function PhotoUploader({ coffeeId, coffeeName, bags, family, another, onU
             <PhotoProblem
               key={failure}
               kind={failure}
-              context={{
-                file: refused?.file ?? file ?? undefined,
-                actual,
-                percent,
-                message: upload.error ? errorMessage(upload.error) : undefined,
-              }}
+              context={problemContext}
               pending={shelve.isPending}
               onPrimary={onPrimary}
               onSecondary={onSecondary}
+              onTertiary={close}
             >
               {failure === 'duplicate' && choices && <PhotoChoices photos={choices} disabled={shelve.isPending} onPick={(p) => shelve.mutate(p)} />}
             </PhotoProblem>
@@ -436,7 +462,7 @@ export function PhotoUploader({ coffeeId, coffeeName, bags, family, another, onU
               choose(e.dataTransfer.files[0])
             }}
           >
-            {preview ? (
+            {preview && !failure ? (
               <img src={preview} alt="Preview of the selected photo" className="uploader__preview" />
             ) : (
               !failure && (
@@ -596,6 +622,10 @@ export function PhotoManager({ coffeeId, coffeeName, bags, family }: {
     answered: remove.error instanceof ApiError && remove.error.kind !== 'network',
   }
   const dialogCopy = problemCopy(remove.isError ? 'deleteFailed' : 'delete', deletion ?? {})
+  const deleteBag = bags.find((b) => b.status === 'active' && b.remaining_weight_mg > 0)
+  const deleteSize = bagSize(deleteBag?.purchased_weight_mg)
+  const deleteDays = deleteBag?.freshness.days_since_roast
+  const deleteNumber = deleteDays === null || deleteDays === undefined ? '?' : String(deleteDays)
   const closeOutline = () => {
     setOutlining(null)
     outlineButton.current?.querySelector('button')?.focus()
@@ -695,6 +725,19 @@ export function PhotoManager({ coffeeId, coffeeName, bags, family }: {
         onClose={() => setToDelete(null)}
         busy={remove.isPending}
       >
+        {toDelete && (
+          <figure className="uploader__bag photo-dialog__picture" data-photo-problem={remove.isError ? 'deleteFailed' : 'delete'}>
+            <PhotoProblemPicture
+              kind={remove.isError ? 'deleteFailed' : 'delete'}
+              preview={toDelete.file_url}
+              outline={toDelete.outline}
+              width={deleteSize.width}
+              fullHeight={deleteSize.height}
+              family={family}
+              number={deleteNumber}
+            />
+          </figure>
+        )}
         <div className="dialog__actions photo-dialog">
           <Button variant="quiet" onClick={() => setToDelete(null)} disabled={remove.isPending}>
             {dialogCopy.secondary}

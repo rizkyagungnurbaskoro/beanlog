@@ -205,6 +205,31 @@
   .uploader__drop--empty {
     column-gap: var(--space-4);
   }
+  .uploader .photo-problem__actions {
+    display: grid;
+    justify-self: stretch;
+    width: 100%;
+  }
+  .uploader .photo-problem__actions .btn {
+    width: 100%;
+  }
+  .dialog .dialog__inner:has(> .photo-dialog__picture) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .dialog .dialog__inner:has(> .photo-dialog__picture) .dialog__head,
+  .dialog .dialog__inner:has(> .photo-dialog__picture) .photo-dialog {
+    grid-column: 1;
+  }
+  .dialog .dialog__inner:has(> .photo-dialog__picture) .dialog__head {
+    grid-row: 1;
+  }
+  .dialog .photo-dialog__picture {
+    grid-row: 2;
+    min-height: 12rem;
+  }
+  .dialog .dialog__inner:has(> .photo-dialog__picture) .photo-dialog {
+    grid-row: 3;
+  }
 }
 
 .photo-tile__meta .btn {
@@ -229,6 +254,22 @@
 }
 .outline-editor--broken .outline-editor__main {
   grid-column: 1 / -1;
+}
+.outline-editor__crossed-picture {
+  grid-column: 1;
+  grid-row: 1;
+  display: grid;
+  align-content: center;
+  min-width: 0;
+  padding: var(--space-5);
+  background: var(--color-hero);
+}
+.outline-editor__crossed-picture .outline-editor__work {
+  justify-self: center;
+  max-width: 100%;
+}
+.outline-editor--crossed .outline-editor__main {
+  align-content: center;
 }
 .outline-editor h3 {
   font-size: var(--text-headline);
@@ -382,6 +423,13 @@
     display: grid;
     justify-self: stretch;
   }
+  .outline-editor__crossed-picture {
+    grid-row: 1;
+    padding: 0;
+  }
+  .outline-editor--crossed .outline-editor__main {
+    grid-row: 2;
+  }
 }
 
 @media (min-width: 641px) and (max-width: 900px) {
@@ -425,6 +473,149 @@
 .photo-problem .input,
 .photo-dialog .btn {
   min-height: var(--tap);
+}
+
+/* The individual picture beside each upload remedy in photo-7-error-states. */
+.photo-problem-picture {
+  flex: none;
+}
+.photo-problem-picture > .coffee-bag {
+  position: absolute;
+  inset: 0;
+}
+.photo-problem-picture__raw-photo {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  max-width: none;
+  object-fit: cover;
+}
+.photo-problem-picture__sheet {
+  position: absolute;
+  top: 30%;
+  right: 22%;
+  bottom: 0;
+  left: 22%;
+  display: grid;
+  place-items: center;
+  background: var(--color-hero-ink);
+  color: var(--color-hero);
+  font-size: var(--text-sm);
+  font-weight: 700;
+  text-align: center;
+}
+.photo-problem-picture__type {
+  overflow-wrap: anywhere;
+}
+.photo-problem-picture__file-tag {
+  position: absolute;
+  z-index: 1;
+  top: 19%;
+  right: -12%;
+  max-width: 85%;
+  padding: var(--space-1) var(--space-2);
+  background: var(--color-hero-accent);
+  color: var(--color-hero-accent-ink);
+  font-size: var(--text-xs);
+  overflow-wrap: anywhere;
+}
+.photo-problem-picture--name .photo-problem-picture__file-tag {
+  top: 16%;
+  right: -24%;
+}
+.photo-problem-picture__sheet--size {
+  top: 12%;
+  right: 17%;
+  left: 17%;
+}
+.photo-problem-picture__size-limit {
+  position: absolute;
+  z-index: 1;
+  top: 27%;
+  right: -30%;
+  left: -30%;
+  border-top: 1px solid var(--color-hero-accent);
+  color: var(--color-hero-accent);
+  font-size: var(--text-xs);
+  line-height: 1;
+}
+.photo-problem-picture__sheet--size .photo-problem-picture__type {
+  padding-top: var(--space-5);
+}
+.photo-problem-picture__sheet--damaged {
+  top: 31%;
+  right: 12%;
+  bottom: 21%;
+  left: 12%;
+  clip-path: polygon(0 0, 100% 0, 100% 83%, 75% 100%, 50% 83%, 25% 100%, 0 83%);
+}
+.photo-problem-picture__damaged-ghost {
+  top: auto;
+  height: 18%;
+}
+.photo-problem-picture--dimensions {
+  max-width: none;
+}
+.photo-problem-picture__sheet--dimensions {
+  top: auto;
+  right: -8%;
+  bottom: 12%;
+  left: -8%;
+  height: 28%;
+}
+.photo-problem-picture--limit {
+  max-width: 12rem;
+}
+.photo-problem-picture__limit {
+  position: absolute;
+  inset: 14% 0 0;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  align-content: end;
+  gap: var(--space-1);
+}
+.photo-problem-picture__limit img,
+.photo-problem-picture__limit > span {
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 5;
+  object-fit: cover;
+}
+.photo-problem-picture--busy .coffee-bag__body {
+  opacity: 0.55;
+}
+.photo-problem-picture--delete {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-2);
+}
+.photo-problem-picture--delete > .coffee-bag {
+  position: relative;
+  inset: auto;
+}
+.photo-problem-picture__delete-photo .coffee-bag__ghost,
+.photo-problem-picture--deleteFailed .coffee-bag__ghost {
+  display: none;
+}
+.dialog__inner:has(> .photo-dialog__picture) {
+  grid-template-columns: minmax(14rem, 1fr) minmax(0, 1.2fr);
+  align-items: center;
+}
+.dialog__inner:has(> .photo-dialog__picture) .dialog__head {
+  grid-column: 2;
+  grid-row: 1;
+}
+.photo-dialog__picture {
+  grid-column: 1;
+  grid-row: 1 / span 2;
+  align-self: stretch;
+  min-height: 16rem;
+  padding: var(--space-4) var(--space-2);
+  border-bottom: var(--space-2) solid var(--shelf-board);
+}
+.dialog__inner:has(> .photo-dialog__picture) .photo-dialog {
+  grid-column: 2;
+  grid-row: 2;
 }
 .photo-signin {
   display: grid;

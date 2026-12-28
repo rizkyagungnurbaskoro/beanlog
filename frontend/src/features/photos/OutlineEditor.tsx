@@ -50,6 +50,7 @@ export function OutlineFitter({ src, initial, coffeeName, purchasedMg, family, s
   const sending = useRef(false)
   const frame = useRef<HTMLDivElement>(null)
   const heading = useRef<HTMLHeadingElement>(null)
+  const resumeEditing = useRef(false)
   useEffect(() => heading.current?.focus(), [])
 
   useEffect(() => {
@@ -99,6 +100,12 @@ export function OutlineFitter({ src, initial, coffeeName, purchasedMg, family, s
     view.scrollLeft = (view.scrollWidth - box.offsetWidth) / 2 + middle * box.offsetWidth - view.clientWidth / 2
   }
 
+  useEffect(() => {
+    if (refused || !resumeEditing.current) return
+    resumeEditing.current = false
+    frame.current?.querySelector?.('button')?.focus()
+  }, [refused])
+
   const size = bagSize(purchasedMg)
   // Sharp enough for the coffee page header on a screen with two pixels per CSS pixel.
   const across = Math.round((Math.max(...outline.map((p) => p.x)) - Math.min(...outline.map((p) => p.x))) * naturalWidth)
@@ -110,6 +117,55 @@ export function OutlineFitter({ src, initial, coffeeName, purchasedMg, family, s
     setMoved('Outline reset')
   }
   const shape = outline.map((p) => `${p.x * 100},${p.y * 100}`).join(' ')
+  const editorFrame = (
+    <div className="outline-editor__frame" ref={frame}>
+      <img src={src} alt={`Photo of ${coffeeName} being outlined`} onError={() => { setBroken(true); onBroken?.() }} onLoad={(event) => { setNaturalWidth(event.currentTarget.naturalWidth); centreOutline() }} />
+      <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+        <path className="outline-editor__outside" fillRule="evenodd" d={`M0 0H100V100H0Z M${shape}Z`} />
+        <polygon points={shape} />
+      </svg>
+      {outline.map((point, index) => (
+        <button
+          key={POINT_NAMES[index]}
+          type="button"
+          className="outline-editor__point"
+          style={{ left: percent(point.x), top: percent(point.y) }}
+          aria-label={where(POINT_NAMES[index], point)}
+          onKeyDown={(event) => {
+            const next = moveByKey(outline, index, event.key, event.shiftKey)
+            if (!next) return
+            event.preventDefault()
+            move(index, next)
+          }}
+          disabled={pending}
+          onPointerDown={(event) => press(index, event)}
+          onPointerMove={(event) => drag(event)}
+        />
+      ))}
+    </div>
+  )
+
+  if (crossed && !broken) {
+    return (
+      <section className="outline-editor outline-editor--crossed">
+        <div className="outline-editor__crossed-picture">
+          <div className="outline-editor__work">{editorFrame}</div>
+        </div>
+        <div className="outline-editor__main">
+          <p className="visually-hidden" role="status">{moved}</p>
+          <PhotoProblem
+            kind="crossed"
+            level="h3"
+            onPrimary={reset}
+            onSecondary={() => {
+              resumeEditing.current = true
+              setRefused(false)
+            }}
+          />
+        </div>
+      </section>
+    )
+  }
 
   return (
     <section className={broken ? 'outline-editor outline-editor--broken' : 'outline-editor'} aria-labelledby={headingId}>
@@ -135,31 +191,7 @@ export function OutlineFitter({ src, initial, coffeeName, purchasedMg, family, s
         ) : (
           <div className="outline-editor__stage">
             <div className="outline-editor__work">
-              <div className="outline-editor__frame" ref={frame}>
-                <img src={src} alt={`Photo of ${coffeeName} being outlined`} onError={() => { setBroken(true); onBroken?.() }} onLoad={(event) => { setNaturalWidth(event.currentTarget.naturalWidth); centreOutline() }} />
-                <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
-                  <path className="outline-editor__outside" fillRule="evenodd" d={`M0 0H100V100H0Z M${shape}Z`} />
-                  <polygon points={shape} />
-                </svg>
-                {outline.map((point, index) => (
-                  <button
-                    key={POINT_NAMES[index]}
-                    type="button"
-                    className="outline-editor__point"
-                    style={{ left: percent(point.x), top: percent(point.y) }}
-                    aria-label={where(POINT_NAMES[index], point)}
-                    onKeyDown={(event) => {
-                      const next = moveByKey(outline, index, event.key, event.shiftKey)
-                      if (!next) return
-                      event.preventDefault()
-                      move(index, next)
-                    }}
-                    disabled={pending}
-                    onPointerDown={(event) => press(index, event)}
-                    onPointerMove={drag}
-                  />
-                ))}
-              </div>
+              {editorFrame}
               <p className="field__hint">Use Tab to reach a point and the arrow keys to move it. Hold Shift to move further.</p>
             </div>
           </div>
@@ -170,17 +202,6 @@ export function OutlineFitter({ src, initial, coffeeName, purchasedMg, family, s
             <strong>This bag is only {across} pixels wide in the photo</strong>
             It will look soft when shown large. A closer photo is sharper, but you can use this one.
           </p>
-        )}
-        {crossed && (
-          <PhotoProblem
-            kind="crossed"
-            level="h3"
-            onPrimary={reset}
-            onSecondary={() => {
-              setRefused(false)
-              frame.current?.querySelector?.('button')?.focus()
-            }}
-          />
         )}
         {Boolean(error) && <p className="form-banner" role="alert">{errorMessage(error)}</p>}
         <div className="outline-editor__actions">

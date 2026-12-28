@@ -1,4 +1,4 @@
-/** Every way a photo can fail: what happened, how to fix it, and what the two buttons say. */
+/** Every way a photo can fail: what happened, how to fix it, and what the actions say. */
 import { ApiError } from '../../api/client'
 
 export type ProblemKind =
@@ -12,6 +12,10 @@ export interface ProblemContext {
   actual?: string | null
   /** Share of the upload that was sent, 0 to 100. */
   percent?: number
+  /** Use the camera-first HEIC actions from the phone handoff. */
+  phone?: boolean
+  /** The rejected image's longest side, measured in the browser. */
+  maxDimension?: number
   coffeeName?: string
   /** The coffee has a bag, so it stands on the shelf. */
   hasBag?: boolean
@@ -32,6 +36,7 @@ export interface ProblemCopy {
   note?: string
   primary: string
   secondary?: string
+  tertiary?: string
 }
 
 const FIELD_CODES: Record<string, ProblemKind> = {
@@ -90,7 +95,9 @@ export function problemCopy(kind: ProblemKind, c: ProblemContext = {}): ProblemC
       // A .jpg that is not one is most often a renamed HEIC.
       const type = ['', 'jpg', 'jpeg', 'png', 'webp', 'heif'].includes(ext) ? 'HEIC' : ext.toUpperCase()
       return {
-        ...CHOOSE,
+        ...(c.phone && type === 'HEIC'
+          ? { primary: 'Take a new photo', secondary: 'Choose another photo', tertiary: CHOOSE.secondary }
+          : CHOOSE),
         headline: `BeanLog can't open ${type} yet`,
         fix: type === 'HEIC'
           ? 'Save the photo as JPEG and choose it again; on an iPhone, Settings, Camera, Formats, Most Compatible makes new photos JPEG.'
