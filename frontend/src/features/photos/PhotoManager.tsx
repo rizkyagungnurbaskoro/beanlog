@@ -643,53 +643,63 @@ export function PhotoManager({ coffeeId, coffeeName, bags, family }: {
           onSecondary={issue.kind === 'removed' ? addNew : () => remove.mutate({ photo: issue.photo })}
         />
       )}
-      {items.length > 0 ? (
-        <ul className="photo-grid" ref={grid}>
-          {items.map((p) => (
-            <li key={p.id} className="photo-tile">
-              {broken.has(p.id) ? (
-                <div className="photo-tile__missing">Image file missing</div>
+      {items.length === 0 && list.isSuccess && <p className="muted">No photos yet. Packaging and label photos help you recognise the bag later.</p>}
+      <ul className="photo-grid" ref={grid}>
+        {items.map((p) => (
+          <li key={p.id} className="photo-tile">
+            {broken.has(p.id) ? (
+              <div className="photo-tile__missing">Image file missing</div>
+            ) : (
+              <img
+                src={p.file_url}
+                alt={`${KIND_LABEL[p.kind]} photo of ${coffeeName}${p.caption ? `: ${p.caption}` : ''}`}
+                loading="lazy"
+                decoding="async"
+                onError={() => {
+                  setBroken((s) => new Set(s).add(p.id))
+                  void inspect(p)
+                }}
+              />
+            )}
+            <div className="photo-tile__meta">
+              <span>{KIND_LABEL[p.kind]}</span>
+              {p.bag_id && <span>Bag #{p.bag_id}</span>}
+              {p.is_primary ? (
+                <>
+                  <span className="photo-tile__primary">On your shelf</span>
+                  <span ref={outlineButton}>
+                    <Button size="sm" variant="quiet" aria-expanded={outlining?.id === p.id} onClick={() => setOutlining({ id: p.id, photo: p })}>
+                      {p.outline ? 'Adjust the outline' : 'Fit the outline'}
+                    </Button>
+                  </span>
+                </>
               ) : (
-                <img
-                  src={p.file_url}
-                  alt={`${KIND_LABEL[p.kind]} photo of ${coffeeName}${p.caption ? `: ${p.caption}` : ''}`}
-                  loading="lazy"
-                  decoding="async"
-                  onError={() => {
-                    setBroken((s) => new Set(s).add(p.id))
-                    void inspect(p)
-                  }}
-                />
-              )}
-              <div className="photo-tile__meta">
-                <span>
-                  {KIND_LABEL[p.kind]}
-                  {p.bag_id ? ` · bag #${p.bag_id}` : ''}
-                </span>
-                {p.is_primary ? (
-                  <>
-                    <span className="photo-tile__primary">On your shelf</span>
-                    <span ref={outlineButton}>
-                      <Button size="sm" variant="quiet" aria-expanded={outlining?.id === p.id} onClick={() => setOutlining({ id: p.id, photo: p })}>
-                        {p.outline ? 'Adjust the outline' : 'Fit the outline'}
-                      </Button>
-                    </span>
-                  </>
-                ) : (
-                  <Button size="sm" variant="quiet" pending={makePrimary.isPending && makePrimary.variables === p.id} onClick={() => makePrimary.mutate(p.id)}>
-                    Put on the shelf
-                  </Button>
-                )}
-                <Button size="sm" variant="quiet" onClick={() => { remove.reset(); setToDelete(p) }} aria-label={`Delete ${KIND_LABEL[p.kind].toLowerCase()} photo`}>
-                  Delete
+                <Button size="sm" variant="quiet" pending={makePrimary.isPending && makePrimary.variables === p.id} onClick={() => makePrimary.mutate(p.id)}>
+                  Put on the shelf
                 </Button>
-              </div>
-            </li>
-          ))}
-        </ul>
-      ) : (
-        list.isSuccess && <p className="muted">No photos yet. Packaging and label photos help you recognise the bag later.</p>
-      )}
+              )}
+              <Button size="sm" variant="quiet" onClick={() => { remove.reset(); setToDelete(p) }} aria-label={`Delete ${KIND_LABEL[p.kind].toLowerCase()} photo`}>
+                Delete
+              </Button>
+            </div>
+          </li>
+        ))}
+        <li className="photo-tile photo-tile--add">
+          <PhotoUploader
+            coffeeId={coffeeId}
+            coffeeName={coffeeName}
+            bags={bags}
+            family={family}
+            another={items.length > 0}
+            onUploaded={(photo, unsaved) => {
+              if (unsaved) setOutlining({ id: photo.id, draft: unsaved, photo })
+            }}
+            disabled={items.length >= MAX_PHOTOS}
+            openerRef={openerRef}
+            onPickDelete={() => grid.current?.querySelector?.<HTMLButtonElement>('button[aria-label^="Delete"]')?.focus()}
+          />
+        </li>
+      </ul>
       {outlined && (
         <OutlineEditor
           key={outlined.id}
@@ -703,19 +713,6 @@ export function PhotoManager({ coffeeId, coffeeName, bags, family }: {
           onAddNew={addNew}
         />
       )}
-      <PhotoUploader
-        coffeeId={coffeeId}
-        coffeeName={coffeeName}
-        bags={bags}
-        family={family}
-        another={items.length > 0}
-        onUploaded={(photo, unsaved) => {
-          if (unsaved) setOutlining({ id: photo.id, draft: unsaved, photo })
-        }}
-        disabled={items.length >= MAX_PHOTOS}
-        openerRef={openerRef}
-        onPickDelete={() => grid.current?.querySelector?.<HTMLButtonElement>('button[aria-label^="Delete"]')?.focus()}
-      />
 
       <Dialog
         open={toDelete !== null}
