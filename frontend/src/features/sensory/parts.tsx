@@ -15,9 +15,9 @@ import { useCoffeeOptions } from '../brewing/params'
 import './sensory.css'
 import { type Assessment, BALANCE_WORDS, CONTEXT_LABELS, DIMENSION_LABELS, entryHref, entryName, INTENSITY_WORDS, normalizeNote, ORIGIN_LABELS, VISIT_KIND_LABELS } from './sensoryFormat'
 
-export function SensoryNav() {
+export function SensoryNav({ className = '' }: { className?: string }) {
   return (
-    <nav className="sub-nav" aria-label="Sensory Journal">
+    <nav className={`sub-nav${className ? ` ${className}` : ''}`} aria-label="Sensory Journal">
       <NavLink to="/journal" end>Journal</NavLink>
       <NavLink to="/journal/new">Add tasting</NavLink>
       <NavLink to="/journal/cupping">Cupping</NavLink>

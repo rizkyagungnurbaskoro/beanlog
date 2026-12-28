@@ -275,6 +275,40 @@
   flex-wrap: wrap;
   gap: var(--space-2);
 }
+.page-header__links {
+  flex: 0 1 auto;
+  align-items: center;
+  justify-content: flex-end;
+  min-width: 0;
+  max-width: 100%;
+  margin: 0 0 0 auto;
+  padding: 0;
+  border: 0;
+}
+.page-header__links a {
+  display: inline-flex;
+  align-items: center;
+  min-width: var(--tap);
+  min-height: var(--tap);
+}
+/* With links, the finding follows the headline: no divider, one gap. */
+.page-header:has(.page-header__links) {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+/* The links keep a column beside the headline and wrap inside it, never under it. */
+@media (min-width: 860px) {
+  .page-header:has(.page-header__links) {
+    flex-wrap: nowrap;
+  }
+  .page-header:has(.page-header__links) .page-header__text {
+    flex: 1 1 0;
+  }
+  .page-header:has(.page-header__links) .page-header__actions {
+    flex: 0 1 20rem;
+    justify-content: flex-end;
+  }
+}
 @media (max-width: 859px) {
   .page-header h1 {
     font-size: var(--text-headline-phone);

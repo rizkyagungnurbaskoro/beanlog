@@ -4,7 +4,7 @@ import { Link, NavLink, Outlet, ScrollRestoration, useLocation, useMatches, useN
 import { ButtonLink } from '../components/Button'
 import { Icon } from '../components/Layout'
 import { useAuth } from '../auth/auth-context'
-import { SECTION_PAGES, SECTIONS, sectionFor } from './sections'
+import { COFFEE_PAGES, SECTIONS, sectionFor } from './sections'
 import { appliedTheme, applyTheme, storeTheme, type ThemeChoice } from './theme'
 import { ThemeToggle } from './ThemeToggle'
 import './shell.css'
@@ -134,7 +134,8 @@ export function AppShell() {
     observer.observe(header)
     return () => observer.disconnect()
   }, [])
-  const pages = SECTION_PAGES.find((group) => group.links.some((link) => link.to === routePath))
+  // These two have no header links of their own, so the shell still offers them.
+  const coffeePages = routePath === '/roasters' || routePath === '/wishlist'
   return (
     <div className="shell">
       <a href="#main" className="skip-link">
@@ -178,9 +179,9 @@ export function AppShell() {
             Preview environment. All records are fictional demonstration data in an isolated database.
           </p>
         )}
-        {pages && (
-          <nav className="sub-nav section-pages" aria-label={pages.label}>
-            {pages.links.map((link) => (
+        {coffeePages && (
+          <nav className="sub-nav section-pages" aria-label={COFFEE_PAGES.label}>
+            {COFFEE_PAGES.links.map((link) => (
               <Link key={link.to} to={link.to} aria-current={link.to === routePath ? 'page' : undefined}>
                 {link.label}
               </Link>
