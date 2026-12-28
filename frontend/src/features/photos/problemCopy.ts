@@ -82,6 +82,9 @@ export async function sniffType(file: Blob): Promise<string | null> {
 }
 
 const extension = (name: string | undefined) => (name?.includes('.') ? name.split('.').pop()!.toLowerCase() : '')
+/** A rejected JPEG/PNG/WebP name is most often a renamed HEIC, just like an unnamed iPhone photo. */
+export const isHeicFormat = (file: { name: string } | null | undefined) =>
+  ['', 'jpg', 'jpeg', 'png', 'webp', 'heic', 'heif'].includes(extension(file?.name))
 const megabytes = (bytes: number) => `${(bytes / 1024 / 1024).toFixed(1)} MB`
 const CHOOSE = { primary: 'Choose another photo', secondary: 'Keep the drawn bag' }
 const RETRY = { primary: 'Try again', secondary: 'Keep the drawn bag' }
@@ -92,10 +95,9 @@ export function problemCopy(kind: ProblemKind, c: ProblemContext = {}): ProblemC
   const ext = extension(c.file?.name)
   switch (kind) {
     case 'format': {
-      // A .jpg that is not one is most often a renamed HEIC.
-      const type = ['', 'jpg', 'jpeg', 'png', 'webp', 'heif'].includes(ext) ? 'HEIC' : ext.toUpperCase()
+      const type = isHeicFormat(c.file) ? 'HEIC' : ext.toUpperCase()
       return {
-        ...(c.phone && type === 'HEIC'
+        ...(c.phone && isHeicFormat(c.file)
           ? { primary: 'Take a new photo', secondary: 'Choose another photo', tertiary: CHOOSE.secondary }
           : CHOOSE),
         headline: `BeanLog can't open ${type} yet`,

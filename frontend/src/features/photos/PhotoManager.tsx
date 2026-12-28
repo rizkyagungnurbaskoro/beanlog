@@ -24,7 +24,7 @@ import { AuthContext } from '../../auth/auth-context'
 import { isLeaving } from '../../auth/session'
 import { holdUpload, takeUpload } from './pendingUpload'
 import { PhotoProblem } from './PhotoProblem'
-import { maybeStored, problemCopy, sniffType, uploadProblem, type ProblemContext, type ProblemKind } from './problemCopy'
+import { isHeicFormat, maybeStored, problemCopy, sniffType, uploadProblem, type ProblemContext, type ProblemKind } from './problemCopy'
 
 const isGone = (error: unknown) => error instanceof ApiError && error.status === 404
 
@@ -318,7 +318,7 @@ export function PhotoUploader({ coffeeId, coffeeName, bags, family, another, onU
   const unfitted = !another && !outline
   const send = (f: File, points: Point[] | null) => upload.mutate({ file: f, outline: points, kind, bagId })
   const failure = refused?.kind ?? (upload.isError && upload.error.name !== 'AbortError' ? uploadProblem(upload.error) : null)
-  const phoneFormat = phone && failure === 'format'
+  const phoneFormat = phone && failure === 'format' && isHeicFormat(refused?.file ?? file)
   const pick = (camera = false) => {
     const input = inputRef.current
     if (!input) return
