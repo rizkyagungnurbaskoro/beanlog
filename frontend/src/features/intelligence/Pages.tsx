@@ -22,8 +22,7 @@ const money = (m: Money) => `${m.display} ${m.currency}`
 function Shell({ title, lede, children, range }: { title: string; lede: string; children: React.ReactNode; range?: ReturnType<typeof useRange> }) {
   return (
     <>
-      <PageHeader title={title}>{lede}</PageHeader>
-      <IntelNav />
+      <PageHeader title={title} actions={<IntelNav />}>{lede}</PageHeader>
       <div className="ix-page">
         {range && <RangeFilter state={range} />}
         {children}

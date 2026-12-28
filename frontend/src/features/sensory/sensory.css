@@ -169,6 +169,12 @@
 .taste-band__head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: var(--space-4) var(--space-8); }
 .taste-band__head h1 { max-width: 14em; font-size: var(--text-display-phone); line-height: 1.05; overflow-wrap: anywhere; }
 .taste-band__lede { max-width: 48ch; margin-top: var(--space-3); color: var(--color-hero-muted); }
+.taste-band__aside { display: flex; flex-direction: column; align-items: flex-end; gap: var(--space-4); }
+@media (min-width: 860px) {
+  .taste-band__head { flex-wrap: nowrap; }
+  .taste-band__head > div:first-child { flex: 1 1 0; min-width: 0; }
+  .taste-band__aside { flex: 0 1 20rem; }
+}
 
 .taste-tables { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-7); align-items: start; }
 .taste-tables > section { display: grid; gap: var(--space-4); }
@@ -244,6 +250,7 @@
 @media (max-width: 859px) {
   .main > .taste-page:first-child > .taste-band:first-child { margin-top: calc(-1 * var(--space-5)); }
   .taste-band__head h1 { font-size: var(--text-title); }
+  .taste-band__aside { width: 100%; align-items: flex-start; }
   .taste-band__head .btn { width: 100%; }
   .taste-tables, .taste-lower { grid-template-columns: minmax(0, 1fr); }
 }

@@ -2,6 +2,8 @@ import { useQuery } from '@tanstack/react-query'
 import type { ComponentProps, CSSProperties, ReactNode } from 'react'
 import { Link } from 'react-router'
 import { ApiError, errorMessage } from '../../api/client'
+import { HeaderLinks } from '../../app/HeaderLinks'
+import { SHELF_PAGES } from '../../app/sections'
 import { Button, ButtonLink } from '../../components/Button'
 import { CoffeeBag } from '../../components/CoffeeBag'
 import { StaleNotice } from '../../components/States'
@@ -73,18 +75,25 @@ function Bags({ items, currentId }: { items: ShelfItem[]; currentId?: number }) 
   )
 }
 
-export function ShelfLoading({ heading }: { heading: boolean }) {
+function ShelfHeader({ title, lede, sectionLinks }: { title: string; lede: ReactNode; sectionLinks: boolean }) {
+  return (
+    <header className="shelf-band__head">
+      <h1 className="shelf-band__title">{title}</h1>
+      <div className="shelf-band__aside">
+        {sectionLinks && <HeaderLinks {...SHELF_PAGES} />}
+        <p className="shelf-band__lede">{lede}</p>
+      </div>
+    </header>
+  )
+}
+
+export function ShelfLoading({ heading, sectionLinks = false }: { heading: boolean; sectionLinks?: boolean }) {
   return (
     <section className="shelf-band" aria-busy="true" aria-label={heading ? undefined : 'Your shelf'}>
       <div role="status">
-        {heading ? (
-          <>
-            <h1 className="shelf-band__title">Getting your shelf</h1>
-            <p className="shelf-band__lede">Bags appear here in a moment.</p>
-          </>
-        ) : (
-          <span className="visually-hidden">Getting your shelf…</span>
-        )}
+        {heading
+          ? <ShelfHeader title="Getting your shelf" lede="Bags appear here in a moment." sectionLinks={sectionLinks} />
+          : <span className="visually-hidden">Getting your shelf…</span>}
       </div>
       <div className="shelf-blank" aria-hidden="true">
         {[180, 132, 228, 282, 204].map((height) => (
@@ -99,17 +108,19 @@ function Empty({ heading, notice }: { heading: boolean; notice: ReactNode }) {
   // Only the sentence under the headline depends on history; the action never waits for it.
   const total = useQuery(historyQuery).data?.total
   const used = total === undefined ? undefined : total > 0
-  const Title = heading ? 'h1' : 'h2'
+  const lede = used === undefined
+    ? 'Only the name is required.'
+    : used
+      ? 'No bag has coffee left in it.'
+      : 'Start with a bag you have open. Only the name is required.'
   return (
     <section className="shelf-band">
-      <Title className="shelf-band__title">Your shelf is empty</Title>
-      <p className="shelf-band__lede">
-        {used === undefined
-          ? 'Only the name is required.'
-          : used
-            ? 'No bag has coffee left in it.'
-            : 'Start with a bag you have open. Only the name is required.'}
-      </p>
+      {heading ? <ShelfHeader title="Your shelf is empty" lede={lede} sectionLinks /> : (
+        <>
+          <h2 className="shelf-band__title">Your shelf is empty</h2>
+          <p className="shelf-band__lede">{lede}</p>
+        </>
+      )}
       {notice}
       <div className="shelf-band__actions">
         <ButtonLink to="/library/new" variant="primary">Add your first coffee</ButtonLink>
@@ -124,17 +135,30 @@ function Empty({ heading, notice }: { heading: boolean; notice: ReactNode }) {
   )
 }
 
-export function ShelfFailed({ error, retry, heading }: { error: unknown; retry: () => void; heading: boolean }) {
+export function ShelfFailed({ error, retry, heading, sectionLinks = false }: {
+  error: unknown
+  retry: () => void
+  heading: boolean
+  sectionLinks?: boolean
+}) {
   const offline = error instanceof ApiError && error.kind === 'network'
-  const Title = heading ? 'h1' : 'h2'
+  const lede = offline
+    ? 'BeanLog can’t reach the server. Check the connection, then try again.'
+    : `${errorMessage(error)} Wait a moment, then try again.`
   return (
     <section className="shelf-failed" role="alert">
-      <Title>Your coffees didn’t load</Title>
-      <p>
-        {offline
-          ? 'BeanLog can’t reach the server. Check the connection, then try again.'
-          : `${errorMessage(error)} Wait a moment, then try again.`}
-      </p>
+      {heading ? (
+        <header className="shelf-failed__head">
+          <h1>Your coffees didn’t load</h1>
+          <p>{lede}</p>
+          {sectionLinks && <HeaderLinks {...SHELF_PAGES} />}
+        </header>
+      ) : (
+        <>
+          <h2>Your coffees didn’t load</h2>
+          <p>{lede}</p>
+        </>
+      )}
       <Button variant="primary" onClick={retry}>Try again</Button>
       {heading && <span className="shelf-failed__bag" aria-hidden="true" />}
     </section>
@@ -150,19 +174,20 @@ export function Shelf({ currentId }: { currentId?: number }) {
   const { items, stale, error, retry } = useShelf()
 
   if (!items) {
-    return error ? <ShelfFailed error={error} retry={retry} heading={heading} /> : <ShelfLoading heading={heading} />
+    return error
+      ? <ShelfFailed error={error} retry={retry} heading={heading} sectionLinks={heading} />
+      : <ShelfLoading heading={heading} sectionLinks={heading} />
   }
   const notice = stale && <StaleNotice title="Your shelf didn’t refresh, so it may be out of date" error={stale} onRetry={retry} />
   if (items.length === 0) return <Empty heading={heading} notice={notice} />
   return (
     <section className="shelf-band" aria-label={heading ? undefined : 'Your shelf'}>
       {heading && (
-        <header className="shelf-band__head">
-          <h1 className="shelf-band__title">{shelfHeadline(items)}</h1>
-          <p className="shelf-band__lede">
-            A bag shrinks as you brew it. The number is days since roast, and the colour is its first tasting note.
-          </p>
-        </header>
+        <ShelfHeader
+          title={shelfHeadline(items)}
+          lede="A bag shrinks as you brew it. The number is days since roast, and the colour is its first tasting note."
+          sectionLinks
+        />
       )}
       {notice}
       <Bags items={items} currentId={currentId} />

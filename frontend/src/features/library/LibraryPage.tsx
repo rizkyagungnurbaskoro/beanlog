@@ -3,6 +3,8 @@ import { useEffect, useRef, useState, type FormEvent, type MouseEvent, type Focu
 import { useNavigate, useSearchParams } from 'react-router'
 import { coffees, roasters } from '../../api/endpoints'
 import type { Coffee } from '../../api/types'
+import { HeaderLinks } from '../../app/HeaderLinks'
+import { COFFEE_PAGES } from '../../app/sections'
 import { Button, ButtonLink } from '../../components/Button'
 import { ErrorState, LoadingRows, StaleNotice } from '../../components/States'
 import {
@@ -165,6 +167,7 @@ export function LibraryPage() {
     <div className="coffees">
       <header className="coffees__head">
         <h1 ref={heading} tabIndex={-1} aria-live="polite">{title}</h1>
+        <HeaderLinks {...COFFEE_PAGES} />
         <form className="field coffees__search" onSubmit={submitSearch} role="search">
           <label className="field__label" htmlFor="lib-q">Find by name, roaster, origin or note</label>
           <input

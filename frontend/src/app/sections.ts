@@ -23,24 +23,20 @@ export function sectionFor(routePath: string): Section | undefined {
   return SECTIONS.find((section) => (section.roots as readonly string[]).includes(root))
 }
 
-/**
- * List pages that nothing else links to reliably. The shell offers them on the
- * section's own list pages; Brew, Taste and Insights have their own sub-nav.
- */
-export const SECTION_PAGES = [
-  {
-    label: 'Shelf pages',
-    links: [
-      { to: '/', label: 'Overview' },
-      { to: '/inventory', label: 'Inventory' },
-    ],
-  },
-  {
-    label: 'Coffee pages',
-    links: [
-      { to: '/library', label: 'Library' },
-      { to: '/roasters', label: 'Roasters' },
-      { to: '/wishlist', label: 'Wishlist' },
-    ],
-  },
-] as const
+/** Secondary pages stay in the header of the section's own list page. */
+export const SHELF_PAGES = {
+  label: 'Shelf pages',
+  links: [
+    { to: '/', label: 'Overview' },
+    { to: '/inventory', label: 'Inventory' },
+  ],
+} as const
+
+export const COFFEE_PAGES = {
+  label: 'Coffee pages',
+  links: [
+    { to: '/library', label: 'Library' },
+    { to: '/roasters', label: 'Roasters' },
+    { to: '/wishlist', label: 'Wishlist' },
+  ],
+} as const

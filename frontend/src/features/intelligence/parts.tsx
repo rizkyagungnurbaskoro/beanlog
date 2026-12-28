@@ -9,7 +9,7 @@ import { monthLabel, PRESETS, type useRange } from './intelState'
 
 export function IntelNav() {
   return (
-    <nav className="sub-nav" aria-label="Intelligence">
+    <nav className="sub-nav page-header__links" aria-label="Intelligence">
       <NavLink to="/intelligence" end>Overview</NavLink>
       <NavLink to="/intelligence/taste">Taste DNA</NavLink>
       <NavLink to="/intelligence/recommendations">Recommendations</NavLink>

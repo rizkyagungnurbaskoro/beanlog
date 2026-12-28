@@ -97,14 +97,16 @@ export function JournalPage() {
   return (
     <div className="taste-page">
       <section className="taste-band" aria-labelledby="taste-h">
-        <SensoryNav />
-        <div className="taste-band__head">
+        <header className="taste-band__head">
           <div>
             <h1 id="taste-h">{headline.title}</h1>
             <p className="taste-band__lede">{headline.basis && `${headline.basis} `}Cup colour is the first note noticed, the number is your enjoyment out of 10.</p>
           </div>
-          <ButtonLink to="/journal/new" variant="primary">Record a tasting</ButtonLink>
-        </div>
+          <div className="taste-band__aside">
+            <SensoryNav className="page-header__links" />
+            <ButtonLink to="/journal/new" variant="primary">Record a tasting</ButtonLink>
+          </div>
+        </header>
 
         {badRange ? <p>The end date is before the start date. Change it under search and filter.</p> : list.isPending ? <LoadingRows rows={4} label="Loading journal" /> : list.isError ? (
           <ErrorState error={list.error} onRetry={() => void list.refetch()} />

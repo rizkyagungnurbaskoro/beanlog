@@ -4,8 +4,7 @@
 
 /* Espresso from edge to edge: the shadow paints past the content column without
    adding any scroll width, and the clip keeps it from spreading up or down. */
-.shelf-band,
-.section-pages:has(~ .shelf-page .shelf-band) {
+.shelf-band {
   --color-focus: var(--color-hero-accent);
   background: var(--color-hero);
   color: var(--color-hero-ink);
@@ -19,21 +18,13 @@
 .main > div:first-child > .shelf-band:first-child {
   margin-top: calc(-1 * var(--space-8));
 }
-.section-pages:has(~ .shelf-page .shelf-band) {
-  margin: 0;
-  padding: var(--space-2) 0 0;
-  border-bottom-color: var(--color-hero-line);
-}
-.section-pages:first-child:has(~ .shelf-page .shelf-band) {
-  margin-top: calc(-1 * var(--space-8));
-}
-.section-pages:has(~ .shelf-page .shelf-band) a {
+.shelf-band .page-header__links a {
   color: var(--color-hero-muted);
 }
-.section-pages:has(~ .shelf-page .shelf-band) a:is(:hover, :focus-visible, [aria-current]) {
+.shelf-band .page-header__links a:is(:hover, :focus-visible, [aria-current]) {
   color: var(--color-hero-ink);
 }
-.section-pages:has(~ .shelf-page .shelf-band) a[aria-current] {
+.shelf-band .page-header__links a[aria-current] {
   box-shadow: inset 0 -2px 0 var(--color-hero-accent);
 }
 
@@ -58,6 +49,24 @@
 }
 .shelf-band__title + .shelf-band__lede {
   margin-top: var(--space-3);
+}
+.shelf-band__aside {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--space-3);
+}
+@media (min-width: 860px) {
+  .shelf-band__head {
+    flex-wrap: nowrap;
+  }
+  .shelf-band__head .shelf-band__title {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+  .shelf-band__aside {
+    flex: 0 1 22rem;
+  }
 }
 .shelf-band__actions {
   display: flex;
@@ -187,6 +196,14 @@
   justify-items: start;
   gap: var(--space-4);
   margin-bottom: var(--space-8);
+}
+.shelf-failed__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-4) var(--space-8);
+  width: 100%;
 }
 .shelf-failed h1 {
   font-size: var(--text-headline);
@@ -341,9 +358,12 @@
 }
 
 @media (max-width: 859px) {
-  .main > div:first-child > .shelf-band:first-child,
-  .section-pages:first-child:has(~ .shelf-page .shelf-band) {
+  .main > div:first-child > .shelf-band:first-child {
     margin-top: calc(-1 * var(--space-5));
+  }
+  .shelf-band__aside {
+    width: 100%;
+    align-items: flex-start;
   }
   .shelf-band {
     padding-top: var(--space-5);
