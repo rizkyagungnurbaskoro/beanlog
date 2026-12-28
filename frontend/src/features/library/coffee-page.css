@@ -50,22 +50,29 @@
   font-size: var(--text-lg);
 }
 .coffee-hero__notes {
-  font-size: var(--text-lg);
+  font-size: var(--text-xl);
 }
-.coffee-hero__actions {
+.coffee-page__header {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: var(--space-4);
+}
+.coffee-page__actions {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-2);
+  gap: var(--space-1);
   align-items: center;
+  justify-content: flex-end;
 }
-/* Three classes, to beat the icon button's pressed and hover colours: the filled heart shows the state. */
-.coffee-page .coffee-hero__actions .fav-btn {
-  min-width: var(--tap);
+.coffee-page .coffee-page__actions .btn {
   min-height: var(--tap);
-  color: var(--hero-ink);
+  padding: 0 var(--space-2);
+  background: transparent;
+  color: var(--color-accent);
+  font-size: var(--text-sm);
 }
-.coffee-page .coffee-hero__actions .fav-btn:hover {
-  background: color-mix(in srgb, var(--hero-ink) 14%, transparent);
+.coffee-page .coffee-page__actions .btn:hover:not(:disabled) {
+  background: var(--color-surface-sunken);
 }
 
 /* A paper label in both themes. */

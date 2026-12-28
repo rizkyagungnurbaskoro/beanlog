@@ -18,7 +18,7 @@ import { PhotoManager } from '../photos/PhotoManager'
 import { flavourFamily } from '../shelf/flavourFamily'
 import { PORTRAIT_HEIGHT, portraitWidth } from '../shelf/bagHeight'
 import { useBagPicture, useShelfPhoto } from '../photos/useBagPicture'
-import { FavoriteButton } from './CoffeeCard'
+import { useFavoriteToggle } from './coffeeHelpers'
 import './library.css'
 import './coffee-page.css'
 import { comparedQuery } from './brewComparison'
@@ -209,11 +209,13 @@ export function CoffeeDetailPage() {
     },
     onError: (e) => notify(errorMessage(e), 'error'),
   })
+  const favorite = useFavoriteToggle()
 
   if (!valid) return <EmptyState title="This coffee does not exist" />
   if (coffee.isPending) return <LoadingRows rows={6} label="Loading coffee" />
   if (coffee.isError) return <ErrorState error={coffee.error} onRetry={() => void coffee.refetch()} />
   const c = coffee.data
+  const favored = favorite.isPending ? !c.is_favorite : c.is_favorite
   const allBags = bagList.data?.items ?? []
   // The bag in use: the one last brewed from if it still has coffee, else the first that does.
   const stocked = allBags.filter((b) => b.status === 'active' && b.remaining_weight_mg > 0)
@@ -225,21 +227,30 @@ export function CoffeeDetailPage() {
 
   return (
     <div className="coffee-page">
+      <div className="coffee-page__header">
+        <div className="coffee-page__actions" role="group" aria-label="Coffee actions">
+          {c.is_wishlisted ? (
+            <Button size="sm" variant="quiet" pending={unwish.isPending} onClick={() => unwish.mutate()}>Remove from wishlist</Button>
+          ) : (
+            <Button size="sm" variant="quiet" onClick={() => setWishOpen(true)}>Add to wishlist</Button>
+          )}
+          <ButtonLink size="sm" variant="quiet" to={`/coffees/${c.id}/edit`}>Edit</ButtonLink>
+          <Button
+            size="sm"
+            variant="quiet"
+            pending={favorite.isPending}
+            aria-pressed={favored}
+            aria-label={favored ? `Remove ${c.name} from favorites` : `Mark ${c.name} as favorite`}
+            onClick={() => favorite.mutate(c)}
+          >
+            {favored ? 'Favorited' : 'Favorite'}
+          </Button>
+        </div>
+      </div>
       <CoffeeHero
         coffee={c}
         bag={bag}
         portrait={picture && { picture, width: portrait }}
-        actions={
-          <>
-            {c.is_wishlisted ? (
-              <Button pending={unwish.isPending} onClick={() => unwish.mutate()}>Remove from wishlist</Button>
-            ) : (
-              <Button onClick={() => setWishOpen(true)}>Add to wishlist</Button>
-            )}
-            <ButtonLink to={`/coffees/${c.id}/edit`}>Edit</ButtonLink>
-            <FavoriteButton coffee={c} />
-          </>
-        }
       />
 
       <div className="coffee-body">
