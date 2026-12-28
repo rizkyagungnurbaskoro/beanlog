@@ -242,7 +242,7 @@ def _preview_account(data_dir: Path) -> tuple[str, str]:
     if path.is_file():
         fields = dict(line.split(": ", 1) for line in path.read_text().splitlines() if ": " in line)
         return fields["email"], fields["password"]
-    password = secrets.token_urlsafe(18)
+    password = os.environ.get("BEANLOG_PREVIEW_PASSWORD") or secrets.token_urlsafe(18)
     db = get_admin_session_factory()()
     try:
         legacy = db.scalar(select(Workspace.id).where(Workspace.legacy_unclaimed.is_(True)))
