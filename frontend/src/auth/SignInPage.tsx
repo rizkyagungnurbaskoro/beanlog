@@ -143,7 +143,7 @@ export function SignInPage({ onSignedIn, notice }: { onSignedIn: (state: AuthSta
   const ledes: Record<Mode, string | undefined> = {
     'sign-in': undefined,
     register: 'Your archive starts empty and is private to your account.',
-    recover: 'Enter the recovery code your operator gave you, then choose a new password. Every signed-in device will be signed out.',
+    recover: 'Enter the recovery code your operator gave you, then choose a new password. BeanLog sends no e-mail; if you need a code, ask the person who runs this BeanLog for a recovery link. Every signed-in device will be signed out.',
   }
   const foot = (
     <>
@@ -151,7 +151,6 @@ export function SignInPage({ onSignedIn, notice }: { onSignedIn: (state: AuthSta
       {mode === 'register' && <LinkButton onClick={() => switchMode('sign-in')}>I already have an account</LinkButton>}
       {mode === 'sign-in' && <LinkButton onClick={() => switchMode('recover')}>Use a recovery code</LinkButton>}
       {mode === 'recover' && <LinkButton onClick={() => switchMode('sign-in')}>Back to sign in</LinkButton>}
-      {mode === 'sign-in' && <p>Forgot your password? BeanLog sends no e-mail. Ask the person who runs this BeanLog for a recovery link, then open it or paste its code here.</p>}
     </>
   )
 

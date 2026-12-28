@@ -1,4 +1,4 @@
-// The draft brew: the timer, then "How was this brew?" beside the bag it draws from.
+// The draft brew: an optional timer disclosure, then "How was this brew?" beside the bag it draws from.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent, type ReactNode } from 'react'
 import { useNavigate } from 'react-router'
@@ -213,7 +213,7 @@ export function NotSaved({ error, brewSaved, summary, pending, onRetry, onBack }
 export function DraftWorkspace({ s, timer, below, onHold, onRelease, onCompleted }: {
   s: Session
   timer: (onUse: (seconds: number) => void) => ReactNode
-  /** Sits between the timer and the form. */
+  /** Sits inside the timer disclosure. */
   below: ReactNode
   /** Keeps this form on the page while a save is unresolved, whatever a refetch says. */
   onHold: (s: Session) => void
@@ -315,11 +315,14 @@ export function DraftWorkspace({ s, timer, below, onHold, onRelease, onCompleted
 
   return (
     <div className="brew-workspace">
-      {/* Hidden rather than removed, so the timer keeps its time. */}
-      <div className="save-brew__timer" hidden={unsaved}>
-        {timer((sec) => set({ time: durationInput(sec) }))}
-        {below}
-      </div>
+      {/* Closing the disclosure hides the timer without removing it, so it keeps its time. */}
+      <details className="save-brew__timer" hidden={unsaved}>
+        <summary>Time the brew</summary>
+        <div className="save-brew__timer-panel">
+          {timer((sec) => set({ time: durationInput(sec) }))}
+          {below}
+        </div>
+      </details>
       {unsaved && (
         <NotSaved error={failure} brewSaved={brewSaved} summary={summary} pending={save.isPending} onRetry={retry} onBack={() => setFailure(null)} />
       )}
