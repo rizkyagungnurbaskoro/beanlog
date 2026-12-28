@@ -33,7 +33,8 @@
 }
 .flavour-strip {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  overflow-x: auto;
 }
 .flavour-strip button {
   display: flex;
@@ -41,14 +42,21 @@
   align-items: flex-start;
   justify-content: space-between;
   gap: var(--space-3);
-  flex-basis: 5.5rem;
+  flex-shrink: 1;
+  min-width: 44px;
   min-height: var(--tap);
   padding: var(--space-2);
   border: 0;
   font-size: var(--text-sm);
   font-weight: 600;
+  overflow-wrap: anywhere;
   text-align: left;
   cursor: pointer;
+}
+@media (max-width: 700px) {
+  .flavour-strip button {
+    flex-shrink: 0;
+  }
 }
 .flavour-strip strong {
   font-size: var(--text-xl);
@@ -212,7 +220,7 @@
   overflow-wrap: anywhere;
 }
 .coffee-line__main h3 {
-  font-size: var(--text-base);
+  font-size: 1.1875rem;
 }
 .coffee-line__main p {
   color: var(--color-text-muted);

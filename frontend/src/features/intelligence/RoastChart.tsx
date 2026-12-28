@@ -5,7 +5,7 @@ import './roastScores.css'
 
 const flavour = (family: string) => ({ background: `var(--flavour-${family})`, color: `var(--flavour-${family}-ink)` })
 
-/** Each family is named beside its notes, so colour is never the only cue. */
+/** Family terms stay with the notes for screen readers; one visual legend names their colours below both fields. */
 function Chips({ title, chips, none }: { title: string; chips: NoteChip[]; none: string }) {
   return (
     <div>
@@ -17,7 +17,7 @@ function Chips({ title, chips, none }: { title: string; chips: NoteChip[]; none:
               <dt>{f.value === 'none' ? 'Other' : f.label}</dt>
               <dd>
                 <ul className="rs-chips">
-                  {f.notes.map((c) => <li key={c.key} style={flavour(c.family)}>{c.note}</li>)}
+                  {f.notes.map((c) => <li key={c.key} style={flavour(c.family)} aria-label={`${c.note}, ${f.value === 'none' ? 'Other' : f.label}`}>{c.note}</li>)}
                 </ul>
               </dd>
             </div>
@@ -30,13 +30,14 @@ function Chips({ title, chips, none }: { title: string; chips: NoteChip[]; none:
 
 export function RoastScores({ model }: { model: RoastScoresModel }) {
   const { groups, rows, gaps, notes } = model
+  const notedFamilies = new Set([...notes.high, ...notes.low].map((c) => c.family))
   return (
     <>
       <section className="rs" aria-label="Scores by roast">
         {groups.length > 0 && (
           // Focusable so the keyboard can scroll it when the roasts don't all fit.
           <div className="rs-scroll" role="group" aria-label="Scores by roast, chart" tabIndex={0}>
-            <table className="rs-table" style={{ minWidth: `${2.5 + groups.length * 6.5}rem` }}>
+            <table className="rs-table" style={{ minWidth: `${2.5 + groups.length * 14}rem` }}>
               <caption className="visually-hidden">Coffees by roast level and the score you gave each, out of 10</caption>
               <thead>
                 <tr>
@@ -46,7 +47,6 @@ export function RoastScores({ model }: { model: RoastScoresModel }) {
                       <span className="rs-roast" style={{ background: `var(${g.tone})`, color: `var(${g.tone}-ink)` }}>
                         <strong>{g.label}</strong>
                         <span className="num">average {g.average.toFixed(1)}</span>
-                        <span className="num">{g.coffees.length} {g.coffees.length === 1 ? 'coffee' : 'coffees'}</span>
                       </span>
                     </th>
                   ))}
@@ -89,6 +89,14 @@ export function RoastScores({ model }: { model: RoastScoresModel }) {
             <Chips title={`Scored ${HIGH_SCORE} or higher`} chips={notes.high} none={`No notes on coffees you scored ${HIGH_SCORE} or higher.`} />
             <Chips title={`Scored ${HIGH_SCORE - 1} or lower`} chips={notes.low} none={`No notes on coffees you scored ${HIGH_SCORE - 1} or lower.`} />
           </div>
+          <ul className="rs-legend" aria-label="Flavour family legend">
+            {FAMILIES.filter((f) => notedFamilies.has(f.value)).map((f) => (
+              <li key={f.value}>
+                <span className="rs-legend__swatch" style={flavour(f.value)} aria-hidden="true" />
+                {f.value === 'none' ? 'Other' : f.label}
+              </li>
+            ))}
+          </ul>
         </section>
       )}
     </>

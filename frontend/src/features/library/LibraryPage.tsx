@@ -182,11 +182,8 @@ export function LibraryPage() {
         </form>
       </header>
 
-      {/* Above the no-match message and never swapped for it: a chip must outlast the search it commits. */}
-      {base && !bare && <Chips base={base} filters={filters} counted={!list.isPlaceholderData} choose={choose} keepFocus={keepFocus} />}
-
       {noMatch && (
-        <section className="coffees__nothing">
+        <section key="nothing" className="coffees__nothing">
           {active.length > 1 && (
             <p>
               {active.length === 2 ? 'Two' : active.length} filters are on: {listed(active.map((a) => a.label))}. Take one off to see more.
@@ -208,6 +205,9 @@ export function LibraryPage() {
           <div className="coffees__ghosts" aria-hidden="true"><span /><span /></div>
         </section>
       )}
+
+      {/* Recovery reads before the full strip; the key keeps a pressed chip mounted when it leaves no matches. */}
+      {base && !bare && <Chips key="filters" base={base} filters={filters} counted={!list.isPlaceholderData} choose={choose} keepFocus={keepFocus} />}
 
       <details className="coffees__more" open={moreOpen} onToggle={(e) => setMoreOpen(e.currentTarget.open)}>
         <summary onMouseDown={keepFocus}>Sort and more filters</summary>
@@ -331,13 +331,14 @@ function Chips({ base, filters, counted, choose, keepFocus }: {
       <div className="flavour-strip" role="group" aria-labelledby="flavour-hint">
         {FAMILIES.map((family) => {
           const count = base.filter((c) => familyOf(c) === family.value).length
+          const share = counted ? Math.max(1, count) : 1
           const pressed = filters.flavour === family.value
           return (
             <button
               key={family.value}
               type="button"
               aria-pressed={pressed}
-              style={{ flexGrow: counted ? Math.max(1, count) : 1, background: `var(--flavour-${family.value})`, color: `var(--flavour-${family.value}-ink)` }}
+              style={{ flexGrow: share, flexBasis: `${share * 88}px`, background: `var(--flavour-${family.value})`, color: `var(--flavour-${family.value}-ink)` }}
               onClick={() => choose({ flavour: pressed ? null : family.value })}
             >
               <span>{family.label}</span>{' '}
