@@ -253,6 +253,11 @@ export function CoffeeDetailPage() {
         portrait={picture && { picture, width: portrait }}
       />
 
+      <section className="record-block coffee-page__photos" aria-labelledby="photos-h">
+        <div className="record-block__head"><h2 id="photos-h">Photos</h2><span className="muted num">{c.photo_count} of 10</span></div>
+        <PhotoManager key={c.id} coffeeId={c.id} coffeeName={c.name} family={flavourFamily([...c.tasting_notes].sort((a, b) => a.position - b.position)[0]?.note)} bags={allBags.filter((b) => b.status !== 'cancelled')} />
+      </section>
+
       <div className="coffee-body">
         <div className="compare-slot">
           <BrewComparison coffeeId={c.id} brewHref={brewHref} />
@@ -317,11 +322,6 @@ export function CoffeeDetailPage() {
           <Suspense fallback={<LoadingRows rows={2} label="Loading tastings" />}>
             <CoffeeSensorySection coffee={c} />
           </Suspense>
-
-          <section className="record-block" aria-labelledby="photos-h">
-            <div className="record-block__head"><h2 id="photos-h">Photos</h2><span className="muted num">{c.photo_count} of 10</span></div>
-            <PhotoManager key={c.id} coffeeId={c.id} coffeeName={c.name} family={flavourFamily([...c.tasting_notes].sort((a, b) => a.position - b.position)[0]?.note)} bags={allBags.filter((b) => b.status !== 'cancelled')} />
-          </section>
 
           {bagList.isSuccess && <Danger coffee={c} bagCount={bagList.data.total} />}
         </div>

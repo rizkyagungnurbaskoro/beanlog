@@ -1,26 +1,52 @@
+.coffee-page__photos {
+  width: 100%;
+  margin-bottom: var(--space-8);
+}
 .photo-manager {
   display: grid;
   gap: var(--space-5);
 }
 .photo-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+  align-items: start;
   gap: var(--space-4);
   margin: 0;
   padding: 0;
   list-style: none;
 }
+/* With no photo yet, the add tile keeps to one column instead of stretching across the page. */
+.photo-grid:has(> .photo-tile--add:only-child) {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr));
+}
 .photo-tile {
   display: grid;
   gap: var(--space-2);
+  min-width: 0;
 }
 .photo-tile img,
 .photo-tile__missing {
+  display: block;
   width: 100%;
-  aspect-ratio: 4 / 5;
+  aspect-ratio: 3 / 2;
   object-fit: cover;
   background: var(--color-surface-sunken);
   border: 1px solid var(--color-border);
+}
+.photo-tile--add:has(.uploader__start) {
+  align-content: center;
+  aspect-ratio: 3 / 2;
+  padding: var(--space-4);
+  border: 1px dashed var(--color-border-strong);
+  background: var(--color-surface);
+}
+.photo-tile--add .uploader__start .btn {
+  max-width: 100%;
+  white-space: normal;
+}
+.photo-tile--add:has(.uploader),
+.photo-tile--add:has(.outline-editor) {
+  grid-column: 1 / -1;
 }
 .photo-tile__missing {
   display: grid;
