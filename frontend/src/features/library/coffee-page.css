@@ -253,7 +253,7 @@
   min-width: 0;
 }
 .coffee-bag-panel__grams {
-  font-size: var(--text-2xl);
+  font-size: var(--text-figure-md);
 }
 
 @media (max-width: 859px) {

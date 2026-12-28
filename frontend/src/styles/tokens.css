@@ -90,23 +90,27 @@
   --font-figure: var(--font-sans);
 
   --text-xs: 0.75rem;
-  --text-sm: 0.8125rem;
-  --text-base: 0.9375rem;
+  --text-sm: 0.9375rem; /* 15px, at --leading-normal */
+  --text-base: 1rem; /* 16px, at --leading-body */
   --text-md: 1.0625rem;
   --text-lg: 1.25rem;
   --text-xl: 1.5rem;
   --text-2xl: 2rem;
   --text-3xl: 2.5rem;
   /* brew timer figures */
+  --text-figure-md: 2.625rem; /* 42px */
   --text-figure-lg: 4.5rem;
   --text-timer: 14.5rem; /* 232px */
   --text-timer-phone: 10.25rem; /* 164px */
+  --text-headline-phone: 2.125rem; /* 34px */
+  --text-headline: 3.375rem; /* 54px */
   --text-title-phone: 1.625rem;
   --text-title: 2.125rem;
   --text-display-phone: 3.375rem;
   --text-display: 6rem;
   --leading-tight: 1.15;
   --leading-normal: 1.45;
+  --leading-body: 1.5;
   --leading-prose: 1.65;
 
   --space-1: 4px;
