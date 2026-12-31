@@ -289,3 +289,9 @@ so the code under test was `3319463`.
 | Browser acceptance | `node docs/qa/beta-browser-acceptance.mjs` | **NOT RUN:** `ERR_MODULE_NOT_FOUND` for the package `playwright-core`; the setup in `docs/qa/beta-acceptance.md` is needed first. |
 | Alpha acceptance | — | **Not run.** |
 | PostgreSQL 15 and 18 | — | **Not run.** |
+
+## Progress ledger (checkpoint 4c — owner-reported browser acceptance addendum, 2026-12-31)
+
+On 2026-12-31, the owner (Kiigung) ran `node beta-browser-acceptance.mjs` against a throw-away production-mode server using synthetic data, self-signed HTTPS and `playwright-core` installed in a scratch directory, and reported the single word `pass`. This is an **owner-reported PASS**; the pass count and browser used were not supplied, and an agent did not re-run it. The last recorded count remains **23 of 23** from checkpoint 3.
+
+The code-side gates are recorded as complete. Alpha acceptance and PostgreSQL 15 and 18 remain **not run**.
