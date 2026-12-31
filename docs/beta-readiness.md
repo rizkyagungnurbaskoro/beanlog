@@ -2,7 +2,7 @@
 
 Living document. Updated after every milestone. Severity: **P0** launch blocker for external users,
 **P1** desirable for the beta, **P2** post-beta. Status: open / in progress / done (with evidence).
-Last updated 2026-12-18 for BL-T6.
+Last updated 2026-12-31 (checkpoint 4 re-run at the end of this file; its gate is not complete).
 
 **H1-R is closed, and DB-3/DB-4 plus account-purge authorization are done.**
 H1-R was independently reviewed in `BL-T1R2-review.md` (approved at
@@ -14,7 +14,7 @@ BL-T1R3 fixes R1 by auditing each accepted reservation in its charge
 transaction, and R3 by excluding reservation data from encrypted database
 backups. R2, per-account lockout denial of service, is accepted for the closed
 beta; the operator can clear a lock with `deploy/beta/ops.sh unlock EMAIL`.
-Checkpoint 4 below records the current security status and remaining residuals.
+Checkpoint 4 (2026-12-18) below records the security status and remaining residuals.
 See [PostgreSQL](postgresql.md#committed-password-attempts-postgresql-only).
 
 ## Gates that stay closed until the owner approves
@@ -180,3 +180,96 @@ Addendum to the BL-T8 freeze (Checkpoint 5, recorded on the freeze branch). The 
 - A batched cross-model review of the post-freeze commits found 0 Critical and 0 High findings. The dependency locks, the `CodeInput` fix and the proxy-address commits were approved.
 - **A-L1 / A-L2:** `ATLAS_PROXY_ADDR` is validated by one shared helper, and an invalid value now fails before deploy or rollback does anything (`cfcb3b4`, `756500a`).
 - **Verification:** `bash -n`, a temporary shell harness and a 6/6 stub probe. The full Linux rehearsal was not rerun for this validation-only change (the default value is unchanged).
+
+## Progress ledger (checkpoint 4 re-run, 2026-12-31, gates on `release/public-v0.1` head `3319463`)
+
+This is the "checkpoint 4" re-run that was requested after checkpoint 3 (`0b5ed2b`). It does not replace checkpoint 4
+of 2026-12-18 or checkpoint 5a above. Run on the owner's Mac (macOS, arm64) inside a sandboxed agent session, on
+branch `chore/beta-readiness-gates` at `3319463` with only this document changed.
+
+**Result: the readiness gate is not complete.** Frontend gates passed. The SQLite tier has one failure caused by the
+sandbox, and the PostgreSQL tier and all acceptance scripts were not run.
+
+| Gate | Command | Result |
+|---|---|---|
+| Python dependencies | `uv venv --seed --python 3.12 .venv`, `uv pip install --python .venv/bin/python --require-hashes -r requirements-dev.lock.txt`, `.venv/bin/python -m pip check` (in `backend/`, with `UV_NATIVE_TLS=0 UV_SYSTEM_CERTS=0`) | installed from the hash lock on Python 3.12.16; "No broken requirements found" |
+| Backend, SQLite full tier | `BEANLOG_TEST_WORKERS=2 scripts/test.sh regression` | **FAILED: 1674 passed, 1 failed, 351 skipped** (113 s) |
+| Frontend lint (Node 24.24.0) | `npm run lint` | passed, exit 0 |
+| Frontend types (Node 24.24.0) | `npm run typecheck` (`tsc -b`) | passed, exit 0 |
+| Frontend unit tests (Node 24.24.0) | `npm test` | 661 passed in 49 files |
+| PostgreSQL 16 tier | `scripts/pg-dev.sh up 16 && scripts/test.sh postgresql 16` | **not run.** `colima status --profile atlas-test`: `colima [profile=atlas-test] is not running`; `scripts/pg-dev.sh status` refuses because the daemon is not reachable |
+| Multi-user HTTP acceptance, SQLite | `backend/.venv/bin/python backend/tests/acceptance/beta_multiuser.py --workdir <scratch>` | **not run.** It starts uvicorn on a loopback port; this session cannot bind local ports |
+| Multi-user HTTP acceptance, PostgreSQL 16 | the same with `--backend postgresql` after `eval "$(scripts/pg-dev.sh env 16)"` | **not run.** Both blockers above |
+| Browser acceptance | `node docs/qa/beta-browser-acceptance.mjs` (setup in `docs/qa/beta-acceptance.md`) | **not run.** It needs a local HTTPS server and headless Chrome, neither available to this session |
+| Alpha acceptance | `python scripts/alpha_acceptance.py seed\|verify\|limits BASE ...` | **not run.** It needs a running server; the live alpha was not touched |
+
+The one failure is `tests/test_assistant.py::test_engine_requests_ignore_proxy_environment`: the test starts its own
+`HTTPServer` on `127.0.0.1` and the sandbox rejects the bind (`PermissionError: [Errno 1] Operation not permitted`).
+Its proxy assertions therefore did not execute. It has to be re-run where local ports can be bound.
+
+Not checked: PostgreSQL 15 and 18, `npm run build`, the Linux rehearsal, image builds (arm64 and amd64), the other
+`docs/qa/*.mjs` scripts, and GitHub CI results for this head (`gh` failed TLS verification in the sandbox).
+
+To close this checkpoint: re-run the SQLite tier and the acceptance scripts where local ports can be bound, and run
+the PostgreSQL 16 tier with Colima `atlas-test` started.
+
+### PRs merged since checkpoint 3
+
+`0b5ed2b..3319463` references PRs #1 to #53 in its first-parent history (from `git log`; the GitHub API was not
+queried). It also contains commits made without a PR (2026-12-17 to 2026-12-21), not listed here.
+
+| PR | Date | Commit subject |
+|---|---|---|
+| #1 | 2026-12-23 | merge of branch `claude-read-packages` |
+| #2 | 2026-12-23 | docs: fix public README startup, add security and contributing policy, prove sync_compact rollback on PostgreSQL |
+| #3 | 2026-12-23 | fix(deploy): make restore fail on missing or malformed photo files and document the delete race |
+| #4 | 2026-12-23 | fix: cap account export on actual bytes, read one consistent snapshot |
+| #5 | 2026-12-23 | perf: batch per-row queries in experiment arm reads |
+| #6 | 2026-12-24 | merge of branch `pr-checks` |
+| #7 | 2026-12-24 | merge of branch `codex-project-skills` |
+| #8 | 2026-12-24 | fix: keep database and error details out of logs |
+| #9 | 2026-12-24 | perf: batch experiment and brew read queries |
+| #10 | 2026-12-24 | refactor: move shared validation helpers into core/validation |
+| #11 | 2026-12-24 | refactor: give sync a public brewing API instead of private imports |
+| #12 | 2026-12-24 | fix: release the database connection before an export download and document the accepted deletion window |
+| #13 | 2026-12-24 | fix: open a brew whose experiment was just deleted instead of returning a 500 |
+| #14 | 2026-12-24 | fix: raise input border, toast and small-text contrast to WCAG levels |
+| #15 | 2026-12-24 | test: guard package boundaries with an import allowlist |
+| #16 | 2026-12-24 | docs: record the parked backup race as a P1 risk in the beta ledger |
+| #17 | 2026-12-24 | feat: serif display titles and sentence-case eyebrows on every page |
+| #18 | 2026-12-24 | refactor: move feedback rules, cookie clearing and zip assembly out of the routers |
+| #19 | 2026-12-24 | feat: Overview hero band with three linked figures and the approved hero and crema colour tokens |
+| #20 | 2026-12-24 | feat: add the Go AI engine with a mock provider and the off-by-default taste-DNA assistant |
+| #21 | 2026-12-24 | feat: roast-led coffee artwork, approved roast colour tokens and a refined library card |
+| #22 | 2026-12-24 | feat: split-layout sign-in page with a hero panel |
+| #23 | 2026-12-24 | feat: brew detail ticket band with parameter line, step timeline and verdict panel |
+| #24 | 2026-12-24 | feat: insights figures, bars and chart palette in the crema tokens |
+| #25 | 2026-12-24 | feat: add purchased_weight_mg to the coffee response for the library stock meter |
+| #26 | 2026-12-24 | feat: Instrument Serif display font and a system, light, dark theme toggle |
+| #27 | 2026-12-24 | refactor: one shared sub-nav, scale and figures style and rectangular origin status chips |
+| #28 | 2026-12-24 | feat: stock meter on the library coffee card |
+| #29 | 2026-12-24 | feat: crema-ink main accent in place of green, with green kept for Ready only |
+| #30 | 2026-12-24 | feat: Archivo type and the shelf colour tokens across the app |
+| #31 | 2026-12-24 | feat: sign in as a bag label in the new type and colours |
+| #32 | 2026-12-24 | feat: five sections in the header and the phone tab bar |
+| #33 | 2026-12-24 | feat: guided brew timer with pinned step readout |
+| #34 | 2026-12-25 | feat: shelf home, shared bag component and bag detail |
+| #35 | 2026-12-25 | feat: coffee detail with brew comparison |
+| #36 | 2026-12-25 | feat: coffee library flavour filter |
+| #37 | 2026-12-25 | feat: add coffee with live bag preview |
+| #38 | 2026-12-25 | feat: save a brew with remaining weight and kept tasting |
+| #39 | 2026-12-25 | feat: tastings as cups |
+| #40 | 2026-12-25 | feat: scores by roast on insights |
+| #41 | 2026-12-25 | feat: bag photo outline |
+| #42 | 2026-12-25 | feat: photo problems with a fix |
+| #43 | 2026-12-28 | fix: page frame and type scale from the handoff |
+| #44 | 2026-12-28 | fix: secondary links in the page header, no extra navigation row |
+| #45 | 2026-12-28 | fix: add coffee and coffee detail follow the handoff |
+| #46 | 2026-12-28 | fix: taste, save a brew and sign-in follow the handoff |
+| #47 | 2026-12-28 | fix: coffees and insights follow the handoff |
+| #48 | 2026-12-28 | fix: brew timer follows the handoff |
+| #49 | 2026-12-28 | fix: photo chooser, outline and upload follow the handoff |
+| #50 | 2026-12-28 | fix: photo section on the coffee page follows the handoff |
+| #51 | 2026-12-28 | fix: photo error states follow the handoff |
+| #52 | 2026-12-28 | chore: let the harness check the app with demo data before a review |
+| #53 | 2026-12-28 | fix: unsupported non-HEIC photos use the regular chooser on phones |
