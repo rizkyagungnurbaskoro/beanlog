@@ -2,7 +2,7 @@
 
 Living document. Updated after every milestone. Severity: **P0** launch blocker for external users,
 **P1** desirable for the beta, **P2** post-beta. Status: open / in progress / done (with evidence).
-Last updated 2026-12-31 (checkpoint 4 re-run at the end of this file; its gate is not complete).
+Last updated 2026-12-31 (checkpoint 4b owner-run gate results at the end of this file).
 
 **H1-R is closed, and DB-3/DB-4 plus account-purge authorization are done.**
 H1-R was independently reviewed in `BL-T1R2-review.md` (approved at
@@ -273,3 +273,19 @@ queried). It also contains commits made without a PR (2026-12-17 to 2026-12-21),
 | #51 | 2026-12-28 | fix: photo error states follow the handoff |
 | #52 | 2026-12-28 | chore: let the harness check the app with demo data before a review |
 | #53 | 2026-12-28 | fix: unsupported non-HEIC photos use the regular chooser on phones |
+
+## Progress ledger (checkpoint 4b — owner-run readiness gates, 2026-12-31, code `3319463`)
+
+The owner (Kiigung) ran these commands on 2026-12-31 and pasted the terminal output; an agent did not re-run them.
+They ran on a local `release/public-v0.1` checkout that appeared to be one commit behind origin (PR #54, docs only),
+so the code under test was `3319463`.
+
+| Gate | Command | Owner-pasted result |
+|---|---|---|
+| Backend, SQLite regression tier | `BEANLOG_TEST_WORKERS=2 scripts/test.sh regression` | **1675 passed, 351 skipped, 0 failed** (86 s). This replaces the earlier sandbox-only failure of `test_engine_requests_ignore_proxy_environment`, which failed only because the sandbox blocked a loopback port bind. |
+| Backend, PostgreSQL 16 tier | `scripts/pg-dev.sh up 16 && scripts/test.sh postgresql 16` | **1750 passed, 276 skipped, 0 failed** (266 s), using Colima profile `atlas-test` and PostgreSQL 16.16. |
+| Multi-user HTTP acceptance, SQLite | `backend/.venv/bin/python backend/tests/acceptance/beta_multiuser.py --workdir <scratch>` | **RESULT 112 passed, 0 failed** (112 checks). |
+| Multi-user HTTP acceptance, PostgreSQL 16 | the same with `--backend postgresql` after `eval "$(scripts/pg-dev.sh env 16)"` | **RESULT 112 passed, 0 failed** (112 checks). |
+| Browser acceptance | `node docs/qa/beta-browser-acceptance.mjs` | **NOT RUN:** `ERR_MODULE_NOT_FOUND` for the package `playwright-core`; the setup in `docs/qa/beta-acceptance.md` is needed first. |
+| Alpha acceptance | — | **Not run.** |
+| PostgreSQL 15 and 18 | — | **Not run.** |
