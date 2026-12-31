@@ -85,3 +85,14 @@ uploads/
 # A skills CLI restore writes through it: check the diff.
 .agents/*
 !.agents/skills
+
+# Agent tooling: kept locally and linked into worktrees, not
+  published
+/.claude/
+/.agents/
+/.opencode/
+/.ki/
+/AGENTS.md
+/CLAUDE.md
+/opencode.json
+/skills-lock.json
