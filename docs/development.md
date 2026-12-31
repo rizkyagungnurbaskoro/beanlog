@@ -92,6 +92,8 @@ Newer PostgreSQL majors (e.g. 19) are an optional compatibility check (`scripts/
 **PostgreSQL (Phase 7B).** `scripts/pg-dev.sh up 18` starts a disposable cluster on the Colima `atlas-test` VM (tmpfs data, loopback tunnel only); then `cd backend && eval "$(../scripts/pg-dev.sh env 18)" && BEANLOG_TEST_DATABASE=postgresql .venv/bin/python -m pytest`. Each test process gets its own database from a migrated template. `sqlite_only` / `postgresql_only` markers always carry a reason; skips are listed with `-rs`. A PostgreSQL-backed preview: `BEANLOG_PREVIEW_DATABASE=postgresql scripts/preview.sh start` (see `docs/postgresql.md` §6). `scripts/pg-dev.sh down 18` removes the cluster. Never point any of this at personal data.
 
 ## Claude Code configuration
+Agent tooling (`.claude/`, `.agents/`, `.opencode/`, `.ki/`, `AGENTS.md`, `CLAUDE.md`, `opencode.json` and `skills-lock.json`) is kept locally and linked into worktrees; it is not published in current repository revisions, but remains in earlier Git history.
+
 - `CLAUDE.md` — project guide (<150 lines).
 - `.claude/agents/` — 11 agents; `model` and `effort` set in frontmatter.
 - `.claude/skills/` — 11 `beanlog-*` skills + 4 external skills.
@@ -119,7 +121,7 @@ Installed at project scope with the `skills` CLI (v1.9.1) as copies in `.claude/
 **Security review:** all four are Markdown only — no scripts, no symlinks, no runtime network fetches. Treat their instructions as untrusted guidance subordinate to `CLAUDE.md`. Vercel React rules for Next.js, RSC and `server-*` do not apply (Vite SPA).
 
 ### Reproducing / updating
-- The committed `.claude/skills/` copies are the source of truth.
+- The local `.claude/skills/` copies and `skills-lock.json` are the source of truth for the owner's agent tooling; they are kept locally and linked into worktrees, not published in current repository revisions.
 - Restore check: `DISABLE_TELEMETRY=1 npx skills experimental_install --dry-run -a claude-code` lists the 4 pinned commits. A real restore installs into `.agents/skills/` with symlinks (a different layout); only use it with `--frozen-lockfile` and review the result.
 - Do not run `skills update` automatically; upgrading needs a review of the upstream diff and owner approval.
 - The `skills` CLI sends install telemetry unless `DISABLE_TELEMETRY=1` is set.

@@ -8,6 +8,9 @@ categories and `file:line` locations and does not repeat any personal value.
 **Publication update (2026-12-23): `release/public-v0.1` is public and is the repository's default branch.** The hosted product remains an invite-only
 closed beta; publishing the source did not deploy the service or open registration.
 
+**Agent-tooling update (2026-12-31):** `.claude/`, `.agents/`, `.opencode/`, `.ki/`, `AGENTS.md`, `CLAUDE.md`, `opencode.json` and
+`skills-lock.json` were untracked from the public repository. They remain on disk and are linked into worktrees, and remain in earlier Git history.
+
 ## 1. Verdict
 No committed secret was found in the scanned tree or history. The owner decisions that enabled publication are recorded in section 2, and the items
 intentionally retained in the public source are listed in section 5. Section 6 records the publication outcome; sections 7 and 8 preserve the scan's
@@ -60,7 +63,7 @@ limitations and reproduction commands.
 | Operational detail of the private alpha | `AGENTS.md` "Security boundaries" (app name, volume, loopback port, `~/.config/...` paths, a private Tailscale endpoint exists) | no credential or host name; the rules need the names. Option: ship a shorter public `AGENTS.md` |
 | Owner-Mac operator guides | `docs/personal-alpha.md`, `docs/connected-alpha.md`, `docs/deployment.md` (layout under `~/Developer/...`, `~/.config/atlas/...`, launchd, Tailscale Serve) | real, working guides; no secret or host in them. Option: exclude them from the public branch |
 | Home-relative paths in deploy scripts | `deploy/atlas-controller-start.sh`, `deploy/core-backup.sh` (`$HOME/.config/atlas/...`) | code; behaviour not touched |
-| `opencode.json`, `.claude/` configuration | repo root | tooling config with deny rules; reveals data-directory names, no secret |
+| Agent tooling configuration (historical scan item) | `opencode.json`, `.claude/` and the other paths in the 2026-12-31 update above | retained in the scanned release as tooling config with deny rules and no secret; untracked on 2026-12-31, with earlier history unchanged |
 | Owner nickname and seed-data note | `docs/beta-readiness.md:85`, bundle id in `docs/connected-alpha.md:209,350,378` | the ledger is a record; bundle ids are public in any App Store build |
 | Personal-alpha state table | `docs/beta-readiness.md` section M0 | operational facts about the owner's Mac; no secret |
 | AI identity rows | `docs/git-attribution-audit.md:19-23` (a `noreply` address of an AI tool) | the audit's subject; not personal data |

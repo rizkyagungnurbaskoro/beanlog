@@ -93,6 +93,9 @@ The account command prompts for the new password twice without echoing it. Regis
 ```
 
 **Terminal 2 — start the frontend:**
+
+The frontend requires Node 24, as pinned in `mise.toml`.
+
 ```bash
 cd frontend
 npm ci
